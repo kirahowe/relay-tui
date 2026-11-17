@@ -154,7 +154,7 @@ func TestPaneNamesTheBoard(t *testing.T) {
 	if text := ansi.Strip(strings.Join(PaneLines(s.App, s.State, t0, 44, 12), "\n")); strings.Contains(text, "board") {
 		t.Fatalf("named a board that has not loaded:\n%s", text)
 	}
-	s.Board = core.Board{Items: true, Loaded: true, Cards: []core.Card{{ID: 1}, {ID: 2}}}
+	s.Board = core.Board{Items: true, Loaded: true}.WithCards(core.Card{ID: 1}, core.Card{ID: 2})
 	lines := PaneLines(s.App, s.State, t0, 44, 12)
 	if head := ansi.Strip(lines[0]); !strings.HasPrefix(head, "Workspace 1") || !strings.HasSuffix(head, "b  board 2") {
 		t.Fatalf("header %q", head)

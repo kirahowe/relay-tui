@@ -255,7 +255,7 @@ func paneParts(a core.App, s core.State, now time.Time, width int) parts {
 	var pr parts
 	other := ""
 	if hasBoard(a.Board) {
-		other = fmt.Sprintf("board %d", len(a.Board.Cards))
+		other = fmt.Sprintf("board %d", len(a.Board.Shown(core.PageBoard)))
 	}
 	pr.head = paneHead("Workspace", len(items), other, a.PaneFocus, width)
 

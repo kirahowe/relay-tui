@@ -123,12 +123,12 @@ func TestCardsChangedReplacesAndDropsArchived(t *testing.T) {
 	added := tracker(40, 40)
 	s, _ = ReduceSingle(s, CardsChanged{At: t0, Rev: 40, Cards: []Card{done, gone, added}})
 	b := s.Board
-	if len(b.Cards) != 2 || !reflect.DeepEqual(b.Cards[0], done) || !reflect.DeepEqual(b.Cards[1], added) || b.Rev != 100 {
-		t.Fatalf("cards %+v rev %d", b.Cards, b.Rev)
+	if len(b.cards) != 2 || !reflect.DeepEqual(b.cards[0], done) || !reflect.DeepEqual(b.cards[1], added) || b.Rev != 100 {
+		t.Fatalf("cards %+v rev %d", b.cards, b.Rev)
 	}
 	// An older copy of a card never replaces a newer one.
 	s, _ = ReduceSingle(s, CardsChanged{At: t0, Rev: 200, Cards: []Card{checklist(10, 12, false)}})
-	if !reflect.DeepEqual(s.Board.Cards[0], done) || s.Board.Rev != 200 {
+	if !reflect.DeepEqual(s.Board.cards[0], done) || s.Board.Rev != 200 {
 		t.Fatal("a stale card replaced a newer one")
 	}
 }
@@ -138,8 +138,8 @@ func TestSnapshotKeepsANewerNotification(t *testing.T) {
 		CardsChanged{At: t0, Rev: 50, Cards: []Card{checklist(10, 50, true)}},
 		CardsLoaded{At: t0, Rev: 40, Cards: []Card{checklist(10, 40, false), checklist(20, 20)}})
 	b := s.Board
-	if len(b.Cards) != 2 || b.Cards[0].Rev != 50 || b.Rev != 50 {
-		t.Fatalf("cards %+v rev %d", b.Cards, b.Rev)
+	if len(b.cards) != 2 || b.cards[0].Rev != 50 || b.Rev != 50 {
+		t.Fatalf("cards %+v rev %d", b.cards, b.Rev)
 	}
 }
 
@@ -182,7 +182,7 @@ func TestBoardHoldsTheNewestOfEachCard(t *testing.T) {
 			}
 		}
 		got := map[int64]Card{}
-		for _, c := range s.Board.Cards {
+		for _, c := range s.Board.cards {
 			if _, dup := got[c.ID]; dup {
 				t.Fatalf("card %d twice", c.ID)
 			}
@@ -202,8 +202,8 @@ func TestTickSendsAnOpAndWaits(t *testing.T) {
 		t.Fatalf("ops %+v", ops)
 	}
 	b := s.Board
-	if b.Sending != 10 || b.Cards[0].Items[0].Done {
-		t.Fatalf("sending %d, item done %v: no optimistic change", b.Sending, b.Cards[0].Items[0].Done)
+	if b.Sending != 10 || b.cards[0].Items[0].Done {
+		t.Fatalf("sending %d, item done %v: no optimistic change", b.Sending, b.cards[0].Items[0].Done)
 	}
 	// A second op waits for the first.
 	s, fx = boardKeys(s, PaneDown, PaneMark)
@@ -212,7 +212,7 @@ func TestTickSendsAnOpAndWaits(t *testing.T) {
 	}
 	after := checklist(10, 11, true, true)
 	s, _ = ReduceSingle(s, CardOpDone{At: t0, CardID: 10, Card: &after})
-	if s.Board.Sending != 0 || !s.Board.Cards[0].Items[0].Done {
+	if s.Board.Sending != 0 || !s.Board.cards[0].Items[0].Done {
 		t.Fatal("the answer did not replace the card")
 	}
 	_, fx = boardKeys(s, PaneMark)
@@ -249,7 +249,7 @@ func TestNotificationBeforeTheAnswerKeepsANewCard(t *testing.T) {
 		CardsChanged{At: t0, Rev: 101, Cards: []Card{checklist(101, 101)}},
 		CardsLoaded{At: t0, Rev: 100, Cards: []Card{checklist(50, 60)}})
 	var ids []int64
-	for _, c := range s.Board.Cards {
+	for _, c := range s.Board.cards {
 		ids = append(ids, c.ID)
 	}
 	if !slices.Equal(ids, []int64{50, 101}) {
@@ -257,16 +257,16 @@ func TestNotificationBeforeTheAnswerKeepsANewCard(t *testing.T) {
 	}
 	// A card held from an older answer that relay no longer lists goes.
 	s, _ = ReduceSingle(s, CardsLoaded{At: t0, Rev: 120, Cards: []Card{checklist(101, 101)}})
-	if len(s.Board.Cards) != 1 || s.Board.Cards[0].ID != 101 {
-		t.Fatalf("%+v", s.Board.Cards)
+	if len(s.Board.cards) != 1 || s.Board.cards[0].ID != 101 {
+		t.Fatalf("%+v", s.Board.cards)
 	}
 	// A notification that archived a card before the answer keeps it off.
 	gone := checklist(101, 130)
 	gone.Status = CardArchived
 	s, _ = ReduceSingle(s, CardsChanged{At: t0, Rev: 130, Cards: []Card{gone}})
 	s, _ = ReduceSingle(s, CardsLoaded{At: t0, Rev: 125, Cards: []Card{checklist(101, 101)}})
-	if len(s.Board.Cards) != 0 {
-		t.Fatalf("%+v", s.Board.Cards)
+	if len(s.Board.cards) != 0 {
+		t.Fatalf("%+v", s.Board.cards)
 	}
 }
 
@@ -372,8 +372,8 @@ func TestArchiveNeedsConfirming(t *testing.T) {
 	gone := checklist(20, 21)
 	gone.Status = CardArchived
 	s, _ = ReduceSingle(s, CardOpDone{At: t0, CardID: 20, Card: &gone})
-	if len(s.Board.Cards) != 1 || s.Board.SelID != 10 {
-		t.Fatalf("cards %+v sel %d", s.Board.Cards, s.Board.SelID)
+	if len(s.Board.cards) != 1 || s.Board.SelID != 10 {
+		t.Fatalf("cards %+v sel %d", s.Board.cards, s.Board.SelID)
 	}
 }
 
@@ -386,7 +386,7 @@ func TestOpenCardLeavingTheBoardClosesIt(t *testing.T) {
 	gone := checklist(10, 11)
 	gone.Status = CardArchived
 	g, _ := ReduceSingle(s, CardsChanged{At: t0, Cards: []Card{gone}})
-	if b := g.Board; b.Detail || b.Input != nil || len(b.Cards) != 0 || b.Message == "" {
+	if b := g.Board; b.Detail || b.Input != nil || len(b.cards) != 0 || b.Message == "" {
 		t.Fatalf("%+v", b)
 	}
 	s, _ = feedS(s, KeyPressed{At: t0}, key(t0, PaneEdit))
@@ -767,14 +767,14 @@ func TestBoardSnapshotsAndNotificationsInAnyOrder(t *testing.T) {
 				}
 				// A card the board held that the answer leaves out had left
 				// by then.
-				for _, c := range s.Board.Cards {
+				for _, c := range s.Board.cards {
 					if !in[c.ID] && c.Rev <= e.Rev {
 						left[c.ID] = max(left[c.ID], e.Rev)
 					}
 				}
 			}
 			s, _ = ReduceSingle(s, e)
-			for _, c := range s.Board.Cards {
+			for _, c := range s.Board.cards {
 				if c.Rev < sent[c.ID].Rev {
 					t.Fatalf("card %d at rev %d after rev %d was sent", c.ID, c.Rev, sent[c.ID].Rev)
 				}
@@ -791,7 +791,7 @@ func TestBoardSnapshotsAndNotificationsInAnyOrder(t *testing.T) {
 			want[c.ID] = c
 		}
 		got := map[int64]Card{}
-		for _, c := range s.Board.Cards {
+		for _, c := range s.Board.cards {
 			got[c.ID] = c
 		}
 		if !reflect.DeepEqual(got, want) {
@@ -921,7 +921,7 @@ func TestTickingAnInputSendsTheInputOpAndWaits(t *testing.T) {
 		op.Item != nil || op.Text != nil {
 		t.Fatalf("op %+v", op)
 	}
-	if s.Board.Sending != 10 || s.Board.Cards[0].Inputs()[1].On {
+	if s.Board.Sending != 10 || s.Board.cards[0].Inputs()[1].On {
 		t.Fatal("the board changed the value itself, or is not waiting")
 	}
 	// A key while the op is on its way is not sent, and says so.
@@ -931,7 +931,7 @@ func TestTickingAnInputSendsTheInputOpAndWaits(t *testing.T) {
 	}
 	after := surfaceCard(t, 10, 13, box{"/a", "Tent", true}, box{"/b", "Map", true})
 	s, _ = ReduceSingle(s, CardOpDone{At: t0, CardID: 10, Card: &after})
-	if s.Board.Sending != 0 || !s.Board.Cards[0].Inputs()[1].On {
+	if s.Board.Sending != 0 || !s.Board.cards[0].Inputs()[1].On {
 		t.Fatal("relay's answer did not replace the card")
 	}
 	// The next tick is the opposite of what relay now holds.
@@ -1508,11 +1508,11 @@ func TestSurfaceCursorAcrossEveryPath(t *testing.T) {
 		var flightCard int64
 
 		held := func(id int64) (Card, bool) {
-			i := slices.IndexFunc(s.Board.Cards, func(c Card) bool { return c.ID == id })
+			i := slices.IndexFunc(s.Board.cards, func(c Card) bool { return c.ID == id })
 			if i < 0 {
 				return Card{}, false
 			}
-			return s.Board.Cards[i], true
+			return s.Board.cards[i], true
 		}
 		// apply feeds an event and moves chosen along with what relay
 		// did to the card it names.
@@ -1649,7 +1649,7 @@ func TestSurfaceCursorAcrossEveryPath(t *testing.T) {
 				apply(CardOpDone{At: t0, CardID: flightCard, Card: &c}, flight.Op == "input")
 				flight = nil
 			case "retitle": // from the list or the title line of an open card
-				if s.Board.Input != nil || s.Board.Confirm != 0 || s.Board.Sending != 0 || len(s.Board.Cards) == 0 {
+				if s.Board.Input != nil || s.Board.Confirm != 0 || s.Board.Sending != 0 || len(s.Board.cards) == 0 {
 					break
 				}
 				c, _ := BoardCard(s.Board)

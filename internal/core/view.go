@@ -168,11 +168,10 @@ func (r *hubReducer) restoreHub(at time.Time) {
 // restoreCard selects the saved card, and opens it, if it is still on
 // the board.
 func restoreCard(b *Board, v View) {
-	i := slices.IndexFunc(b.Cards, func(c Card) bool { return c.ID == v.Card })
-	if !b.Loaded || i < 0 {
+	c, ok := b.Card(v.Card)
+	if !b.Loaded || !ok {
 		return
 	}
-	c := b.Cards[i]
 	b.SelID, b.Detail = c.ID, v.Detail
 	b.Line = min(max(v.Line, 0), c.Lines()-1)
 	b.Col = max(min(v.Col, len(c.Columns)-1), 0)

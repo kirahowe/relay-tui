@@ -1,6 +1,7 @@
 package core
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -744,7 +745,7 @@ func (r *hubReducer) toApp(e Event, user bool) {
 // withApp runs f on the app with no conversation, and maps its effects.
 func (r *hubReducer) withApp(f func(*reducer)) {
 	rd := &reducer{a: r.h.App, shown: true}
-	rd.a.Board.Cards = slices.Clone(rd.a.Board.Cards)
+	rd.a.Board.cards = slices.Clone(rd.a.Board.cards)
 	f(rd)
 	r.h.App = rd.a
 	for _, x := range rd.fx {
@@ -867,15 +868,19 @@ func (r *hubReducer) openPage(id string, at time.Time) {
 	}
 	b.Items = false
 	b.Page = id
+	if b.Fresh[id] { // seen now
+		b.Fresh = maps.Clone(b.Fresh)
+		delete(b.Fresh, id)
+	}
 	b.Input, b.Confirm = nil, 0
 	switch {
-	case pg.Kind == PagePage && len(pg.Cards) > 0:
-		b.SelID, b.Detail, b.Line, b.Col, b.Box = pg.Cards[0], true, 0, 0, nil
+	case pg.Kind == PagePage && len(b.Shown(id)) > 0:
+		b.SelID, b.Detail, b.Line, b.Col, b.Box = b.Shown(id)[0].ID, true, 0, 0, nil
 		b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
 	case pg.Kind == PageBoard:
 		b.Detail, b.Line, b.Col, b.Box = false, 0, 0, nil
-		if b.Placed(b.SelID) {
-			if l := b.Listed(); len(l) > 0 {
+		if !b.onBoard(b.SelID) {
+			if l := b.Shown(PageBoard); len(l) > 0 {
 				b.SelID = l[0].ID
 			}
 		}
@@ -919,9 +924,9 @@ func (r *hubReducer) settlePage() {
 	}
 	b.Page = ""
 	// The board is drawn again: what a key acts on is a card it lists.
-	if !slices.ContainsFunc(b.Listed(), func(c Card) bool { return c.ID == b.SelID }) {
+	if !b.onBoard(b.SelID) {
 		b.SelID = 0
-		if l := b.Listed(); len(l) > 0 {
+		if l := b.Shown(PageBoard); len(l) > 0 {
 			b.SelID = l[0].ID
 		}
 	}

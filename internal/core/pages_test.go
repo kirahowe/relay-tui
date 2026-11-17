@@ -99,7 +99,7 @@ func TestLeftOfAPageIsTheListOnThatPage(t *testing.T) {
 
 func TestTheBoardPageListsOnlyCardsOnNoPage(t *testing.T) {
 	h := pagesHub(t)
-	if got := len(h.App.Board.Listed()); got != 2 {
+	if got := len(h.App.Board.Shown(PageBoard)); got != 2 {
 		t.Fatalf("listed %d", got)
 	}
 	// j and k on the board's list skip the card on Grants.
@@ -171,7 +171,7 @@ func TestAnOpenPageIsAlwaysListedAndHasTheKeys(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
 		h := pagesHub(rt)
 		h, _ = ReduceHub(h, KeyPressed{At: t0})
-		cards := []Card{checklist(10, 10), surfaceCard(rt, 40, 40, box{"/a", "Sent", false}), checklist(30, 30)}
+		cards := []Card{checklist(10, 10), surfaceCard(rt, 40, 40, box{"/a", "Sent", false}), checklist(30, 30), checklist(41, 41)}
 		arrangements := [][]Page{
 			{boardPage(10, 30), page("page-41", "Grants", 40)},
 			{boardPage(10, 30, 40)},
@@ -201,20 +201,29 @@ func TestAnOpenPageIsAlwaysListedAndHasTheKeys(t *testing.T) {
 			}
 			// the card the pane draws and the keys act on is one the operator sees
 			if c, i := BoardCard(b); i >= 0 {
-				pool := b.Listed()
-				if pg := b.OpenPage(); pg != nil && pg.Kind == PagePage {
-					pool = nil
-					for _, id := range pg.Cards {
-						pool = append(pool, Card{ID: id})
-					}
+				pool := b.Shown(PageBoard)
+				if pg := b.OpenPage(); pg != nil {
+					pool = b.Shown(pg.ID)
 				}
 				if !slices.ContainsFunc(pool, func(x Card) bool { return x.ID == c.ID }) {
 					rt.Fatalf("step %d after %T: BoardCard %d is not shown (page %q)", step, e, c.ID, b.Page)
 				}
 			}
-			for _, c := range b.Listed() {
-				if b.Placed(c.ID) {
-					rt.Fatalf("listed card %d is on a page", c.ID)
+			// an open page's card is the selection, and the keys act on it
+			if pg := b.OpenPage(); pg != nil && pg.Kind == PagePage && len(b.Shown(pg.ID)) > 0 {
+				if !slices.ContainsFunc(b.Shown(pg.ID), func(x Card) bool { return x.ID == b.SelID }) {
+					rt.Fatalf("step %d after %T: page %q is open and SelID %d is not on it", step, e, b.Page, b.SelID)
+				}
+				if c, _ := BoardCard(b); c.ID != b.SelID {
+					rt.Fatalf("step %d after %T: BoardCard %d is not SelID %d", step, e, c.ID, b.SelID)
+				}
+			}
+			// the board lists no card that a page holds
+			for _, c := range b.Shown(PageBoard) {
+				for _, pg := range b.Pages {
+					if pg.Kind == PagePage && slices.Contains(pg.Cards, c.ID) {
+						rt.Fatalf("board card %d is on page %q", c.ID, pg.ID)
+					}
 				}
 			}
 			if h.CursorPage != "" && h.List && b.PageByID(h.CursorPage) == nil {
@@ -235,7 +244,7 @@ func TestLeavingAPageLeavesTheBoardOnABoardCard(t *testing.T) {
 	h, _ = apply(t, h, FocusIndex{At: t0, Index: 0})
 	h, _ = apply(t, h, ListMove{At: t0, Delta: 1}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0})
 	b := h.App.Board
-	if c, i := BoardCard(b); i < 0 || b.Placed(c.ID) {
+	if c, i := BoardCard(b); i < 0 || !b.onBoard(c.ID) {
 		t.Fatalf("selected %d (index %d) is on a page", c.ID, i)
 	}
 }
@@ -244,7 +253,7 @@ func TestLeavingAPageLeavesTheBoardOnABoardCard(t *testing.T) {
 func TestAChangeToAPlacedCardDoesNotSelectItOnTheBoard(t *testing.T) {
 	h := pagesHub(t)
 	h, _ = apply(t, h, CardsChanged{At: t0, Rev: 101, Cards: []Card{surfaceCard(t, 40, 101, box{"/a", "Sent", true})}})
-	if c, i := BoardCard(h.App.Board); i < 0 || h.App.Board.Placed(c.ID) {
+	if c, i := BoardCard(h.App.Board); i < 0 || !h.App.Board.onBoard(c.ID) {
 		t.Fatalf("selected %d (index %d)", c.ID, i)
 	}
 }
@@ -260,5 +269,24 @@ func TestAnOpenPageFollowsItsCardWhenRelayPutsAnotherOnIt(t *testing.T) {
 	b := h.App.Board
 	if c, i := BoardCard(b); i < 0 || c.ID != 41 || b.SelID != 41 {
 		t.Fatalf("BoardCard %d (index %d), SelID %d", c.ID, i, b.SelID)
+	}
+}
+
+// A card on a page does not raise the board's count, in the status
+// line's hint or in the pane's head.
+func TestAPlacedCardDoesNotRaiseTheBoardCount(t *testing.T) {
+	h := pagesHub(t)
+	if got := len(h.App.Board.Shown(PageBoard)); got != 2 {
+		t.Fatalf("the board holds %d, want 2 (10 and 30; 40 is on Grants)", got)
+	}
+	l := Status(h.App, State{}, t0)
+	if l.PaneView != "board" || l.PaneItems != 2 {
+		t.Fatalf("status says %s %d, want board 2", l.PaneView, l.PaneItems)
+	}
+	// every card on a page: the board is empty, and says so
+	h, _ = apply(t, h, CardsChanged{At: t0, Rev: 103, HasPages: true,
+		Pages: []Page{boardPage(), page("page-41", "Grants", 40), page("page-42", "Trips", 10), page("page-43", "More", 30)}})
+	if l := Status(h.App, State{}, t0); l.PaneItems != 0 {
+		t.Fatalf("status counts %d on an empty board", l.PaneItems)
 	}
 }

@@ -459,10 +459,8 @@ func cellLine(b core.Board, c core.Card, live core.Links, width int) []string {
 
 // cardName is how a prompt names a card: its title, quoted.
 func cardName(b core.Board, id int64) string {
-	for _, c := range b.Cards {
-		if c.ID == id && strings.TrimSpace(c.Title.Text) != "" {
-			return "“" + cardLine(c.Title.Text, c.Title.Outsider, core.Links{}) + "”"
-		}
+	if c, ok := b.Card(id); ok && strings.TrimSpace(c.Title.Text) != "" {
+		return "“" + cardLine(c.Title.Text, c.Title.Outsider, core.Links{}) + "”"
 	}
 	return "card " + strconv.FormatInt(id, 10)
 }
@@ -473,7 +471,7 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 	live := a.Links
 	focus := a.PaneFocus
 	var pr parts
-	listed := b.Listed()
+	listed := b.Shown(core.PageBoard)
 	count := -1
 	if b.Loaded {
 		count = len(listed)

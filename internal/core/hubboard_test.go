@@ -42,7 +42,7 @@ func TestHubAsksForTheBoardOnceConnectedWithNoConversation(t *testing.T) {
 	}
 	h, fx = apply(t, h, RosterUpdate{At: t0, Roles: []Role{role("dev", "s1"), role("mail", "")}},
 		CardsLoaded{At: t0, Rev: 100, Cards: []Card{checklist(10, 10)}})
-	if len(h.Convs) != 0 || !h.App.Board.Loaded || len(h.App.Board.Cards) != 1 || h.App.Board.SelID != 10 {
+	if len(h.Convs) != 0 || !h.App.Board.Loaded || len(h.App.Board.cards) != 1 || h.App.Board.SelID != 10 {
 		t.Fatalf("convs %d, board %+v", len(h.Convs), h.App.Board)
 	}
 	if len(effectsOf[RequestCards](fx)) != 0 {
@@ -81,7 +81,7 @@ func TestHubBoardIsTheSameWhicheverRoleIsInFocus(t *testing.T) {
 		t.Fatalf("keys on dev's pane moved the card's line, not the card: %+v", h.App.Board)
 	}
 	h, _ = apply(t, h, FocusIndex{At: t0, Index: 1}, Move{At: t0, Delta: -1}, ListMove{At: t0, Delta: -1})
-	if h.App.Board.SelID != 30 || !h.App.Board.Detail || len(h.App.Board.Cards) != 3 {
+	if h.App.Board.SelID != 30 || !h.App.Board.Detail || len(h.App.Board.cards) != 3 {
 		t.Fatalf("on the list: %+v", h.App.Board)
 	}
 }
@@ -92,12 +92,12 @@ func TestHubCardsChangedWithNoConversationOpen(t *testing.T) {
 	gone.Status = CardArchived
 	h, _ = apply(t, h, CardsChanged{At: t0, Rev: 102, Cards: []Card{checklist(10, 102, true, false), gone, checklist(40, 102)}})
 	b := h.App.Board
-	if len(h.Convs) != 0 || len(b.Cards) != 3 || b.Rev != 102 {
+	if len(h.Convs) != 0 || len(b.cards) != 3 || b.Rev != 102 {
 		t.Fatalf("board %+v", b)
 	}
-	if !b.Cards[0].Items[0].Done || slices.ContainsFunc(b.Cards, func(c Card) bool { return c.ID == 20 }) ||
-		b.Cards[2].ID != 40 {
-		t.Fatalf("cards %+v", b.Cards)
+	if !b.cards[0].Items[0].Done || slices.ContainsFunc(b.cards, func(c Card) bool { return c.ID == 20 }) ||
+		b.cards[2].ID != 40 {
+		t.Fatalf("cards %+v", b.cards)
 	}
 }
 
@@ -113,7 +113,7 @@ func TestHubCardOpWithNoConversationOpen(t *testing.T) {
 	}
 	done := checklist(10, 101, true, false)
 	h, _ = apply(t, h, CardOpDone{At: t0, CardID: 10, Card: &done})
-	if b := h.App.Board; b.Sending != 0 || !b.Cards[0].Items[0].Done {
+	if b := h.App.Board; b.Sending != 0 || !b.cards[0].Items[0].Done {
 		t.Fatalf("after: %+v", b)
 	}
 	// The stale-edit check holds here as anywhere: an edit carries the rev

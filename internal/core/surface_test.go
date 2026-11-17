@@ -283,7 +283,7 @@ func TestTheArchiveQuestionIsAboutWhatItShowed(t *testing.T) {
 			asked, askedRev := x.Board.Confirm, x.Board.ConfirmRev
 			var held Card
 			if i := cardIndex(x.Board, asked); i >= 0 {
-				held = x.Board.Cards[i]
+				held = x.Board.cards[i]
 			}
 			next, fx := ReduceSingle(x, e)
 			for _, f := range fx {
@@ -301,7 +301,7 @@ func TestTheArchiveQuestionIsAboutWhatItShowed(t *testing.T) {
 }
 
 func cardIndex(b Board, id int64) int {
-	for i, c := range b.Cards {
+	for i, c := range b.cards {
 		if c.ID == id {
 			return i
 		}

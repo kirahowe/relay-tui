@@ -43,7 +43,7 @@ var (
 func boardState(focus bool, cards ...core.Card) core.Single {
 	s := core.Single{App: core.App{Live: true}, State: core.State{Phase: core.Idle, Ready: true}}
 	s.PaneFocus = focus
-	s.Board = core.Board{Asked: true, Loaded: true, Rev: 1900, Cards: cards}
+	s.Board = core.Board{Asked: true, Loaded: true, Rev: 1900}.WithCards(cards...)
 	if len(cards) > 0 {
 		s.Board.SelID = cards[0].ID
 	}

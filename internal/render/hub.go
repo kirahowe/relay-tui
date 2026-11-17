@@ -459,7 +459,7 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 		lines = []string{styled(faint, "No conversation with "+title+" yet.")}
 	default:
 		ex := expand{tools: s.Transcript.Tools, thinking: s.Transcript.Thinking}
-		lines = entriesAs(nil, s.Entries, ex, h.App.Links, width, now)
+		lines = entriesAs(nil, namedCards(s.Entries, h.App.Board), ex, h.App.Links, width, now)
 		if conv.Truncated {
 			// relay's word, not the agent's: set apart by a rule on each
 			// side, in italics, where no agent text is.
@@ -629,6 +629,10 @@ func topBar(h core.Hub, now time.Time, width int) string {
 	return left + strings.Repeat(" ", n) + right
 }
 
+// newMark follows the name of a page that appeared since the operator last
+// opened the list of pages, until the page is opened.
+const newMark = "new"
+
 // pageName is a page's title as text that may be shown: relay sends it
 // ready to show, as it does a card's text, and its links are broken when
 // an outsider may have shaped it.
@@ -667,9 +671,13 @@ func pagesPanel(h core.Hub, width, height int) []string {
 	var rows []string
 	sel := 0
 	for i, p := range b.Pages {
-		name := truncate(pageName(p), inner)
+		fresh := b.Fresh[p.ID]
+		name := truncate(pageName(p), max(inner-len(newMark)-1, 1))
 		if p.ID == b.Page {
 			name = styled(bold, name)
+		}
+		if fresh {
+			name += " " + styled(accent, newMark)
 		}
 		if h.List && p.ID == h.CursorPage {
 			name = barRow(name, inner)

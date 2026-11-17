@@ -97,12 +97,10 @@ func lineWith(text, part string) string {
 
 func cardByID(t *testing.T, s core.Single, id int64) core.Card {
 	t.Helper()
-	for _, c := range s.Board.Cards {
-		if c.ID == id {
-			return c
-		}
+	if c, ok := s.Board.Card(id); ok {
+		return c
 	}
-	t.Fatalf("card %d not on the board: %+v", id, s.Board.Cards)
+	t.Fatalf("card %d not on the board: %+v", id, s.Board.Shown(core.PageBoard))
 	return core.Card{}
 }
 
@@ -256,7 +254,7 @@ func TestRelayCardFixtures(t *testing.T) {
 		}
 		s, _ = core.ReduceSingle(s, changed)
 		tr := cardByID(t, s, tracker)
-		if tr.Done != 4 || tr.CellState(2, 1) != core.CellDone || len(s.Board.Cards) != 3 {
+		if tr.Done != 4 || tr.CellState(2, 1) != core.CellDone || len(s.Board.Shown(core.PageBoard)) != 3 {
 			t.Errorf("tracker after the change %+v", tr)
 		}
 		if s.Board.Rev != changed.Rev {

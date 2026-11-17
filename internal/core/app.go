@@ -193,7 +193,7 @@ func reduce(a App, s State, e Event, shown bool) (App, State, []Effect) {
 	s.Pane.Server = append([]Item(nil), s.Pane.Server...)
 	s.Pane.Local = append([]Item(nil), s.Pane.Local...)
 	s.Pane.Cites = append([]Citation(nil), s.Pane.Cites...)
-	a.Board.Cards = slices.Clone(a.Board.Cards)
+	a.Board.cards = slices.Clone(a.Board.cards)
 	r := &reducer{s: s, a: a, shown: shown}
 	r.apply(e)
 	return r.a, r.s, r.fx

@@ -68,7 +68,7 @@ func Status(a App, s State, now time.Time) StatusLine {
 		PaneView: "workspace", PaneItems: len(PaneItems(s)), Moving: a.Moving || a.PaneFocus, ShowMode: true,
 		Detail: s.Transcript.Tools}
 	if !a.Board.Items {
-		l.PaneView, l.PaneItems = "board", len(a.Board.Cards)
+		l.PaneView, l.PaneItems = "board", len(a.Board.Shown(PageBoard))
 	}
 	if u := s.Usage; u != nil && u.Size > 0 {
 		l.HasContext = true

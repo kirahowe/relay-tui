@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"slices"
 )
 
 // Only the operator moves the keys away from what they are typing in. An
@@ -29,7 +28,7 @@ func keepEditor(a *App, was App) {
 	if b.Input == nil {
 		b.Input = was.Board.Input
 	}
-	if in := b.Input; in != nil && !slices.ContainsFunc(b.Cards, func(c Card) bool { return c.ID == in.Card }) {
+	if in := b.Input; in != nil && !b.has(in.Card) {
 		b.Message, b.Failure = editorGoneNote(in.Card), ""
 	}
 }

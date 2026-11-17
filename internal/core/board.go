@@ -193,12 +193,17 @@ type Board struct {
 	// Unavailable says the agent has no such method.
 	Asked, Loaded, Unavailable bool
 	Rev                        int64
-	Cards                      []Card // the active cards, as relay sent them
+	cards                      []Card // every active card, as relay sent them, held by id: read through Card and Shown
 	// Pages is the arrangement as relay last sent it, in order, the board
 	// first. Page is the id of the page open in the main area, or "": a
 	// page is open only while the pane has the keys (see settlePage).
 	Pages []Page
 	Page  string
+	// Fresh holds the ids of pages that appeared while the client was
+	// running and have not been opened since: the sidebar marks them, so
+	// a page the agent built is noticed. The first arrangement marks
+	// nothing, as every page in it was there already.
+	Fresh map[string]bool
 	// Gone is the rev at which each card left the board, so an older
 	// copy that arrives late cannot bring it back.
 	Gone map[int64]int64
@@ -368,42 +373,82 @@ func (b Board) PageByID(id string) *Page {
 // OpenPage is the page open in the main area, or nil.
 func (b Board) OpenPage() *Page { return b.PageByID(b.Page) }
 
-// Placed says a card is on a page, so the board does not list it.
-func (b Board) Placed(id int64) bool {
-	for _, p := range b.Pages {
-		if p.Kind == PagePage && slices.Contains(p.Cards, id) {
-			return true
-		}
+// Card is the card with this id, whichever page relay has put it on.
+func (b Board) Card(id int64) (Card, bool) {
+	if i := slices.IndexFunc(b.cards, func(c Card) bool { return c.ID == id }); i >= 0 {
+		return b.cards[i], true
 	}
-	return false
+	return Card{}, false
 }
 
-// Listed is the cards the board lists: the ones on no page. A card on a
-// page is drawn there.
-func (b Board) Listed() []Card {
+// Shown is the cards relay's arrangement puts on page id, in its order:
+// what that page draws and counts, and what a key on it can reach. The
+// cards themselves are held by id (Card); nothing else says what a page
+// holds. Before relay has sent an arrangement (an agent that predates
+// pages) the board holds every card.
+func (b Board) Shown(id string) []Card {
+	pg := b.PageByID(id)
+	if pg == nil {
+		if id == PageBoard && len(b.Pages) == 0 {
+			return slices.Clone(b.cards)
+		}
+		return nil
+	}
 	var out []Card
-	for _, c := range b.Cards {
-		if !b.Placed(c.ID) {
+	for _, cid := range pg.Cards {
+		if c, ok := b.Card(cid); ok {
 			out = append(out, c)
 		}
 	}
 	return out
 }
 
-// shownCards is the cards the pane's keys can reach: the ones a page of
-// the agent's holds while it is open, else the ones the board lists. A
-// card the operator cannot see is never one a key acts on.
+// shownCards is the cards the pane's keys can reach: the ones on the open
+// page, else the ones on the board. A card the operator cannot see is
+// never one a key acts on.
 func (b Board) shownCards() []Card {
-	if pg := b.OpenPage(); pg != nil && pg.Kind == PagePage {
-		var out []Card
-		for _, id := range pg.Cards {
-			if k := slices.IndexFunc(b.Cards, func(c Card) bool { return c.ID == id }); k >= 0 {
-				out = append(out, b.Cards[k])
-			}
-		}
-		return out
+	if pg := b.OpenPage(); pg != nil {
+		return b.Shown(pg.ID)
 	}
-	return b.Listed()
+	return b.Shown(PageBoard)
+}
+
+// WithCards is the board holding exactly these cards and no arrangement,
+// so every one is on the board: for a client that has had no pages from
+// relay, and for fixtures.
+func (b Board) WithCards(cards ...Card) Board {
+	b.cards = slices.Clone(cards)
+	b.Pages = nil
+	return b
+}
+
+// setPages takes relay's arrangement and notes the pages that are new in
+// it: ones this client had not been sent, once it had been sent any. A
+// mark stays until the page is opened or relay drops the page.
+func (b *Board) setPages(pages []Page) {
+	fresh := map[string]bool{}
+	known := len(b.Pages) > 0
+	for _, p := range pages {
+		if p.Kind != PagePage {
+			continue
+		}
+		if b.Fresh[p.ID] || (known && b.PageByID(p.ID) == nil && p.ID != b.Page) {
+			fresh[p.ID] = true
+		}
+	}
+	b.Pages = pages
+	b.Fresh = nil
+	if len(fresh) > 0 {
+		b.Fresh = fresh
+	}
+}
+
+// has says relay has sent card id and it is still active.
+func (b Board) has(id int64) bool { _, ok := b.Card(id); return ok }
+
+// onBoard says the board draws card id: it is on the board page.
+func (b Board) onBoard(id int64) bool {
+	return slices.ContainsFunc(b.Shown(PageBoard), func(c Card) bool { return c.ID == id })
 }
 
 // BoardCard is the selected card and its index, or -1. It is one the
@@ -445,22 +490,22 @@ func BoardCol(b Board, c Card) int {
 // An archived card leaves the board; a new active one joins it at the end.
 // It says whether an active card was added or changed.
 func (b *Board) put(c Card) bool {
-	i := slices.IndexFunc(b.Cards, func(x Card) bool { return x.ID == c.ID })
+	i := slices.IndexFunc(b.cards, func(x Card) bool { return x.ID == c.ID })
 	gone, wasGone := b.Gone[c.ID]
 	switch {
-	case i >= 0 && b.Cards[i].Rev > c.Rev:
+	case i >= 0 && b.cards[i].Rev > c.Rev:
 	case wasGone && gone >= c.Rev:
 	case c.Status == CardArchived:
 		if i >= 0 {
-			b.Cards = slices.Delete(b.Cards, i, i+1)
+			b.cards = slices.Delete(b.cards, i, i+1)
 		}
 		b.leftBy(c.ID, c.Rev)
 	case i >= 0:
-		changed := b.Cards[i].Rev != c.Rev
-		b.Cards[i] = c
+		changed := b.cards[i].Rev != c.Rev
+		b.cards[i] = c
 		return changed
 	default:
-		b.Cards = append(b.Cards, c)
+		b.cards = append(b.cards, c)
 		return true
 	}
 	return false
@@ -664,16 +709,16 @@ func (r *reducer) board(e Event) {
 	case CardsLoaded:
 		switch {
 		case e.Unavailable:
-			b.Unavailable, b.Loaded, b.Cards, b.Pages = true, false, nil, nil
+			b.Unavailable, b.Loaded, b.cards, b.Pages, b.Fresh = true, false, nil, nil, nil
 			b.Items = true
 		case e.Err != "":
 			b.Asked = false // reopening the board asks again
 			b.Message, b.Failure = "The board did not load.", e.Err
 			return
 		default:
-			held := b.Cards
+			held := b.cards
 			b.Loaded, b.Unavailable = true, false
-			b.Cards = nil
+			b.cards = nil
 			for _, c := range e.Cards {
 				b.put(c)
 			}
@@ -682,7 +727,7 @@ func (r *reducer) board(e Event) {
 			// predates. put keeps whichever copy is newer and leaves out a
 			// card archived since.
 			for _, c := range held {
-				if c.Rev > e.Rev || slices.ContainsFunc(b.Cards, func(x Card) bool { return x.ID == c.ID }) {
+				if c.Rev > e.Rev || slices.ContainsFunc(b.cards, func(x Card) bool { return x.ID == c.ID }) {
 					b.put(c)
 				} else {
 					// Left out of the board as it stood at e.Rev, a card held
@@ -692,7 +737,7 @@ func (r *reducer) board(e Event) {
 				}
 			}
 			b.Rev = max(b.Rev, e.Rev)
-			b.Pages = e.Pages
+			b.setPages(e.Pages)
 			// relay is answering: a call for the live links that failed
 			// is made again.
 			r.askLinks()
@@ -707,13 +752,13 @@ func (r *reducer) board(e Event) {
 		}
 		b.Rev = max(b.Rev, e.Rev)
 		if e.HasPages {
-			b.Pages = e.Pages
+			b.setPages(e.Pages)
 		}
 		// The board brings the last card that changed into view, if the
 		// board lists it: a card on a page is not on the board.
 		var changed int64
 		for _, id := range changedIDs {
-			if !b.Placed(id) {
+			if b.onBoard(id) {
 				changed = id
 			}
 		}
@@ -768,12 +813,12 @@ func (r *reducer) reopen(in BoardInput) {
 	if b.Input != nil || b.Confirm != 0 {
 		return
 	}
-	i := slices.IndexFunc(b.Cards, func(c Card) bool { return c.ID == in.Card })
+	i := slices.IndexFunc(b.cards, func(c Card) bool { return c.ID == in.Card })
 	if i < 0 {
 		return
 	}
 	if in.Op.Seen != nil {
-		in.Op.Seen = int64p(b.Cards[i].Rev)
+		in.Op.Seen = int64p(b.cards[i].Rev)
 	}
 	in.Op.Text, in.Was = nil, ""
 	if b.SelID != in.Card {
@@ -897,7 +942,7 @@ func (r *reducer) boardKey(e PaneKey) {
 			// The list holds the cards on no page. The selection may be on
 			// one that is on a page (it was open there), and then a key
 			// starts from the list's first card.
-			l := b.Listed()
+			l := b.Shown(PageBoard)
 			if len(l) > 0 {
 				k := max(slices.IndexFunc(l, func(x Card) bool { return x.ID == c.ID }), 0)
 				b.SelID = l[min(max(k+d, 0), len(l)-1)].ID
@@ -972,11 +1017,11 @@ func BoardLinks(b Board, live Links) (c Card, links []ShownLink, ok bool) {
 	if b.Links == nil {
 		return Card{}, nil, false
 	}
-	i := slices.IndexFunc(b.Cards, func(c Card) bool { return c.ID == b.Links.Card })
+	i := slices.IndexFunc(b.cards, func(c Card) bool { return c.ID == b.Links.Card })
 	if i < 0 {
 		return Card{}, nil, false
 	}
-	return b.Cards[i], CardLinks(b.Cards[i], live), true
+	return b.cards[i], CardLinks(b.cards[i], live), true
 }
 
 // boardLinksKey handles a key while the list of a card's links is open:
@@ -1090,8 +1135,8 @@ func (r *reducer) keepConfirm() {
 	if b.Confirm == 0 {
 		return
 	}
-	i := slices.IndexFunc(b.Cards, func(c Card) bool { return c.ID == b.Confirm })
-	if i >= 0 && b.Cards[i].Rev != b.ConfirmRev {
+	i := slices.IndexFunc(b.cards, func(c Card) bool { return c.ID == b.Confirm })
+	if i >= 0 && b.cards[i].Rev != b.ConfirmRev {
 		b.Confirm, b.ConfirmRev = 0, 0
 		b.Message, b.Failure = "The card changed, so it was not archived. Look at it again.", ""
 	}
@@ -1260,7 +1305,7 @@ func (r *reducer) inputKey(e PaneKey, in *BoardInput) {
 			b.Message, b.Failure = "", ""
 		}
 	case PaneEnter:
-		if !slices.ContainsFunc(b.Cards, func(c Card) bool { return c.ID == in.Card }) {
+		if !slices.ContainsFunc(b.cards, func(c Card) bool { return c.ID == in.Card }) {
 			b.Message, b.Failure = editorGoneNote(in.Card), "" // nothing to send it to
 			return
 		}
