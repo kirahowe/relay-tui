@@ -32,16 +32,25 @@ type board struct {
 	rev        int64
 	cards      []map[string]any // wire forms, as JSON objects
 	subscribed bool
+	// pages are the pages beside the board, as wire forms.
+	pages []any
 	// unread holds the buttons whose last press the card's owner has not
 	// yet taken up, as "<card>/<component>".
 	unread map[string]bool
 }
 
-func newBoard(raw []json.RawMessage) (*board, error) {
+func newBoard(raw, pages []json.RawMessage) (*board, error) {
 	if raw == nil {
 		return nil, nil
 	}
 	b := &board{}
+	for _, r := range pages {
+		var p map[string]any
+		if err := json.Unmarshal(r, &p); err != nil {
+			return nil, err
+		}
+		b.pages = append(b.pages, p)
+	}
 	for _, r := range raw {
 		var c map[string]any
 		if err := json.Unmarshal(r, &c); err != nil {
@@ -82,6 +91,26 @@ func (b *board) active() []map[string]any {
 		}
 	}
 	return out
+}
+
+// arrangement is the pages as relay sends them: the board first, holding
+// the active cards that are on no page, then the pages as configured.
+func (b *board) arrangement() []any {
+	placed := map[float64]bool{}
+	for _, p := range b.pages {
+		cards, _ := p.(map[string]any)["cards"].([]any)
+		for _, id := range cards {
+			placed[num(id)] = true
+		}
+	}
+	on := []any{}
+	for _, c := range b.active() {
+		if !placed[num(c["id"])] {
+			on = append(on, c["id"])
+		}
+	}
+	board := map[string]any{"id": "board", "kind": "board", "title": map[string]any{"text": "Board", "outsider": false}, "cards": on}
+	return append([]any{board}, b.pages...)
 }
 
 // bump gives card c the board's next rev.
@@ -128,7 +157,7 @@ func (h *Hub) boardMethod(method string, raw json.RawMessage) (json.RawMessage, 
 			return nil, err
 		}
 		b.subscribed = true
-		return copyOf(map[string]any{"rev": b.rev, "cards": b.active()}), nil
+		return copyOf(map[string]any{"rev": b.rev, "cards": b.active(), "pages": b.arrangement()}), nil
 	case "_relay/cards/op":
 		if err := strict(method, params, "card", "op", "item", "row", "column", "state", "text", "path", "value", "component", "seen"); err != nil {
 			return nil, err
@@ -413,6 +442,30 @@ func (h *Hub) archiveCard(ctx context.Context, id string) {
 	c["status"] = "archived"
 	b.bump(c)
 	body := copyOf(map[string]any{"rev": b.rev, "cards": []any{c}})
+	notify := b.subscribed
+	h.mu.Unlock()
+	if notify && conn != nil {
+		_ = conn.NotifyExtension(ctx, "_relay/cards/changed", body)
+	}
+}
+
+// setPages replaces the pages beside the board, as relay does when a role
+// places a surface, and notifies the client if it has asked for the board.
+func (h *Hub) setPages(ctx context.Context, raw string) {
+	var pages []any
+	if err := json.Unmarshal([]byte(raw), &pages); err != nil {
+		h.logf("control: set-pages: %v", err)
+		return
+	}
+	h.mu.Lock()
+	b, conn := h.board, h.conn
+	if b == nil {
+		h.mu.Unlock()
+		return
+	}
+	b.pages = pages
+	b.rev++
+	body := copyOf(map[string]any{"rev": b.rev, "cards": []any{}, "pages": b.arrangement()})
 	notify := b.subscribed
 	h.mu.Unlock()
 	if notify && conn != nil {

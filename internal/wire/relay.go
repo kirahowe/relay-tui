@@ -423,6 +423,32 @@ func cardList(raw []json.RawMessage) []core.Card {
 	return out
 }
 
+// rawPage is a page of the arrangement, in relay's wire form.
+type rawPage struct {
+	ID    string   `json:"id"`
+	Kind  string   `json:"kind"`
+	Title *rawText `json:"title"`
+	Cards []int64  `json:"cards"`
+}
+
+// pageList reads the arrangement. A page of a kind this client does not
+// know, or one without an id or a title, is left out: a kind of place
+// relay adds later is not drawn here, and the rest still is.
+func pageList(raw []json.RawMessage) []core.Page {
+	var out []core.Page
+	for _, x := range raw {
+		var p rawPage
+		if strictjson.Unmarshal(x, &p) != nil || p.ID == "" || p.Title == nil {
+			continue
+		}
+		if p.Kind != core.PageBoard && p.Kind != core.PagePage {
+			continue
+		}
+		out = append(out, core.Page{ID: p.ID, Kind: p.Kind, Title: p.Title.text(), Cards: p.Cards})
+	}
+	return out
+}
+
 // Cards translates the answer to _relay/cards. A plain agent answers
 // method-not-found: it has no board.
 func Cards(raw json.RawMessage, err error, at time.Time) core.CardsLoaded {
@@ -435,11 +461,12 @@ func Cards(raw json.RawMessage, err error, at time.Time) core.CardsLoaded {
 	var r struct {
 		Rev   int64             `json:"rev"`
 		Cards []json.RawMessage `json:"cards"`
+		Pages []json.RawMessage `json:"pages"`
 	}
 	if strictjson.Unmarshal(raw, &r) != nil || r.Cards == nil {
 		return core.CardsLoaded{At: at, Err: "relay's answer could not be read"}
 	}
-	return core.CardsLoaded{At: at, Rev: r.Rev, Cards: cardList(r.Cards)}
+	return core.CardsLoaded{At: at, Rev: r.Rev, Cards: cardList(r.Cards), Pages: pageList(r.Pages)}
 }
 
 // CardOpOutcome translates the answer to _relay/cards/op on card id. A
@@ -470,9 +497,10 @@ func CardsChanged(params json.RawMessage, at time.Time) (core.CardsChanged, bool
 	var r struct {
 		Rev   int64             `json:"rev"`
 		Cards []json.RawMessage `json:"cards"`
+		Pages []json.RawMessage `json:"pages"`
 	}
 	if strictjson.Unmarshal(params, &r) != nil {
 		return core.CardsChanged{}, false
 	}
-	return core.CardsChanged{At: at, Rev: r.Rev, Cards: cardList(r.Cards)}, true
+	return core.CardsChanged{At: at, Rev: r.Rev, Cards: cardList(r.Cards), Pages: pageList(r.Pages), HasPages: r.Pages != nil}, true
 }

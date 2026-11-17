@@ -255,3 +255,32 @@ func TestBoardParamsNameNoSession(t *testing.T) {
 		t.Errorf("_relay/cards params %s", got)
 	}
 }
+
+func TestCardsReadsTheArrangement(t *testing.T) {
+	raw := json.RawMessage(`{"rev": 9, "cards": [], "pages": [
+	 {"id": "board", "kind": "board", "title": {"text": "Board", "outsider": false}, "cards": [3]},
+	 {"id": "page-41", "kind": "page", "title": {"text": "Grants", "outsider": true}, "cards": [40]},
+	 {"id": "home", "kind": "home", "title": {"text": "Home", "outsider": false}, "cards": []},
+	 {"kind": "page", "title": {"text": "no id"}, "cards": []},
+	 {"id": "page-50", "kind": "page", "cards": []}]}`)
+	got := Cards(raw, nil, t0)
+	want := []core.Page{
+		{ID: "board", Kind: core.PageBoard, Title: core.CardText{Text: "Board"}, Cards: []int64{3}},
+		{ID: "page-41", Kind: core.PagePage, Title: core.CardText{Text: "Grants", Outsider: true}, Cards: []int64{40}},
+	}
+	if !reflect.DeepEqual(got.Pages, want) {
+		t.Fatalf("pages %+v", got.Pages)
+	}
+}
+
+func TestACardsNotificationSaysWhetherItCarriedPages(t *testing.T) {
+	without, ok := CardsChanged(json.RawMessage(`{"rev": 9, "cards": []}`), t0)
+	if !ok || without.HasPages {
+		t.Fatalf("%+v %v", without, ok)
+	}
+	// An empty list is the whole arrangement, said: nothing is placed.
+	with, ok := CardsChanged(json.RawMessage(`{"rev": 9, "cards": [], "pages": []}`), t0)
+	if !ok || !with.HasPages || len(with.Pages) != 0 {
+		t.Fatalf("%+v %v", with, ok)
+	}
+}

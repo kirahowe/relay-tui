@@ -863,7 +863,10 @@ type box struct {
 
 // surfaceCard is a card of kind surface whose surface is a Column of
 // boxes, as relay would send it. Any title line comes from the card.
-func surfaceCard(t testing.TB, id, rev int64, boxes ...box) Card {
+func surfaceCard(t interface {
+	Helper()
+	Fatal(...any)
+}, id, rev int64, boxes ...box) Card {
 	t.Helper()
 	comps := map[string]a2ui.Component{}
 	var kids []any

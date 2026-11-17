@@ -136,6 +136,24 @@ func (c Card) Lines() int {
 	return 1
 }
 
+// Page kinds, as relay names them. The board is a page relay places
+// itself; the others are pages the agent placed surfaces on.
+const (
+	PageBoard = "board"
+	PagePage  = "page"
+)
+
+// Page is one page of the arrangement relay sent: a place the app shows,
+// listed in the sidebar. ID is relay's and stays the same for the page's
+// life, so a key names a page by it and not by where it is in the list.
+// Cards are the ids of the surface cards on it, in order; the board's are
+// the active cards on no page.
+type Page struct {
+	ID, Kind string
+	Title    CardText
+	Cards    []int64
+}
+
 // CardOp is an op as relay takes it: one flat shape for every kind. Nil
 // fields are left out.
 type CardOp struct {
@@ -176,6 +194,11 @@ type Board struct {
 	Asked, Loaded, Unavailable bool
 	Rev                        int64
 	Cards                      []Card // the active cards, as relay sent them
+	// Pages is the arrangement as relay last sent it, in order, the board
+	// first. Page is the id of the page open in the main area, or "": a
+	// page is open only while the pane has the keys (see settlePage).
+	Pages []Page
+	Page  string
 	// Gone is the rev at which each card left the board, so an older
 	// copy that arrives late cannot bring it back.
 	Gone map[int64]int64
@@ -234,6 +257,7 @@ type (
 		At          time.Time
 		Rev         int64
 		Cards       []Card
+		Pages       []Page
 		Unavailable bool
 		Err         string
 	}
@@ -243,6 +267,10 @@ type (
 		At    time.Time
 		Rev   int64
 		Cards []Card
+		// Pages is the whole arrangement when it changed. HasPages says
+		// the notification carried it: without, the pages held stay.
+		Pages    []Page
+		HasPages bool
 	}
 	// CardOpDone is relay's answer to _relay/cards/op on card Card: the
 	// card as it now stands, or relay's refusal in Err. Unchanged says
@@ -324,17 +352,74 @@ func (r *reducer) focusNext(c Card, d int, v *CardScroll) {
 	}
 }
 
-// BoardCard is the selected card and its index, or -1.
+// PageByID is the page with this id, or nil.
+func (b Board) PageByID(id string) *Page {
+	if id == "" {
+		return nil
+	}
+	for i := range b.Pages {
+		if b.Pages[i].ID == id {
+			return &b.Pages[i]
+		}
+	}
+	return nil
+}
+
+// OpenPage is the page open in the main area, or nil.
+func (b Board) OpenPage() *Page { return b.PageByID(b.Page) }
+
+// Placed says a card is on a page, so the board does not list it.
+func (b Board) Placed(id int64) bool {
+	for _, p := range b.Pages {
+		if p.Kind == PagePage && slices.Contains(p.Cards, id) {
+			return true
+		}
+	}
+	return false
+}
+
+// Listed is the cards the board lists: the ones on no page. A card on a
+// page is drawn there.
+func (b Board) Listed() []Card {
+	var out []Card
+	for _, c := range b.Cards {
+		if !b.Placed(c.ID) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// shownCards is the cards the pane's keys can reach: the ones a page of
+// the agent's holds while it is open, else the ones the board lists. A
+// card the operator cannot see is never one a key acts on.
+func (b Board) shownCards() []Card {
+	if pg := b.OpenPage(); pg != nil && pg.Kind == PagePage {
+		var out []Card
+		for _, id := range pg.Cards {
+			if k := slices.IndexFunc(b.Cards, func(c Card) bool { return c.ID == id }); k >= 0 {
+				out = append(out, b.Cards[k])
+			}
+		}
+		return out
+	}
+	return b.Listed()
+}
+
+// BoardCard is the selected card and its index, or -1. It is one the
+// operator sees: on the board, a card on a page is not selected even
+// when SelID still names it.
 func BoardCard(b Board) (Card, int) {
-	if len(b.Cards) == 0 {
+	pool := b.shownCards()
+	if len(pool) == 0 {
 		return Card{}, -1
 	}
-	for i, c := range b.Cards {
+	for i, c := range pool {
 		if c.ID == b.SelID {
 			return c, i
 		}
 	}
-	return b.Cards[0], 0
+	return pool[0], 0
 }
 
 // BoardLine is the selected line of card c, kept in range. On a surface
@@ -398,17 +483,25 @@ func (b *Board) leftBy(id, rev int64) {
 // belonged to a card that left the board.
 func (r *reducer) keepBoardSelection() {
 	b := &r.a.Board
-	if slices.ContainsFunc(b.Cards, func(c Card) bool { return c.ID == b.SelID }) {
+	if slices.ContainsFunc(b.shownCards(), func(c Card) bool { return c.ID == b.SelID }) {
 		return
 	}
+	// The selection is not one the operator sees: it left the board, or
+	// is on a page and the board is shown, or the open page now holds
+	// another card.
+	pool := b.shownCards()
+	onPage := b.OpenPage() != nil && b.OpenPage().Kind == PagePage
 	// A refusal of an op on the card no longer holds once the card is gone.
 	if (b.Detail || b.Input != nil || b.Confirm != 0) && (b.Message == "" || b.Message == refusedNotice) {
 		b.Message, b.Failure = "That card has left the board.", ""
 	}
-	b.Detail, b.Input, b.Confirm, b.Line, b.Col, b.Box = false, nil, 0, 0, 0, nil
+	b.Detail, b.Input, b.Confirm, b.Line, b.Col, b.Box = onPage && len(pool) > 0, nil, 0, 0, 0, nil
+	if onPage {
+		b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
+	}
 	b.closeLinks()
-	if len(b.Cards) > 0 {
-		b.SelID = b.Cards[0].ID
+	if len(pool) > 0 {
+		b.SelID = pool[0].ID
 	} else {
 		b.SelID = 0
 	}
@@ -571,7 +664,7 @@ func (r *reducer) board(e Event) {
 	case CardsLoaded:
 		switch {
 		case e.Unavailable:
-			b.Unavailable, b.Loaded, b.Cards = true, false, nil
+			b.Unavailable, b.Loaded, b.Cards, b.Pages = true, false, nil, nil
 			b.Items = true
 		case e.Err != "":
 			b.Asked = false // reopening the board asks again
@@ -599,28 +692,34 @@ func (r *reducer) board(e Event) {
 				}
 			}
 			b.Rev = max(b.Rev, e.Rev)
+			b.Pages = e.Pages
 			// relay is answering: a call for the live links that failed
 			// is made again.
 			r.askLinks()
 		}
-		if b.SelID == 0 && len(b.Cards) > 0 {
-			b.SelID = b.Cards[0].ID
-		}
 		r.keepBoardSelection()
 	case CardsChanged:
-		var changed int64
+		var changedIDs []int64
 		for _, c := range e.Cards {
 			if b.put(c) {
-				changed = c.ID
+				changedIDs = append(changedIDs, c.ID)
 			}
 		}
 		b.Rev = max(b.Rev, e.Rev)
+		if e.HasPages {
+			b.Pages = e.Pages
+		}
+		// The board brings the last card that changed into view, if the
+		// board lists it: a card on a page is not on the board.
+		var changed int64
+		for _, id := range changedIDs {
+			if !b.Placed(id) {
+				changed = id
+			}
+		}
 		if changed != 0 && r.mayShowBoard() {
 			r.s.Pane.Detail, r.s.Pane.Scroll = false, 0
 			b.Items, b.SelID, b.Detail = false, changed, false
-		}
-		if b.SelID == 0 && len(b.Cards) > 0 {
-			b.SelID = b.Cards[0].ID
 		}
 		r.keepBoardSelection()
 	case CardOpDone:
@@ -795,8 +894,14 @@ func (r *reducer) boardKey(e PaneKey) {
 				b.Scroll = v.Top
 			}
 		default:
-			j := min(max(i+d, 0), len(b.Cards)-1)
-			b.SelID = b.Cards[j].ID
+			// The list holds the cards on no page. The selection may be on
+			// one that is on a page (it was open there), and then a key
+			// starts from the list's first card.
+			l := b.Listed()
+			if len(l) > 0 {
+				k := max(slices.IndexFunc(l, func(x Card) bool { return x.ID == c.ID }), 0)
+				b.SelID = l[min(max(k+d, 0), len(l)-1)].ID
+			}
 		}
 	case PaneLeft, PaneRight:
 		if b.Detail && c.Kind == CardTracker && len(c.Columns) > 0 {
@@ -812,7 +917,10 @@ func (r *reducer) boardKey(e PaneKey) {
 			b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
 		}
 	case PaneEsc:
-		if b.Detail {
+		if pg := b.OpenPage(); pg != nil && pg.Kind == PagePage {
+			// A page is left whole: esc is back to where the operator came from.
+			r.a.PaneFocus = false
+		} else if b.Detail {
 			b.Detail, b.Box = false, nil
 			b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
 		} else {

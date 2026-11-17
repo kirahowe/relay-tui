@@ -36,6 +36,7 @@
 //	finish <role>                a "slow" turn ends
 //	archive-card <id>            another process archived the card
 //	bump-card <id>               the card's rev moves on, and the client is not told
+//	set-pages <json>             the pages beside the board change to this list (wire forms)
 //	take-up <id>                 the card's owner read the memos of its event buttons
 //
 // Everything the client does is logged, one line each: "new <role>
@@ -69,6 +70,9 @@ type Config struct {
 	// Cards is the board, as wire forms (see board.go). Without it the
 	// board's methods are not found.
 	Cards []json.RawMessage `json:"cards"`
+	// Pages are the pages beside the board, as wire forms: relay places
+	// the board itself and sends it first in the arrangement.
+	Pages []json.RawMessage `json:"pages"`
 	// Ready is what is ready for the operator, as wire items (see
 	// ready.go). Without it the view's methods are not found.
 	Ready []json.RawMessage `json:"ready"`
@@ -171,7 +175,7 @@ type Hub struct {
 // client action.
 func New(cfg Config, log io.Writer) *Hub {
 	h := &Hub{log: log, unbusy: make(chan struct{}), gone: make(chan struct{}), now: time.Now, keeps: !cfg.Embedded, lag: 30 * time.Millisecond, inert: cfg.InertText}
-	b, err := newBoard(cfg.Cards)
+	b, err := newBoard(cfg.Cards, cfg.Pages)
 	if err != nil {
 		fmt.Fprintf(log, "config: cards: %v\n", err)
 	}
@@ -685,6 +689,10 @@ func (h *Hub) control(ctx context.Context, line string) {
 		return
 	}
 	cmd, id := fields[0], fields[1]
+	if cmd == "set-pages" {
+		h.setPages(ctx, strings.TrimSpace(strings.TrimPrefix(line, cmd)))
+		return
+	}
 	if cmd == "archive-card" {
 		h.archiveCard(ctx, id)
 		return

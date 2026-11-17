@@ -98,7 +98,11 @@ type Hub struct {
 	// (App.PaneFocus). With no role in focus there is no conversation
 	// column, so the keys are in the list or the pane.
 	Focus, Cursor string
-	List          bool
+	// CursorPage is the page the list has selected, by relay's id, when
+	// the cursor is on the PAGES rows below the roles; Cursor is then
+	// the role it last was on.
+	CursorPage string
+	List       bool
 	// EndAsk says the operator is being asked to confirm ending Focus's
 	// conversation. Ending says the request is out.
 	EndAsk, Ending bool
@@ -336,6 +340,8 @@ func reduceHubTop(h Hub, e Event) (Hub, []Effect) {
 		r.apply(e)
 	}
 	r.restoreHub(e.at())
+	r.settlePage()
+	r.clampPageCursor()
 	r.settleColumn()
 	r.settle(e.at())
 	r.markSeen(e.at())
@@ -520,7 +526,10 @@ func (r *hubReducer) apply(e Event) {
 			r.moveCursor(e.Delta)
 		}
 	case ListOpen:
-		if h.List && h.RoleByID(h.Cursor) != nil {
+		switch {
+		case h.List && h.CursorPage != "":
+			r.openPage(h.CursorPage, e.At)
+		case h.List && h.RoleByID(h.Cursor) != nil:
 			r.focus(h.Cursor, false, e.At)
 			h.App.Moving = false
 		}
@@ -639,7 +648,8 @@ func (r *hubReducer) toColumn(to Column, at time.Time) {
 	case ColumnList:
 		if !h.List {
 			h.List = true
-			if h.Focus != "" {
+			// Coming to the list from a page leaves the cursor on it.
+			if h.CursorPage == "" && h.Focus != "" {
 				h.Cursor = h.Focus
 			}
 			r.clampCursor()
@@ -793,22 +803,136 @@ func (r *hubReducer) interrupt(e Interrupt) {
 	r.emit(Quit{})
 }
 
+// ListRows is what the list holds, top to bottom: the roles, then the
+// pages. Each row is a role id or a page id, and Page says which.
+type ListRow struct {
+	ID   string
+	Page bool
+}
+
+// ListRows are the rows of the list: every role, then every page relay
+// listed, the board first. With no board there are no pages.
+func (h Hub) ListRows() []ListRow {
+	rows := make([]ListRow, 0, len(h.Roles)+len(h.App.Board.Pages))
+	for _, r := range h.Roles {
+		rows = append(rows, ListRow{ID: r.ID})
+	}
+	if h.App.Board.Loaded && !h.App.Board.Unavailable {
+		for _, p := range h.App.Board.Pages {
+			rows = append(rows, ListRow{ID: p.ID, Page: true})
+		}
+	}
+	return rows
+}
+
+// cursorRow is where the cursor is in rows, or -1.
+func (h Hub) cursorRow(rows []ListRow) int {
+	return slices.IndexFunc(rows, func(x ListRow) bool {
+		if h.CursorPage != "" {
+			return x.Page && x.ID == h.CursorPage
+		}
+		return !x.Page && x.ID == h.Cursor
+	})
+}
+
 func (r *hubReducer) moveCursor(delta int) {
 	h := &r.h
-	n := len(h.Roles)
+	rows := h.ListRows()
+	n := len(rows)
 	if n == 0 {
 		return
 	}
-	from := slices.IndexFunc(h.Roles, func(x Role) bool { return x.ID == h.Cursor })
+	from := h.cursorRow(rows)
 	if from < 0 {
 		from = 0
 		delta = 0
 	}
-	h.Cursor = h.Roles[((from+delta)%n+n)%n].ID
+	to := rows[((from+delta)%n+n)%n]
+	if to.Page {
+		h.CursorPage = to.ID
+	} else {
+		h.Cursor, h.CursorPage = to.ID, ""
+	}
+}
+
+// openPage opens a page in the main area at full width: the pane has the
+// keys and draws it. A page of the agent's holds one surface, which is
+// opened at its top; the board is the pane's list of cards.
+func (r *hubReducer) openPage(id string, at time.Time) {
+	h := &r.h
+	b := &h.App.Board
+	pg := b.PageByID(id)
+	if pg == nil {
+		return
+	}
+	b.Items = false
+	b.Page = id
+	b.Input, b.Confirm = nil, 0
+	switch {
+	case pg.Kind == PagePage && len(pg.Cards) > 0:
+		b.SelID, b.Detail, b.Line, b.Col, b.Box = pg.Cards[0], true, 0, 0, nil
+		b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
+	case pg.Kind == PageBoard:
+		b.Detail, b.Line, b.Col, b.Box = false, 0, 0, nil
+		if b.Placed(b.SelID) {
+			if l := b.Listed(); len(l) > 0 {
+				b.SelID = l[0].ID
+			}
+		}
+	}
+	h.CursorPage = id
+	r.toColumn(ColumnPane, at)
+}
+
+// clampPageCursor puts the list's cursor back on a role when the page it
+// was on is no longer listed.
+func (r *hubReducer) clampPageCursor() {
+	h := &r.h
+	if h.CursorPage != "" && h.App.Board.PageByID(h.CursorPage) == nil {
+		h.CursorPage = ""
+	}
+}
+
+// settlePage keeps the open page true to what is on screen, whatever
+// caused it: a page is open only while the pane has the keys and relay
+// still lists it. When it closes, the cursor goes back to its row if the
+// list has the keys, and a page's surface no longer fills the board's
+// pane.
+func (r *hubReducer) settlePage() {
+	h := &r.h
+	b := &h.App.Board
+	if b.Page == "" {
+		return
+	}
+	pg := b.OpenPage()
+	if h.App.PaneFocus && pg != nil {
+		return
+	}
+	if pg != nil && h.List {
+		h.CursorPage = pg.ID
+	} else if !h.List {
+		h.CursorPage = ""
+	}
+	if pg == nil || pg.Kind == PagePage {
+		b.Detail, b.Box = false, nil
+		b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
+	}
+	b.Page = ""
+	// The board is drawn again: what a key acts on is a card it lists.
+	if !slices.ContainsFunc(b.Listed(), func(c Card) bool { return c.ID == b.SelID }) {
+		b.SelID = 0
+		if l := b.Listed(); len(l) > 0 {
+			b.SelID = l[0].ID
+		}
+	}
+	if pg == nil && h.App.PaneFocus {
+		h.App.PaneFocus = false
+	}
 }
 
 func (r *hubReducer) clampCursor() {
 	h := &r.h
+	r.clampPageCursor()
 	if h.RoleByID(h.Cursor) == nil {
 		h.Cursor = ""
 		if len(h.Roles) > 0 {
@@ -828,7 +952,7 @@ func (r *hubReducer) focus(role string, force bool, at time.Time) {
 		r.toApp(PaneKey{At: at, Action: PaneToggle}, true)
 		h.App.PaneFocus = false
 	}
-	h.Focus, h.Cursor, h.List = role, role, false
+	h.Focus, h.Cursor, h.CursorPage, h.List = role, role, "", false
 	h.EndAsk, h.Ending = false, false
 	r.ensureAttached(role, force)
 }
