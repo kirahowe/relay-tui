@@ -295,6 +295,22 @@ While the pane has focus no key reaches the input box. Ctrl-C still stops
 a running turn. Against an agent without relay the pane lists the
 displays relay-tui saw itself.
 
+## Pages
+
+relay arranges the app: when a role keeps something for you to come back
+to, relay can put it on a page of its own. The sidebar lists them under
+Pages, in the order relay sends, with the board first, since the board is
+a page relay places itself. Move onto a page in the list (h for the list,
+then j and k, which go on through the roles and then the pages) and press
+enter: the page opens in the main area at the full width, drawn as the
+card is drawn on the board, and has the keys, so you tick and press as you
+would on the board. esc, or h, goes back, and picking a role, or 1 to 9,
+gets its conversation. A card on a page is not on the board. A page is
+named by relay's id for as long as it is open, so one that moves in the
+list while you are on it stays open, and one relay removes closes.
+The Pages panel needs a sidebar at least 8 rows tall; a
+shorter one leaves it out.
+
 ## The board
 
 relay keeps cards: small structured things you work through over days,

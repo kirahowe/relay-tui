@@ -473,11 +473,19 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 	live := a.Links
 	focus := a.PaneFocus
 	var pr parts
+	listed := b.Listed()
 	count := -1
 	if b.Loaded {
-		count = len(b.Cards)
+		count = len(listed)
 	}
 	pr.head = paneHead("Board", count, fmt.Sprintf("workspace %d", len(core.PaneItems(s))), focus, width)
+	// A page of the agent's is drawn as its surface alone: the page's
+	// name is in the panel's border, so the head has nothing to add.
+	page := b.OpenPage()
+	onPage := page != nil && page.Kind == core.PagePage
+	if onPage {
+		pr.head = nil
+	}
 	hint := func(s string) []string { return wrap(styled(faint, s), width) }
 
 	c, sel := core.BoardCard(b)
@@ -511,15 +519,15 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 		if core.BoardLine(b, c) > 0 {
 			pr.selA, pr.selB = f.selA, f.selB
 		}
-	case len(b.Cards) == 0:
+	case len(listed) == 0:
 		pr.body = []string{styled(faint, "no cards")}
 	default:
-		for i, x := range b.Cards {
+		for i, x := range listed {
 			if i > 0 {
 				pr.body = append(pr.body, "")
 			}
-			lines, _, _ := cardPanel(b, x, live, width, false, focus && i == sel)
-			if i == sel {
+			lines, _, _ := cardPanel(b, x, live, width, false, focus && x.ID == c.ID)
+			if x.ID == c.ID {
 				pr.selA, pr.selB = len(pr.body), len(pr.body)+len(lines)
 			}
 			pr.body = append(pr.body, lines...)
@@ -550,7 +558,14 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 		case core.CardTracker:
 			pr.keys = "↑↓←→ select · pgup/pgdn scroll · x mark · a row · A column · e rename · E rename column · " + linksKey + "X archive · r reload · b workspace · esc back"
 		case core.CardSurface:
-			if verb := surfaceVerb(c); verb != "" {
+			if onPage {
+				pr.keys = "r reload · esc back"
+				if verb := surfaceVerb(c); verb != "" {
+					pr.keys = "tab select · ↑↓ scroll · x " + verb + " · " + pr.keys
+				} else {
+					pr.keys = "↑↓ scroll · " + pr.keys
+				}
+			} else if verb := surfaceVerb(c); verb != "" {
 				pr.keys = "tab select · ↑↓ scroll · x " + verb + " · e retitle · " + linksKey + "X archive · r reload · b workspace · esc back"
 			} else {
 				pr.keys = "↑↓ scroll · e retitle · " + linksKey + "X archive · r reload · b workspace · esc back"
@@ -558,7 +573,7 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 		default:
 			pr.keys = "↑↓ scroll · e retitle · " + linksKey + "X archive · r reload · b workspace · esc back"
 		}
-	case len(b.Cards) > 0:
+	case len(listed) > 0:
 		pr.keys = "↑↓ select · enter open · e retitle · " + linksKey + "X archive · r reload · b workspace · esc back"
 	case b.Unavailable:
 		// r would not ask again: the agent has no such method.

@@ -26,7 +26,9 @@ func HubMainWidth(width int) int { return width - SidebarWidth(width) }
 // pane is not beside the conversation.
 func hubColumns(h core.Hub, width int) (conv, pane int) {
 	mw := HubMainWidth(width)
-	if paneShown(h) && Side(mw) {
+	// An open page has the whole main area: the pane is drawn where the
+	// conversation was, at full width.
+	if paneShown(h) && Side(mw) && h.App.Board.OpenPage() == nil {
 		pane = PaneWidth(mw)
 		return mw - pane - 1, pane
 	}
@@ -90,7 +92,7 @@ var MovingKeys = []KeyHelp{
 	{[]string{"h", "l", "left", "right"}, "roles, conversation, pane"},
 	{[]string{"k", "j", "up", "down"}, "move in the list, or scroll"},
 	{[]string{"pgup", "pgdown", "g", "G", "home", "end"}, "page, top, bottom"},
-	{[]string{"enter"}, "open the role and type, or type"},
+	{[]string{"enter"}, "open the role and type, or a page, or type"},
 	{[]string{"i"}, "type in the conversation"},
 	{[]string{"1", "alt+1"}, "role 1 (2 for 2, up to 9)"},
 	{[]string{"X"}, "end this conversation, after asking"},
@@ -334,6 +336,11 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	if conv != nil && role != nil && role.Conv != nil && role.Conv.Turns > 0 {
 		right = plural(role.Conv.Turns, "turn")
 	}
+	// An open page is drawn where the conversation was, under its own name.
+	page := h.App.Board.OpenPage()
+	if page != nil {
+		panelTitle, right = styled(bold, pageName(*page)), ""
+	}
 	scroll := 0
 
 	// The bottom: queued messages, a note, the input or what replaces it,
@@ -364,6 +371,8 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 		ask := fmt.Sprintf("End the conversation with %s? y to end it, n to keep it", title)
 		bottom = append(bottom, box("end conversation", wrap(ask, InputWidth(width)), width)...)
 		active = core.SurfaceEnd
+	case page != nil:
+		// The page has the keys, and nothing is typed under it.
 	case h.Focus == "":
 		// No role in focus, so nothing to type into.
 	default:
@@ -376,7 +385,9 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 		showInput = true
 	}
 	var status string
-	if h.Focus == "" {
+	if page != nil {
+		status = styled(faint, truncate("  esc back · h roles · ? keys", width))
+	} else if h.Focus == "" {
 		status = styled(faint, truncate("  no role in focus · h roles · ? keys", width))
 	} else if conv == nil {
 		// Typing sends the first message and starts one; the esc hint comes
@@ -513,11 +524,11 @@ func panels(h core.Hub, input, hint string, now time.Time, width, height int, he
 		s = conv.State
 	}
 	surf := core.HubSurface(h)
-	convKeys := surf.Column == core.ColumnConversation
+	convKeys := surf.Column == core.ColumnConversation || h.App.Board.OpenPage() != nil
 
 	f := hubConv(h, input, hint, now, framed(cw), mid-2, help, pw > 0)
 	main := panel(f.title, f.right, "", strings.Split(f.Content, "\n"), cw, mid, convKeys)
-	side := rolesPanel(h, now, sw, mid)
+	side := sidebarPanels(h, now, sw, mid)
 	keys := ""
 	if pw > 0 {
 		pane, mx, pk := paneRenderKeys(h.App, s, now, pw, mid)
@@ -618,6 +629,62 @@ func topBar(h core.Hub, now time.Time, width int) string {
 	return left + strings.Repeat(" ", n) + right
 }
 
+// pageName is a page's title as text that may be shown: relay sends it
+// ready to show, as it does a card's text, and its links are broken when
+// an outsider may have shaped it.
+func pageName(p core.Page) string {
+	return Defang(oneLine(cardLine(p.Title.Text, p.Title.Outsider, core.Links{})))
+}
+
+// pagesHeight is how tall the PAGES panel is in a sidebar height rows
+// tall: its rows and a frame, and never more than half, so the roles
+// keep their room.
+func pagesHeight(h core.Hub, height int) int {
+	// A sidebar too short for both leaves the pages out, so the roles keep it.
+	if !h.App.Board.Loaded || h.App.Board.Unavailable || len(h.App.Board.Pages) == 0 || height < 8 {
+		return 0
+	}
+	return min(len(h.App.Board.Pages)+2, max(height/2, 3))
+}
+
+// sidebarPanels is the sidebar: the roles over the pages, each in a panel
+// of its own, height rows between them.
+func sidebarPanels(h core.Hub, now time.Time, width, height int) []string {
+	ph := pagesHeight(h, height)
+	roles := rolesPanel(h, now, width, height-ph)
+	if ph == 0 {
+		return roles
+	}
+	return append(roles, pagesPanel(h, width, ph)...)
+}
+
+// pagesPanel is the PAGES section: one row per page in the order relay
+// listed them, the board first. The page open in the main area is bold,
+// and the cursor's row, while the list has the keys, is on a tinted bar.
+func pagesPanel(h core.Hub, width, height int) []string {
+	inner := framed(width)
+	b := h.App.Board
+	var rows []string
+	sel := 0
+	for i, p := range b.Pages {
+		name := truncate(pageName(p), inner)
+		if p.ID == b.Page {
+			name = styled(bold, name)
+		}
+		if h.List && p.ID == h.CursorPage {
+			name = barRow(name, inner)
+			sel = i
+		}
+		rows = append(rows, name)
+	}
+	lines := window(rows, 1, sel, max(height-2, 0))
+	count := ""
+	if n := len(b.Pages); n > 1 {
+		count = styled(faint, fmt.Sprint(n-1)) // the board is not counted
+	}
+	return panel(styled(bold, "Pages"), count, "", lines, width, height, core.HubSurface(h).Column == core.ColumnList && h.CursorPage != "")
+}
+
 // rolesPanel is the sidebar as a panel: one row per role, the one in
 // focus (or under the cursor, while the list has the keys) on a tinted
 // bar, and the marks at the right.
@@ -641,7 +708,7 @@ func rolesPanel(h core.Hub, now time.Time, width, height int) []string {
 			title = styled(faint, title)
 		}
 		l := title + strings.Repeat(" ", max(inner-Method.StringWidth(title)-Method.StringWidth(m), 1)) + m
-		if (h.List && r.ID == h.Cursor) || (!h.List && r.ID == h.Focus) {
+		if (h.List && h.CursorPage == "" && r.ID == h.Cursor) || (!h.List && r.ID == h.Focus) {
 			l = barRow(l, inner)
 		}
 		rows = append(rows, l)
@@ -651,5 +718,5 @@ func rolesPanel(h core.Hub, now time.Time, width, height int) []string {
 	if len(h.Roles) > 0 {
 		count = styled(faint, fmt.Sprint(len(h.Roles)))
 	}
-	return panel(styled(bold, "Roles"), count, "", lines, width, height, core.HubSurface(h).Column == core.ColumnList)
+	return panel(styled(bold, "Roles"), count, "", lines, width, height, core.HubSurface(h).Column == core.ColumnList && h.CursorPage == "")
 }
