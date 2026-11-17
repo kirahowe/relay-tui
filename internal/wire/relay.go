@@ -209,7 +209,7 @@ func CardOpParams(card int64, op core.CardOp) map[string]any {
 		m["path"] = *op.Path
 	}
 	if op.Value != nil {
-		m["value"] = *op.Value
+		m["value"] = op.Value
 	}
 	if op.Component != nil {
 		m["component"] = *op.Component

@@ -97,6 +97,7 @@ const (
 	MoveReady                       // R: what is ready for you (hub)
 	MoveInterrupt                   // ctrl+c: stop the turn, or quit
 	MoveEOF                         // ctrl+d: quit
+	MoveTab                         // tab: in the list, the other panel
 )
 
 // Global says the key acts whichever column has the keys; the others
@@ -146,6 +147,8 @@ func ClassifyMoving(k tea.KeyPressMsg) (MoveAction, int) {
 		return MoveThinking, 0
 	case "?":
 		return MoveHelp, 0
+	case "tab":
+		return MoveTab, 0
 	case "ctrl+c":
 		return MoveInterrupt, 0
 	case "ctrl+d":

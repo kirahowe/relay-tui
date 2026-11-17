@@ -14,11 +14,13 @@ var (
 	listDirections = []string{"vertical", "horizontal"}
 	dividerAxes    = []string{"horizontal", "vertical"}
 	buttonVariants = []string{"primary"}
+	fieldVariants  = []string{"shortText"}
+	pickerVariants = []string{"mutuallyExclusive"}
 )
 
 // drawnTypes are the component types this client draws. A type the
 // catalog gains is refused until the client draws it.
-var drawnTypes = map[string]bool{"Text": true, "Row": true, "Column": true, "List": true, "Card": true, "Divider": true, "CheckBox": true, "Button": true}
+var drawnTypes = map[string]bool{"Text": true, "Row": true, "Column": true, "List": true, "Card": true, "Divider": true, "CheckBox": true, "TextField": true, "ChoicePicker": true, "Button": true}
 
 // Resolved reports why s is not a surface as relay sends one, or nil. A
 // surface relay sends names the relay catalog, holds only components of
@@ -161,6 +163,65 @@ func (s Surface) resolvedComponent(c Component) ([]string, error) {
 			return nil, err
 		}
 		return []string{child}, nil
+	case "TextField":
+		if _, ok := str("label"); !ok {
+			return nil, errorf(CodeInvalid, "component %s has no label string", id)
+		}
+		if err := oneOf("variant", fieldVariants); err != nil {
+			return nil, err
+		}
+		switch v := c.Props["value"].(type) {
+		case string:
+		case map[string]any:
+			path, ok := boundPath(v)
+			if !ok || !strings.HasPrefix(path, "/") {
+				return nil, errorf(CodeInvalid, "component %s has a value that is neither text nor an absolute path", id)
+			}
+			if got, found := Get(s.Data, path); !found {
+				return nil, errorf(CodeInvalid, "component %s reads %s, which the data model lacks", id, escapeKind(path))
+			} else if _, isText := got.(string); !isText {
+				return nil, errorf(CodeInvalid, "component %s reads %s, which is not text", id, escapeKind(path))
+			}
+		default:
+			return nil, errorf(CodeInvalid, "component %s has a value that is neither text nor an absolute path", id)
+		}
+		return nil, nil
+	case "ChoicePicker":
+		if _, ok := str("label"); !ok {
+			return nil, errorf(CodeInvalid, "component %s has no label string", id)
+		}
+		if err := oneOf("variant", pickerVariants); err != nil {
+			return nil, err
+		}
+		opts, ok := c.Props["options"].([]any)
+		if !ok || len(opts) == 0 || len(opts) > MaxItems {
+			return nil, errorf(CodeInvalid, "component %s has options that are not a list of one or more", id)
+		}
+		for _, o := range opts {
+			m, ok := o.(map[string]any)
+			if _, l := m["label"].(string); !ok || !l {
+				return nil, errorf(CodeInvalid, "component %s has an option with no label string", id)
+			}
+			if _, v := m["value"].(string); !v {
+				return nil, errorf(CodeInvalid, "component %s has an option with no value string", id)
+			}
+		}
+		switch v := c.Props["value"].(type) {
+		case []any:
+		case map[string]any:
+			path, ok := boundPath(v)
+			if !ok || !strings.HasPrefix(path, "/") {
+				return nil, errorf(CodeInvalid, "component %s has a value that is neither a list nor an absolute path", id)
+			}
+			if got, found := Get(s.Data, path); !found {
+				return nil, errorf(CodeInvalid, "component %s reads %s, which the data model lacks", id, escapeKind(path))
+			} else if _, isList := got.([]any); !isList {
+				return nil, errorf(CodeInvalid, "component %s reads %s, which is not a list", id, escapeKind(path))
+			}
+		default:
+			return nil, errorf(CodeInvalid, "component %s has a value that is neither a list nor an absolute path", id)
+		}
+		return nil, nil
 	case "CheckBox":
 		if _, ok := str("label"); !ok {
 			return nil, errorf(CodeInvalid, "component %s has no label string", id)
@@ -189,10 +250,17 @@ func (s Surface) resolvedComponent(c Component) ([]string, error) {
 var eventName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}$`)
 
 // boxBoundTo says some CheckBox of the surface has its value bound to
-// path.
-func (s Surface) boxBoundTo(path string) bool {
+// path. fieldBoundTo says the same of any input: a CheckBox, a TextField
+// or a ChoicePicker.
+func (s Surface) boxBoundTo(path string) bool { return s.boundTo(path, "CheckBox") }
+
+func (s Surface) fieldBoundTo(path string) bool {
+	return s.boundTo(path, "CheckBox", "TextField", "ChoicePicker")
+}
+
+func (s Surface) boundTo(path string, types ...string) bool {
 	for _, c := range s.Components {
-		if c.Type != "CheckBox" {
+		if !slices.Contains(types, c.Type) {
 			continue
 		}
 		if p, ok := boundPath(c.Props["value"]); ok && p == path {
@@ -204,9 +272,10 @@ func (s Surface) boxBoundTo(path string) bool {
 
 // resolvedAction checks a Button's action as relay sends it: an event
 // with a name and nothing else, or the one function relay runs, setInput,
-// with an absolute path and a boolean. Any other function, an openUrl, an
-// event's userMessage or context, or a path relative to a list's item is
-// not one relay sends.
+// with an absolute path and a boolean. An event may carry a context, the
+// absolute paths of inputs of the surface, which is how a form's button
+// names its fields. Any other function, an openUrl, an event's
+// userMessage, or a path relative to a list's item is not one relay sends.
 func (s Surface) resolvedAction(id string, v any) error {
 	bad := func(why string) error {
 		return errorf(CodeInvalid, "component %s has an action that is %s", id, why)
@@ -217,11 +286,28 @@ func (s Surface) resolvedAction(id string, v any) error {
 	}
 	if ev, ok := act["event"]; ok {
 		m, ok := ev.(map[string]any)
-		if !ok || len(m) != 1 {
+		if !ok {
 			return bad("an event with more than a name")
 		}
 		if name, ok := m["name"].(string); !ok || !eventName.MatchString(name) {
 			return bad("an event whose name is not a letter and up to 63 letters, digits or underscores")
+		}
+		ctx, has := m["context"]
+		if len(m) != 1 && !(len(m) == 2 && has) {
+			return bad("an event with more than a name and a context")
+		}
+		if !has {
+			return nil
+		}
+		fields, ok := ctx.(map[string]any)
+		if !ok || len(fields) == 0 || len(fields) > MaxContext {
+			return bad("an event whose context is not one to twelve fields")
+		}
+		for k, v := range fields {
+			path, ok := boundPath(v)
+			if !eventName.MatchString(k) || !ok || !strings.HasPrefix(path, "/") || !s.fieldBoundTo(path) {
+				return bad("an event whose context names a field no input is bound to")
+			}
 		}
 		return nil
 	}

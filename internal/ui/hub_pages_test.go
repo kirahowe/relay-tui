@@ -49,7 +49,7 @@ func TestAPageIsListedAndOpensAtFullWidth(t *testing.T) {
 	h.waitScreen("moving", contains("MOVING"))
 	h.keys("h")
 	h.waitScreen("the list has the keys", contains("enter open"))
-	h.keys("jjjj") // Mail, News, Board, Grants
+	h.keys("\tj") // the pages, then down from the Board to Grants
 	h.keys("\r")
 	s = h.waitScreen("the page", contains("Where each application stands."))
 	for _, want := range []string{"Harbor Fund sent", "esc back"} {
@@ -66,7 +66,7 @@ func TestAPageIsListedAndOpensAtFullWidth(t *testing.T) {
 	// A role by number, from the page.
 	h.keys("h")
 	h.waitScreen("the list", contains("enter open"))
-	h.keys("jjjj\r")
+	h.keys("\tj\r")
 	h.waitScreen("the page again", contains("Where each application stands."))
 	h.keys("2")
 	h.waitScreen("mail", contains("No conversation with Mail"))

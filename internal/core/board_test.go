@@ -917,7 +917,7 @@ func TestTickingAnInputSendsTheInputOpAndWaits(t *testing.T) {
 		t.Fatalf("ops %+v", ops)
 	}
 	op := ops[0].Op
-	if op.Op != "input" || op.Path == nil || *op.Path != "/b" || op.Value == nil || !*op.Value || op.Seen == nil || *op.Seen != 12 ||
+	if op.Op != "input" || op.Path == nil || *op.Path != "/b" || op.Value != true || op.Seen == nil || *op.Seen != 12 ||
 		op.Item != nil || op.Text != nil {
 		t.Fatalf("op %+v", op)
 	}
@@ -936,7 +936,7 @@ func TestTickingAnInputSendsTheInputOpAndWaits(t *testing.T) {
 	}
 	// The next tick is the opposite of what relay now holds.
 	_, fx = boardKeys(s, PaneTab, PaneMark)
-	if ops := effectsOf[SendCardOp](fx); len(ops) != 1 || *ops[0].Op.Path != "/b" || *ops[0].Op.Value || *ops[0].Op.Seen != 13 {
+	if ops := effectsOf[SendCardOp](fx); len(ops) != 1 || *ops[0].Op.Path != "/b" || ops[0].Op.Value != false || *ops[0].Op.Seen != 13 {
 		t.Fatalf("ops %+v", ops)
 	}
 }
@@ -1143,7 +1143,7 @@ func TestTheCursorStaysWhenRelaysAnswerToTheOperatorsOwnTickChangesTheCaption(t 
 		t.Fatalf("line %d, message %q", b.Line, b.Message)
 	}
 	_, fx = boardKeys(s, PaneMark)
-	if ops := effectsOf[SendCardOp](fx); len(ops) != 1 || *ops[0].Op.Path != "/i/0" || *ops[0].Op.Value {
+	if ops := effectsOf[SendCardOp](fx); len(ops) != 1 || *ops[0].Op.Path != "/i/0" || ops[0].Op.Value != false {
 		t.Fatalf("ops %+v", ops)
 	}
 }
@@ -1394,7 +1394,7 @@ func TestSurfaceOpsAreForTheInputTheCursorIsOn(t *testing.T) {
 				}
 				in, op := held.Inputs()[line-1], ops[0].Op
 				if ops[0].Card != 10 || op.Op != "input" || op.Path == nil || *op.Path != in.Path ||
-					op.Value == nil || *op.Value != !in.On || op.Seen == nil || *op.Seen != held.Rev {
+					op.Value != !in.On || op.Seen == nil || *op.Seen != held.Rev {
 					t.Fatalf("op %+v for input %+v of rev %d", op, in, held.Rev)
 				}
 				if !clean && !reflect.DeepEqual(held.Surface.A2UI.Components, base) {
@@ -1407,7 +1407,7 @@ func TestSurfaceOpsAreForTheInputTheCursorIsOn(t *testing.T) {
 				}
 				next := lastValid
 				next.Rev = rev
-				data, err := a2ui.Set(lastValid.Surface.A2UI.Data, *inFlight.Path, *inFlight.Value)
+				data, err := a2ui.Set(lastValid.Surface.A2UI.Data, *inFlight.Path, inFlight.Value)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -1590,7 +1590,7 @@ func TestSurfaceCursorAcrossEveryPath(t *testing.T) {
 					t.Fatalf("an input op %+v from the title or a card with no boxes", op)
 				}
 				in := c.Inputs()[line-1]
-				if op.Card != c.ID || *op.Op.Path != in.Path || *op.Op.Value != !in.On || *op.Op.Seen != c.Rev {
+				if op.Card != c.ID || *op.Op.Path != in.Path || op.Op.Value != !in.On || *op.Op.Seen != c.Rev {
 					t.Fatalf("op %+v for box %+v of card %d rev %d", op, in, c.ID, c.Rev)
 				}
 				if !chosen.valid || chosen.card != c.ID || !reflect.DeepEqual(chosen.comps, c.Surface.A2UI.Components) {
@@ -1637,7 +1637,7 @@ func TestSurfaceCursorAcrossEveryPath(t *testing.T) {
 					for i := range d.done {
 						if *flight.Path == fmt.Sprintf("/items/%d/done", i) {
 							d.done = slices.Clone(d.done)
-							d.done[i] = *flight.Value
+							d.done[i] = flight.Value.(bool)
 						}
 					}
 					bump(d)

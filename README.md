@@ -126,6 +126,7 @@ Moving:
 | `k`, `j`, `up`, `down` | move in the list of roles, or scroll the conversation (hub) |
 | `pgup`, `pgdown`, `g`, `G`, `home`, `end` | page, top and bottom of the conversation (hub) |
 | `enter` | on the list, open the role and type; on the conversation, type; in the pane, what the pane says |
+| `tab` | on the list, move between the roles and the pages; each stops at its own ends |
 | `i` | type in the conversation in focus |
 | `1` to `9`, `alt+1` to `alt+9` | that role, still moving (hub) |
 | `X` | end this conversation, after asking (hub) |
@@ -300,9 +301,9 @@ displays relay-tui saw itself.
 relay arranges the app: when a role keeps something for you to come back
 to, relay can put it on a page of its own. The sidebar lists them under
 Pages, in the order relay sends, with the board first, since the board is
-a page relay places itself. Move onto a page in the list (h for the list,
-then j and k, which go on through the roles and then the pages) and press
-enter: the page opens in the main area at the full width, drawn as the
+a page relay places itself. Move onto a page in the list (h for the list, then tab for the pages, then
+j and k, which stop at the last page; tab again goes back to the roles) and
+press enter: the page opens in the main area at the full width, drawn as the
 card is drawn on the board, and has the keys, so you tick and press as you
 would on the board. esc, or h, goes back, and picking a role, or 1 to 9,
 gets its conversation. A card on a page is not on the board. A page is
@@ -345,9 +346,11 @@ line breaks it was written with. In a note of your own a `#` heading and
 from outside shows exactly as relay sent it, marks and all: taking a
 mark out changes what the text reads as, and relay checked it as it was.
 A surface card is a card a role lays out itself from relay's catalog:
-text, rows, columns, lists, boxes, rules, checkboxes and buttons.
+text, rows, columns, lists, boxes, rules, checkboxes, text fields, choice
+pickers and buttons.
 relay-tui draws what relay sent, in the card's panel, and you can tick and
-untick a checkbox and press a button, and nothing else on it. A checkbox
+untick a checkbox, type into a text field, pick in a choice picker and
+press a button, and nothing else on it. A checkbox
 with a fixed value is not a line you can select. A button is drawn as its
 label between brackets, in the accent colour and bold when the role marks
 it primary and faint otherwise. It is never underlined and never a link,
@@ -364,8 +367,24 @@ archive question: only from a key you pressed live, at least
 card, and never from a key held while connecting. A key that comes sooner
 says so and does nothing. If relay refuses a press, for instance because
 the role has not yet read your last press of that button, the refusal is
-shown as relay wrote it. A surface with a button in any other form than
-relay sends (another function, a link to open, a message or context, a
+shown as relay wrote it.
+
+A form is a surface with text fields, choice pickers and a button whose event
+names them. Tab moves the focus to a field. On a text field, enter or x opens
+the one-line input at the foot with the field's words in it (empty when the
+card came from outside): type, enter sends them, esc cancels. A field takes
+one line of at most 200 characters. On a choice, enter or x picks the next
+option (round to the first), and the left and right arrows, or h and l, pick the one before or
+after, stopping at the ends. While the focus is on a choice they are the pane's, so tab to another line
+before h goes back to the list. Each is an `input` sent to relay with the field's
+path and the rev you saw, and relay answers with the card. On the form's
+button, enter or x presses it as above, and relay tells the role that owns the
+card what each field held, so you do not type it again in the conversation.
+relay-tui sends nothing but those: the form's button never carries text from
+this client.
+
+A surface with a button in any other form than
+relay sends (another function, a link to open, a message, a
 label that is not text) shows the card's text form, as does any
 surface relay-tui cannot draw in full. Like a box, a button is pressed only
 while all of it is on the screen. The frame around a surface is relay-tui's own: the

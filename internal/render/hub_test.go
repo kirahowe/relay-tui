@@ -269,9 +269,9 @@ func TestHubListScrollsToTheSelectedRole(t *testing.T) {
 		t.Errorf("%d rows", n)
 	}
 	// Back at the first, the first shows.
-	h = hubStep(h, core.ListMove{At: t0, Delta: 1}) // wraps to Dev
+	h = hubStep(h, core.ListMove{At: t0, Delta: -3}) // up to Dev: the list stops at its ends
 	if top := ansi.Strip(HubView(h, "", "", t0, 39, 7).Content); !strings.Contains(top, "Dev") {
-		t.Errorf("wrapped to Dev, but:\n%s", top)
+		t.Errorf("back at Dev, but:\n%s", top)
 	}
 	// The sidebar, with the conversation in focus on the last role.
 	f := hubStep(core.NewHub("news"), core.HubConnected{At: t0}, core.RosterUpdate{At: t0, Roles: rosterFixture()})

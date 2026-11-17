@@ -4,9 +4,10 @@ package a2ui
 // itself or fan out, so neither the drawing nor Focusables follows a tree
 // past these.
 const (
-	MaxDepth = 16
-	MaxNodes = 1500
-	MaxItems = 500 // template instances drawn from one bound array
+	MaxDepth   = 16
+	MaxNodes   = 1500
+	MaxItems   = 500 // template instances drawn from one bound array
+	MaxContext = 12  // fields a form button sends with its event
 )
 
 // Child is a component to draw and the scope it draws in.

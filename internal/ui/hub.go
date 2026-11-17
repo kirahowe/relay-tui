@@ -302,6 +302,8 @@ func (m *Model) listKey(k tea.KeyPressMsg, a MoveAction, index int, now time.Tim
 		return core.ListMove{At: now, Delta: -1}
 	case MoveDown:
 		return core.ListMove{At: now, Delta: 1}
+	case MoveTab:
+		return core.ListPanel{At: now}
 	case MoveEnter:
 		return core.ListOpen{At: now}
 	case MoveRight:

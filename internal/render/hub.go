@@ -93,6 +93,7 @@ var MovingKeys = []KeyHelp{
 	{[]string{"k", "j", "up", "down"}, "move in the list, or scroll"},
 	{[]string{"pgup", "pgdown", "g", "G", "home", "end"}, "page, top, bottom"},
 	{[]string{"enter"}, "open the role and type, or a page, or type"},
+	{[]string{"tab"}, "in the list: roles, or pages"},
 	{[]string{"i"}, "type in the conversation"},
 	{[]string{"1", "alt+1"}, "role 1 (2 for 2, up to 9)"},
 	{[]string{"X"}, "end this conversation, after asking"},
@@ -346,7 +347,8 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	// The bottom: queued messages, a note, the input or what replaces it,
 	// and the status line.
 	var bottom []string
-	if n := embeddedNote(h); n != "" {
+	// The note is about conversations, so it does not sit above a page.
+	if n := embeddedNote(h); n != "" && page == nil {
 		for _, l := range capLines(wrap(n, width), 2, width) {
 			bottom = append(bottom, styled(bold, l))
 		}
@@ -558,7 +560,7 @@ func panels(h core.Hub, input, hint string, now time.Time, width, height int, he
 	}
 	switch under := surf.Covered().Kind; {
 	case under == core.SurfaceList:
-		keys = "enter open · ↑↓ move" + right + " · 1 role · " + readyKey(h) + " · ? keys"
+		keys = "enter open · ↑↓ move · tab roles/pages" + right + " · 1 role · " + readyKey(h) + " · ? keys"
 	case surf.Column == core.ColumnPane && pw > 0:
 	case surf.Column == core.ColumnPane:
 		keys = "" // the pane, in the conversation's place, lists its own
@@ -615,7 +617,9 @@ func paneView(a core.App) string {
 // the other roles want, and the time at the right.
 func topBar(h core.Hub, now time.Time, width int) string {
 	left := styled(accent, " ◆ ") + styled(bold, "relay")
-	if r := h.RoleByID(h.Focus); r != nil {
+	if open := h.Shown(); open.Page != nil {
+		left += "   " + styled(faint, pageName(*open.Page))
+	} else if r := h.RoleByID(open.Role); r != nil {
 		left += "   " + styled(faint, roleName(*r))
 	}
 	if e := elsewhere(h); e != "" {
@@ -673,7 +677,7 @@ func pagesPanel(h core.Hub, width, height int) []string {
 	for i, p := range b.Pages {
 		fresh := b.Fresh[p.ID]
 		name := truncate(pageName(p), max(inner-len(newMark)-1, 1))
-		if p.ID == b.Page {
+		if open := h.Shown(); open.Page != nil && p.ID == open.Page.ID {
 			name = styled(bold, name)
 		}
 		if fresh {
@@ -709,14 +713,15 @@ func rolesPanel(h core.Hub, now time.Time, width, height int) []string {
 	for _, r := range h.Roles {
 		m := marks(h, r, now)
 		title := truncate(roleName(r), max(inner-Method.StringWidth(m)-1, 1))
+		inFocus := h.Shown().Role == r.ID
 		switch {
-		case r.ID == h.Focus:
+		case inFocus:
 			title = styled(bold, title)
 		case r.Conv == nil:
 			title = styled(faint, title)
 		}
 		l := title + strings.Repeat(" ", max(inner-Method.StringWidth(title)-Method.StringWidth(m), 1)) + m
-		if (h.List && h.CursorPage == "" && r.ID == h.Cursor) || (!h.List && r.ID == h.Focus) {
+		if (h.List && h.CursorPage == "" && r.ID == h.Cursor) || (!h.List && inFocus) {
 			l = barRow(l, inner)
 		}
 		rows = append(rows, l)

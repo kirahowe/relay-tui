@@ -2,6 +2,7 @@ package render
 
 import (
 	"math"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -612,8 +613,11 @@ func (d *surfaceDraw) button(c a2ui.Component, sc a2ui.Scope, width, depth int) 
 		frame = accent | bold
 	}
 	// A label that wraps keeps one pair of brackets: the opening one on
-	// its first row, the closing one on its last.
+	// its first row, the closing one on its last. The label's own square
+	// brackets are drawn as ⟦ and ⟧, so "Remove ] [ Approve" can never read
+	// as two buttons side by side (relay#148).
 	var out []string
+	body = labelBrackets(body)
 	for i, l := range body {
 		open, shut := "  ", ""
 		if i == 0 {
@@ -627,8 +631,50 @@ func (d *surfaceDraw) button(c a2ui.Component, sc a2ui.Scope, width, depth int) 
 	return out
 }
 
+// markupRE finds an escape sequence of a style or a link, which a label's
+// brackets are read through.
+var markupRE = regexp.MustCompile("\x1b\\[[0-9;]*m|\x1b\\]8;;[^\x07\x1b]*\x07")
+
+// labelBrackets is a button label's rows with each "]" that is followed
+// by a "[" (after spaces, line breaks and styles only) made a ⟧ and that
+// "[" a ⟦, mathematical white square brackets, which no button's frame is
+// drawn with. Brackets that do not meet that way stay as they are: a
+// defanged link's "[.]" is one.
+func labelBrackets(rows []string) []string {
+	text := strings.Join(rows, "\n")
+	rs := []rune(text)
+	// visible are the positions of the characters that are not styles.
+	var visible []int
+	for i := 0; i < len(rs); {
+		if loc := markupRE.FindStringIndex(string(rs[i:])); loc != nil && loc[0] == 0 {
+			i += len([]rune(string(rs[i:])[:loc[1]]))
+			continue
+		}
+		visible = append(visible, i)
+		i++
+	}
+	for k := 0; k < len(visible); k++ {
+		if rs[visible[k]] != ']' {
+			continue
+		}
+		j := k + 1
+		for j < len(visible) && (rs[visible[j]] == ' ' || rs[visible[j]] == '\n') {
+			j++
+		}
+		if j < len(visible) && rs[visible[j]] == '[' {
+			rs[visible[k]], rs[visible[j]] = '⟧', '⟦'
+			k = j
+		}
+	}
+	return strings.Split(string(rs), "\n")
+}
+
 // ansiPlain is a line without its styles.
 func ansiPlain(l string) string { return sgrRE.ReplaceAllString(l, "") }
+
+// emptyField is how many cells an empty text field draws between its
+// brackets.
+const emptyField = 16
 
 // textField draws a label and the field's value in brackets: a faint
 // placeholder when it is empty, dots for an obscured field, and a box for
@@ -654,6 +700,10 @@ func (d *surfaceDraw) textField(c a2ui.Component, sc a2ui.Scope, width int) []st
 	shown = strings.ReplaceAll(shown, "\n", " ")
 	if shown == "" {
 		shown = styled(faint, d.line(d.s.String(sc, c.Props["placeholder"])))
+		if ansiPlain(shown) == "" {
+			// An empty field is a visible space to type into.
+			shown = strings.Repeat(" ", emptyField)
+		}
 	}
 	return []string{truncate(styled(faint, label+" ")+styled(faint, "[")+shown+styled(faint, "]"), width)}
 }

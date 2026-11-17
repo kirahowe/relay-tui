@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/kirahowe/relay-tui/internal/a2ui"
 	"regexp"
 	"slices"
 	"strings"
@@ -441,12 +442,21 @@ func (r *reducer) paneKey(e PaneKey) {
 
 // PaneSideKeys says the pane takes left and right (h and l) for itself:
 // a tracker card is open on the board, and they move between its
-// columns. Esc closes the card, and they move between columns again.
+// columns, or the focus of an open surface is on a choice, and they pick
+// the option before or after. Esc closes the card, and they move
+// between columns again.
 func PaneSideKeys(a App) bool {
 	b := a.Board
 	if b.Items || !b.Detail {
 		return false
 	}
 	c, i := BoardCard(b)
-	return i >= 0 && c.Kind == CardTracker && len(c.Columns) > 0
+	if i < 0 {
+		return false
+	}
+	if c.Kind == CardSurface {
+		line := BoardLine(b, c)
+		return line > 0 && c.Inputs()[line-1].Kind == a2ui.KindChoice
+	}
+	return c.Kind == CardTracker && len(c.Columns) > 0
 }

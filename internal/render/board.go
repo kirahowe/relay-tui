@@ -239,6 +239,13 @@ func cellGlyph(state string) string {
 	return "?"
 }
 
+// colMax is the widest a tracker's column is drawn in a narrow pane, and
+// colWide the widest when every name fits whole (relay#208).
+const (
+	colMax  = 6
+	colWide = 24
+)
+
 // trackerGrid is a tracker as a grid: the column names across the top,
 // one row per line with its cells under them. Each cell is as wide as its
 // column's name, up to colMax. It is nil when the grid is wider than
@@ -246,19 +253,28 @@ func cellGlyph(state string) string {
 // the selected row (1 on) and column (0 on), when focus is on the card.
 func trackerGrid(c core.Card, live core.Links, width int, line, col int, focus bool) (out []string, selA, selB int, ok bool) {
 	live = live.Of(c.Links)
-	const colMax = 6
 	nameW := 0
 	for _, r := range c.Rows {
 		nameW = max(nameW, Method.StringWidth(cardLine(r.Text, r.Outsider, live)))
 	}
 	nameW = min(nameW, max(width/3, 8))
-	cols := make([]int, len(c.Columns))
-	total := nameW
-	for i, k := range c.Columns {
-		cols[i] = min(max(Method.StringWidth(cardLine(k.Text, k.Outsider, live)), 1), colMax)
-		total += 1 + cols[i]
+	// A column is as wide as its name when the grid has the room for every
+	// name whole (up to colWide); when it does not, as wide as the name up
+	// to colMax, so a narrow pane still holds the grid.
+	var cols []int
+	for _, cap := range []int{colWide, colMax} {
+		cols = make([]int, len(c.Columns))
+		total := nameW
+		for i, k := range c.Columns {
+			cols[i] = min(max(Method.StringWidth(cardLine(k.Text, k.Outsider, live)), 1), cap)
+			total += 1 + cols[i]
+		}
+		if total <= width {
+			ok = true
+			break
+		}
 	}
-	if total > width {
+	if !ok {
 		return nil, 0, 0, false
 	}
 	head := strings.Repeat(" ", nameW)
@@ -330,7 +346,7 @@ func cardLinesFor(b core.Board, c core.Card, live core.Links, width int, full, f
 			add(i+1, checkLines(it, live, width))
 		}
 	case core.CardTracker:
-		if len(c.Rows) == 0 || len(c.Columns) == 0 {
+		if len(c.Columns) == 0 {
 			out = append(out, styled(faint, "no rows or columns yet"))
 			break
 		}
@@ -340,6 +356,20 @@ func cardLinesFor(b core.Board, c core.Card, live core.Links, width int, full, f
 			}
 			sticky = 1 // the columns' names stay at the top as the rows scroll
 			out = append(out, grid...)
+			if len(c.Rows) == 0 {
+				out = append(out, styled(faint, "no rows yet"))
+			}
+			break
+		}
+		if len(c.Rows) == 0 {
+			// The columns the steward described show even before the first
+			// row, so a new tracker never opens looking empty.
+			var names []string
+			for _, k := range c.Columns {
+				names = append(names, outside(k.CardText, cardLine(k.Text, k.Outsider, live)))
+			}
+			out = append(out, hang("", strings.Join(names, styled(faint, " · ")), width)...)
+			out = append(out, styled(faint, "no rows yet"))
 			break
 		}
 		// Too wide for a grid: each row's name, then its cells by column.
@@ -559,12 +589,12 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 			if onPage {
 				pr.keys = "r reload · esc back"
 				if verb := surfaceVerb(c); verb != "" {
-					pr.keys = "tab select · ↑↓ scroll · x " + verb + " · " + pr.keys
+					pr.keys = "tab select · ↑↓ scroll · " + actKey(verb) + verb + " · " + pr.keys
 				} else {
 					pr.keys = "↑↓ scroll · " + pr.keys
 				}
 			} else if verb := surfaceVerb(c); verb != "" {
-				pr.keys = "tab select · ↑↓ scroll · x " + verb + " · e retitle · " + linksKey + "X archive · r reload · b workspace · esc back"
+				pr.keys = "tab select · ↑↓ scroll · " + actKey(verb) + verb + " · e retitle · " + linksKey + "X archive · r reload · b workspace · esc back"
 			} else {
 				pr.keys = "↑↓ scroll · e retitle · " + linksKey + "X archive · r reload · b workspace · esc back"
 			}
@@ -589,22 +619,31 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 	return pr
 }
 
+// actKey is the key that does a surface line's verb: x, and enter as well
+// where there is a field to fill in or a choice to pick, whose arrows pick.
+func actKey(verb string) string {
+	if strings.Contains(verb, "type") || strings.Contains(verb, "pick") {
+		return "enter/x "
+	}
+	return "x "
+}
+
 // surfaceVerb is what x does on a surface card, by what its lines hold:
-// ticks a box, presses a button, or either, and empty when it has no
-// line to act on.
+// ticks a box, types into a field, picks an option, presses a button,
+// joined with a slash in that order, and empty when it has no line to
+// act on.
 func surfaceVerb(c core.Card) string {
-	boxes, buttons := false, false
+	has := map[string]bool{}
 	for _, in := range c.Inputs() {
-		buttons = buttons || in.Button
-		boxes = boxes || !in.Button
+		has[in.Kind] = true
 	}
-	switch {
-	case boxes && buttons:
-		return "tick/press"
-	case buttons:
-		return "press"
-	case boxes:
-		return "tick"
+	var verbs []string
+	for _, v := range []struct{ kind, verb string }{
+		{a2ui.KindCheckBox, "tick"}, {a2ui.KindText, "type"}, {a2ui.KindChoice, "pick"}, {a2ui.KindButton, "press"},
+	} {
+		if has[v.kind] {
+			verbs = append(verbs, v.verb)
+		}
 	}
-	return ""
+	return strings.Join(verbs, "/")
 }

@@ -56,7 +56,7 @@ func TestResolvedRejects(t *testing.T) {
 			return s
 		}(), "root"},
 		{"unknown type", with(func(s *Surface) { s.Components["t"] = Component{ID: "t", Type: "Image", Props: map[string]any{}} }), `"Image"`},
-		{"basic only type", with(func(s *Surface) { s.Components["t"] = Component{ID: "t", Type: "TextField", Props: map[string]any{}} }), `"TextField"`},
+		{"basic only type", with(func(s *Surface) { s.Components["t"] = Component{ID: "t", Type: "Slider", Props: map[string]any{}} }), `"Slider"`},
 		{"extra property", with(prop("t", "weight", 1.0)), `"weight"`},
 		{"catalog id", with(prop("t", "@catalogId", RelayCatalogID)), `"@catalogId"`},
 		{"at property", with(prop("t", "@call", "x")), `"@call"`},
@@ -149,7 +149,7 @@ func TestResolvedQuotesWhatItQuotes(t *testing.T) {
 
 func TestInputs(t *testing.T) {
 	got := relaySurface(t, goodComponents, goodData).Inputs()
-	want := []Input{{ID: "a", Path: "/items/0/done", Label: "Tent", On: true}, {ID: "c", Path: "/items/1/done", Label: "Map"}}
+	want := []Input{{Kind: KindCheckBox, ID: "a", Path: "/items/0/done", Label: "Tent", On: true}, {Kind: KindCheckBox, ID: "c", Path: "/items/1/done", Label: "Map"}}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -192,7 +192,7 @@ func TestResolvedButtons(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := relaySurface(t, buttonComponents, data).Inputs()
-	want := []Input{{ID: "go", Label: "Plan", Button: true, Event: "plan_route"}, {ID: "set", Label: "Pack", Button: true}, {ID: "box", Path: "/a", Label: "Packed"}}
+	want := []Input{{Kind: KindButton, ID: "go", Label: "Plan", Button: true, Event: "plan_route"}, {Kind: KindButton, ID: "set", Label: "Pack", Button: true}, {Kind: KindCheckBox, ID: "box", Path: "/a", Label: "Packed"}}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -213,7 +213,10 @@ func TestResolvedButtons(t *testing.T) {
 		{"event and function", set("action", map[string]any{"event": map[string]any{"name": "x"}, "functionCall": map[string]any{}})},
 		{"event without a name", set("action", map[string]any{"event": map[string]any{}})},
 		{"event with an empty name", set("action", map[string]any{"event": map[string]any{"name": ""}})},
-		{"event with context", set("action", map[string]any{"event": map[string]any{"name": "x", "context": map[string]any{}}})},
+		{"event with an empty context", set("action", map[string]any{"event": map[string]any{"name": "x", "context": map[string]any{}}})},
+		{"event whose context is a literal", set("action", map[string]any{"event": map[string]any{"name": "x", "context": map[string]any{"a": "approve"}}})},
+		{"event whose context names no input", set("action", map[string]any{"event": map[string]any{"name": "x", "context": map[string]any{"a": map[string]any{"@path": "/nope"}}}})},
+		{"event whose context path is relative", set("action", map[string]any{"event": map[string]any{"name": "x", "context": map[string]any{"a": map[string]any{"@path": "a"}}}})},
 		{"event with userMessage", set("action", map[string]any{"event": map[string]any{"name": "x", "userMessage": "m"}})},
 		{"openUrl", set("action", fn("openUrl", map[string]any{"url": "https://example.com"}))},
 		{"another function", set("action", fn("formatString", map[string]any{"path": "/a", "value": true}))},
@@ -239,6 +242,56 @@ func TestResolvedButtons(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			s := relaySurface(t, buttonComponents, data)
+			c.edit(&s)
+			if err := Resolved(s); err == nil {
+				t.Fatal("accepted")
+			}
+		})
+	}
+}
+
+const formComponents = `[
+ {"id":"root","component":"Column","children":["name","status","add"]},
+ {"id":"name","component":"TextField","label":"Name","value":{"@path":"/form/name"}},
+ {"id":"status","component":"ChoicePicker","label":"Status","variant":"mutuallyExclusive",
+  "options":[{"label":"Drafting","value":"drafting"},{"label":"Sent","value":"sent"}],"value":{"@path":"/form/status"}},
+ {"id":"add","component":"Button","child":"t","action":{"event":{"name":"add_entry","context":{"name":{"@path":"/form/name"},"status":{"@path":"/form/status"}}}}},
+ {"id":"t","component":"Text","text":"Add"}]`
+
+const formData = `{"form":{"name":"Harbor","status":["sent"]}}`
+
+func TestResolvedForms(t *testing.T) {
+	s := relaySurface(t, formComponents, formData)
+	if err := Resolved(s); err != nil {
+		t.Fatal(err)
+	}
+	got := s.Inputs()
+	want := []Input{
+		{Kind: KindText, ID: "name", Path: "/form/name", Label: "Name", Text: "Harbor"},
+		{Kind: KindChoice, ID: "status", Path: "/form/status", Label: "Status", Picked: []string{"sent"},
+			Options: []Option{{"Drafting", "drafting"}, {"Sent", "sent"}}},
+		{Kind: KindButton, ID: "add", Label: "Add", Button: true, Event: "add_entry"},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	cases := []struct {
+		name string
+		edit func(*Surface)
+	}{
+		{"text field bound to a list", func(s *Surface) { s.Data = map[string]any{"form": map[string]any{"name": []any{}, "status": []any{}}} }},
+		{"text field with a long variant", func(s *Surface) { s.Components["name"].Props["variant"] = "longText" }},
+		{"text field with a placeholder", func(s *Surface) { s.Components["name"].Props["placeholder"] = "x" }},
+		{"picker with no options", func(s *Surface) { s.Components["status"].Props["options"] = []any{} }},
+		{"picker with an option lacking a value", func(s *Surface) {
+			s.Components["status"].Props["options"] = []any{map[string]any{"label": "a"}}
+		}},
+		{"picker with many choices", func(s *Surface) { s.Components["status"].Props["variant"] = "multipleSelection" }},
+		{"picker bound to text", func(s *Surface) { s.Data = map[string]any{"form": map[string]any{"name": "x", "status": "sent"}} }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := relaySurface(t, formComponents, formData)
 			c.edit(&s)
 			if err := Resolved(s); err == nil {
 				t.Fatal("accepted")

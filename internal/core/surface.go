@@ -188,7 +188,7 @@ func (s Surface) takes(e Event) bool {
 		// The archive question answers y, and cancels on any other key.
 		// So does the question about a link.
 		return in(SurfacePane, SurfaceEditor, SurfaceArchive, SurfaceLinkAsk)
-	case ListMove, ListOpen:
+	case ListMove, ListOpen, ListPanel:
 		return k == SurfaceList
 	case AskEnd:
 		return k == SurfaceConversation

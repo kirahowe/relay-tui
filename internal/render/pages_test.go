@@ -24,7 +24,7 @@ func pagesHubFixture(t testing.TB, title string) core.Hub {
 }
 
 func openGrants(h core.Hub) core.Hub {
-	return hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.ListMove{At: t0, Delta: -1}, core.ListOpen{At: t0})
+	return hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.ListPanel{At: t0}, core.ListMove{At: t0, Delta: 1}, core.ListOpen{At: t0})
 }
 
 func TestThePagesAreListedInTheSidebar(t *testing.T) {
@@ -77,7 +77,7 @@ func TestAnOpenPageFillsTheMainAreaWithItsSurface(t *testing.T) {
 
 func TestTheBoardPageDrawsTheBoardAtFullWidthWithoutPlacedCards(t *testing.T) {
 	h := pagesHubFixture(t, "Grants")
-	h = hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.ListMove{At: t0, Delta: -2}, core.ListOpen{At: t0})
+	h = hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.ListPanel{At: t0}, core.ListOpen{At: t0})
 	if pg := h.App.Board.OpenPage(); pg == nil || pg.Kind != core.PageBoard {
 		t.Fatalf("page %+v", pg)
 	}
@@ -194,9 +194,102 @@ func TestANewPageIsMarkedUntilItIsOpened(t *testing.T) {
 	if !strings.Contains(plain, "Trips new") || strings.Contains(plain, "Grants new") {
 		t.Fatalf("only the new page is marked:\n%s", plain)
 	}
-	h = openGrants(h) // the last page, Trips
+	h = hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.ListPanel{At: t0},
+		core.ListMove{At: t0, Delta: 2}, core.ListOpen{At: t0}) // the last page, Trips
 	plain = ansi.Strip(HubView(h, "", "", t0, 120, 24).Content)
 	if strings.Contains(plain, "Trips new") {
 		t.Fatalf("an opened page is still marked:\n%s", plain)
+	}
+}
+
+// The title bar and the Roles panel say what the main area shows: with a
+// page open they name the page, and no role is shown as the one open.
+func TestTheTitleBarAndTheRolesPanelFollowAnOpenPage(t *testing.T) {
+	h := openGrants(pagesHubFixture(t, "Grants"))
+	if h.Shown().Page == nil || h.Shown().Role != "" {
+		t.Fatalf("shown %+v", h.Shown())
+	}
+	top := ansi.Strip(strings.Split(HubView(h, "", "", t0, 100, 24).Content, "\n")[0])
+	if !strings.Contains(top, "relay") || !strings.Contains(top, "Grants") || strings.Contains(top, "Dev") {
+		t.Errorf("title bar %q", top)
+	}
+	raw := HubView(h, "", "", t0, 100, 24).Content
+	for _, l := range strings.Split(raw, "\n") {
+		if strings.Contains(ansi.Strip(l), "Dev") && strings.Contains(l, "\x1b[0;1m") && strings.Contains(l, "Dev") {
+			if strings.Index(l, "\x1b[0;1m"+"Dev") >= 0 {
+				t.Errorf("a role is bold while a page is open: %q", l)
+			}
+		}
+	}
+	// Back to the conversation, the bar names the role again.
+	h = hubStep(h, core.PaneKey{At: t0, Action: core.PaneEsc})
+	top = ansi.Strip(strings.Split(HubView(h, "", "", t0, 100, 24).Content, "\n")[0])
+	if !strings.Contains(top, "Dev") || strings.Contains(top, "Grants") {
+		t.Errorf("title bar after esc %q", top)
+	}
+}
+
+// The note about conversations is not drawn over a page (relay#183).
+func TestTheEmbeddedNoteIsNotDrawnAbovePage(t *testing.T) {
+	h := hubStep(pagesHubFixture(t, "Grants"), core.HubConnected{At: t0, KeepsKnown: true, Keeps: false})
+	if plain := ansi.Strip(HubView(h, "", "", t0, 100, 30).Content); !strings.Contains(plain, EmbeddedNote) {
+		t.Fatalf("the note is missing over the conversation:\n%s", plain)
+	}
+	h = openGrants(h)
+	if plain := ansi.Strip(HubView(h, "", "", t0, 100, 30).Content); strings.Contains(plain, EmbeddedNote) {
+		t.Fatalf("the note is over a page:\n%s", plain)
+	}
+}
+
+func trackerOf(rows, columns []string) core.Card {
+	c := core.Card{ID: 7, Kind: core.CardTracker, Status: core.CardActive, Rev: 7, Title: core.CardText{Text: "Grants"}}
+	for i, r := range rows {
+		c.Rows = append(c.Rows, core.CardElem{ID: i + 1, CardText: core.CardText{Text: r}})
+	}
+	for i, k := range columns {
+		c.Columns = append(c.Columns, core.CardElem{ID: i + 1, CardText: core.CardText{Text: k}})
+	}
+	return c
+}
+
+// A full-width page shows every column name whole when there is room
+// (relay#208), and a tracker with columns and no rows still shows them
+// (relay#181), so it never opens looking empty.
+func TestATrackersColumnNamesShowWholeWhenThereIsRoom(t *testing.T) {
+	cols := []string{"Eligibility", "Drafting", "Submitted", "Decision"}
+	c := trackerOf([]string{"Harbor Fund"}, cols)
+	for _, w := range []int{70, 100, 150} {
+		lines, _, _, _ := cardLinesFor(core.Board{}.WithCards(c), c, core.Links{}, w, true, false)
+		plain := ansi.Strip(strings.Join(lines, "\n"))
+		for _, k := range cols {
+			if !strings.Contains(plain, strings.ToUpper(k)) {
+				t.Errorf("width %d lacks %q:\n%s", w, k, plain)
+			}
+		}
+	}
+	// Too narrow for a grid of whole names, the grid keeps its short names
+	// and nothing is lost: the columns are listed beside each row.
+	lines, _, _, _ := cardLinesFor(core.Board{}.WithCards(c), c, core.Links{}, 30, true, false)
+	for _, l := range lines {
+		if Width(l) > 30 {
+			t.Errorf("row %q is wider than 30", ansi.Strip(l))
+		}
+	}
+}
+
+func TestATrackerWithColumnsAndNoRowsShowsItsColumns(t *testing.T) {
+	cols := []string{"Eligibility", "Drafting", "Submitted", "Decision"}
+	c := trackerOf(nil, cols)
+	for _, w := range []int{20, 40, 100} {
+		lines, _, _, _ := cardLinesFor(core.Board{}.WithCards(c), c, core.Links{}, w, true, false)
+		plain := ansi.Strip(strings.Join(lines, "\n"))
+		if strings.Contains(plain, "no rows or columns yet") || !strings.Contains(strings.ToUpper(plain), "ELIGIBILIT") || !strings.Contains(plain, "no rows yet") {
+			t.Errorf("width %d:\n%s", w, plain)
+		}
+	}
+	c = trackerOf(nil, nil)
+	lines, _, _, _ := cardLinesFor(core.Board{}.WithCards(c), c, core.Links{}, 40, true, false)
+	if plain := ansi.Strip(strings.Join(lines, "\n")); !strings.Contains(plain, "no rows or columns yet") {
+		t.Errorf("a tracker with neither:\n%s", plain)
 	}
 }

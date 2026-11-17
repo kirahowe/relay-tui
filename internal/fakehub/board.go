@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -226,19 +227,50 @@ func (b *board) input(c map[string]any, params map[string]any) (json.RawMessage,
 	}
 	create := surfaceMessage(c)
 	path, _ := params["path"].(string)
-	if create == nil || !boundPath(create, path) {
+	var input map[string]any
+	if create != nil {
+		input = inputAt(create, path)
+	}
+	if input == nil {
 		return nil, refused(fmt.Sprintf("Nothing on card %v takes input at that path.", id))
 	}
-	value, ok := params["value"].(bool)
-	if !ok {
-		return nil, refused("A checkbox takes true or false.")
+	var value any
+	switch input["component"] {
+	case "TextField":
+		text, ok := params["value"].(string)
+		if !ok || len([]rune(text)) > 200 || strings.ContainsAny(text, "\n\r\t") {
+			return nil, refused("A text field takes one line of text, at most 200 characters.")
+		}
+		value = text
+	case "ChoicePicker":
+		list, _ := params["value"].([]any)
+		known := map[any]bool{}
+		opts, _ := input["options"].([]any)
+		for _, o := range opts {
+			m, _ := o.(map[string]any)
+			known[m["value"]] = true
+		}
+		ok := params["value"] != nil && len(list) <= 1
+		for _, v := range list {
+			ok = ok && known[v]
+		}
+		if !ok {
+			return nil, refused("A choice takes a list of the values of its options, one at most.")
+		}
+		value = list
+	default:
+		b, ok := params["value"].(bool)
+		if !ok {
+			return nil, refused("A checkbox takes true or false.")
+		}
+		value = b
 	}
 	data, _ := create["dataModel"].(map[string]any)
 	if data == nil {
 		data = map[string]any{}
 		create["dataModel"] = data
 	}
-	if now, found := getPointer(data, path); found && now == value {
+	if now, found := getPointer(data, path); found && reflect.DeepEqual(now, value) {
 		return copyOf(map[string]any{"card": c, "changed": false}), nil
 	}
 	setPointer(data, path, value)
@@ -335,18 +367,24 @@ func surfaceMessage(c map[string]any) map[string]any {
 }
 
 // boundPath says a CheckBox of the createSurface message is bound to path.
-func boundPath(create map[string]any, path string) bool {
+func boundPath(create map[string]any, path string) bool { return inputAt(create, path) != nil }
+
+// inputAt is the CheckBox, TextField or ChoicePicker of the createSurface
+// message whose value is bound to path, or nil.
+func inputAt(create map[string]any, path string) map[string]any {
 	comps, _ := create["components"].([]any)
 	for _, x := range comps {
 		comp, _ := x.(map[string]any)
-		if comp["component"] != "CheckBox" {
+		switch comp["component"] {
+		case "CheckBox", "TextField", "ChoicePicker":
+		default:
 			continue
 		}
 		if v, _ := comp["value"].(map[string]any); v != nil && v["@path"] == path {
-			return true
+			return comp
 		}
 	}
-	return false
+	return nil
 }
 
 // pointerParts splits an absolute pointer into its keys.

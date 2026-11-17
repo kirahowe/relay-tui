@@ -256,6 +256,10 @@ type (
 		At    time.Time
 		Delta int
 	}
+	// ListPanel is tab on the list: the cursor goes to the other panel,
+	// from the roles to the pages and back, and each panel keeps to its
+	// own rows.
+	ListPanel struct{ At time.Time }
 	// ListOpen is enter on the list: the role under the cursor, typing.
 	ListOpen          struct{ At time.Time }
 	StartConversation struct{ At time.Time }
@@ -274,6 +278,7 @@ func (e Replayed) at() time.Time          { return e.At }
 func (e ConversationEnded) at() time.Time { return e.At }
 func (e FocusIndex) at() time.Time        { return e.At }
 func (e ListMove) at() time.Time          { return e.At }
+func (e ListPanel) at() time.Time         { return e.At }
 func (e ListOpen) at() time.Time          { return e.At }
 func (e StartConversation) at() time.Time { return e.At }
 func (e AskEnd) at() time.Time            { return e.At }
@@ -525,6 +530,10 @@ func (r *hubReducer) apply(e Event) {
 	case ListMove:
 		if h.List {
 			r.moveCursor(e.Delta)
+		}
+	case ListPanel:
+		if h.List {
+			r.switchPanel()
 		}
 	case ListOpen:
 		switch {
@@ -804,6 +813,23 @@ func (r *hubReducer) interrupt(e Interrupt) {
 	r.emit(Quit{})
 }
 
+// OnScreen is what the main area shows: a page, or a role's
+// conversation, never both. Every reader of what is open (the title bar,
+// the roles panel, the pages panel) reads it, so none of them has to
+// remember that a page can be open over a role in focus.
+type OnScreen struct {
+	Page *Page
+	Role string
+}
+
+// Shown is what the main area shows now.
+func (h Hub) Shown() OnScreen {
+	if pg := h.App.Board.OpenPage(); pg != nil {
+		return OnScreen{Page: pg}
+	}
+	return OnScreen{Role: h.Focus}
+}
+
 // ListRows is what the list holds, top to bottom: the roles, then the
 // pages. Each row is a role id or a page id, and Page says which.
 type ListRow struct {
@@ -836,23 +862,59 @@ func (h Hub) cursorRow(rows []ListRow) int {
 	})
 }
 
+// moveCursor moves the cursor within its own panel and stops at the
+// ends: the roles and the pages are two lists, and a key that goes past
+// the last role does not land on a page. ListPanel moves between them.
 func (r *hubReducer) moveCursor(delta int) {
 	h := &r.h
-	rows := h.ListRows()
-	n := len(rows)
-	if n == 0 {
+	var group []ListRow
+	for _, row := range h.ListRows() {
+		if row.Page == (h.CursorPage != "") {
+			group = append(group, row)
+		}
+	}
+	if len(group) == 0 {
 		return
 	}
-	from := h.cursorRow(rows)
+	from := slices.IndexFunc(group, func(x ListRow) bool {
+		if h.CursorPage != "" {
+			return x.ID == h.CursorPage
+		}
+		return x.ID == h.Cursor
+	})
 	if from < 0 {
-		from = 0
-		delta = 0
+		from, delta = 0, 0
 	}
-	to := rows[((from+delta)%n+n)%n]
+	to := group[min(max(from+delta, 0), len(group)-1)]
 	if to.Page {
 		h.CursorPage = to.ID
 	} else {
 		h.Cursor, h.CursorPage = to.ID, ""
+	}
+}
+
+// switchPanel puts the cursor on the other panel: the roles' on the
+// open page or the first page, and the pages' on the role in focus or the
+// first role. With nothing in the other panel it stays.
+func (r *hubReducer) switchPanel() {
+	h := &r.h
+	if h.CursorPage != "" {
+		if len(h.Roles) > 0 {
+			h.CursorPage = ""
+			if h.RoleByID(h.Cursor) == nil || h.Cursor == "" {
+				h.Cursor = h.Roles[0].ID
+			}
+		}
+		return
+	}
+	var pages []ListRow
+	for _, row := range h.ListRows() {
+		if row.Page {
+			pages = append(pages, row)
+		}
+	}
+	if len(pages) > 0 {
+		h.CursorPage = pages[0].ID
 	}
 }
 

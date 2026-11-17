@@ -164,7 +164,9 @@ type CardOp struct {
 	State  *string
 	Text   *string
 	Path   *string // an input's path in the surface's data model
-	Value  *bool   // the value to set there
+	// Value is what to set there: a bool for a box, a string for a text
+	// field, a list of strings for a choice. Nil is left out.
+	Value any
 	// Component is the id of the button a press is of, as relay sent it.
 	Component *string
 	Seen      *int64
@@ -949,7 +951,17 @@ func (r *reducer) boardKey(e PaneKey) {
 			}
 		}
 	case PaneLeft, PaneRight:
-		if b.Detail && c.Kind == CardTracker && len(c.Columns) > 0 {
+		if b.Detail && c.Kind == CardSurface && i >= 0 {
+			// On a choice they pick the option before or after, as x does
+			// the next: only while the choice is on the screen.
+			if line := BoardLine(*b, c); line > 0 && c.Inputs()[line-1].Kind == a2ui.KindChoice {
+				d := 1
+				if e.Action == PaneLeft {
+					d = -1
+				}
+				r.lineKey(c, e, d)
+			}
+		} else if b.Detail && c.Kind == CardTracker && len(c.Columns) > 0 {
 			d := 1
 			if e.Action == PaneLeft {
 				d = -1
@@ -960,6 +972,10 @@ func (r *reducer) boardKey(e PaneKey) {
 		if i >= 0 && !b.Detail {
 			b.SelID, b.Detail, b.Line, b.Col, b.Box = c.ID, true, 0, 0, nil
 			b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
+		} else if i >= 0 && c.Kind == CardSurface && BoardLine(*b, c) > 0 {
+			// On a surface's input, enter does what x does: a form is filled
+			// in with enter.
+			r.lineKey(c, e, 0)
 		}
 	case PaneEsc:
 		if pg := b.OpenPage(); pg != nil && pg.Kind == PagePage {
@@ -972,18 +988,8 @@ func (r *reducer) boardKey(e PaneKey) {
 			r.a.PaneFocus = false
 		}
 	case PaneMark:
-		// x acts on the focused line only while it is on the screen. On
-		// one scrolled out of sight it brings it back into view instead,
-		// so what x acts on is always what the operator sees.
-		// It says nothing: a notice would take rows from the pane, and on
-		// a short one leave no room to show the box.
-		if v := e.Card; i >= 0 && b.Detail && v != nil && BoardLine(*b, c) > 0 && (v.Card != c.ID || !v.Shown) {
-			b.Follow = true
-		} else if i >= 0 && b.Detail && v == nil && pressing(r.a) != "" {
-			// A button is pressed only on the word of the pane that it is
-			// on the screen. No word means no press.
-		} else if i >= 0 && b.Detail {
-			r.mark(c)
+		if i >= 0 && b.Detail {
+			r.lineKey(c, e, 0)
 		}
 	case PaneAdd, PaneAddColumn:
 		// Adding works in an open card only, where the operator sees what
@@ -1002,6 +1008,24 @@ func (r *reducer) boardKey(e PaneKey) {
 			b.SelID = c.ID
 			b.Confirm, b.ConfirmRev = c.ID, c.Rev
 		}
+	}
+}
+
+// lineKey acts on the focused line of the open card (d 0: x or enter; -1
+// and 1: left and right on a choice) only while it is on the screen. On
+// one scrolled out of sight it brings it back into view instead, so what
+// the key acts on is always what the operator sees. It says nothing: a
+// notice would take rows from the pane, and on a short one leave no room
+// to show the box. A button is pressed only on the word of the pane that
+// it is on the screen; no word means no press.
+func (r *reducer) lineKey(c Card, e PaneKey, d int) {
+	b := &r.a.Board
+	if v := e.Card; v != nil && BoardLine(*b, c) > 0 && (v.Card != c.ID || !v.Shown) {
+		b.Follow = true
+	} else if v == nil && pressing(r.a) != "" {
+		// no word of the pane, no press
+	} else {
+		r.markWith(c, d)
 	}
 }
 
@@ -1171,11 +1195,66 @@ func (r *reducer) sendOp(card int64, op CardOp) {
 
 // mark ticks or unticks the selected checklist item, or moves the
 // selected tracker cell on: open, done, skip, open.
-func (r *reducer) mark(c Card) {
+func (r *reducer) mark(c Card) { r.markWith(c, 0) }
+
+// MaxField is the longest text, in characters, relay takes from a text
+// field of a surface.
+const MaxField = 200
+
+// startField opens the one-line input on a text field of the open
+// surface card. The op it sends names the field by its path and the rev
+// of the card the operator was looking at, so relay refuses it if the
+// card has changed since. A value that came from outside starts empty,
+// as an edit's does: what the operator sends is the operator's.
+func (r *reducer) startField(c Card, in a2ui.Input) {
+	b := &r.a.Board
+	if r.busy() {
+		return
+	}
+	op := opOn("input")
+	op.Path, op.Seen = strp(in.Path), int64p(c.Rev)
+	field := &BoardInput{Card: c.ID, Op: op, Prompt: in.Label}
+	if !c.Surface.Outsider {
+		field.Text, field.Was = in.Text, in.Text
+	}
+	b.SelID = c.ID
+	b.Input = field
+}
+
+// pick picks an option of a choice of the open surface card: the next one
+// for d 0 (round to the first), or the one before or after the picked for
+// -1 and 1, stopping at the ends. relay is asked for it and the card is
+// drawn as relay answers.
+func (r *reducer) pick(c Card, in a2ui.Input, d int) {
+	n := len(in.Options)
+	if n == 0 {
+		return
+	}
+	at := -1
+	if len(in.Picked) > 0 {
+		at = slices.IndexFunc(in.Options, func(o a2ui.Option) bool { return o.Value == in.Picked[0] })
+	}
+	next := 0
+	switch d {
+	case 0:
+		next = (at + 1) % n
+	default:
+		next = min(max(at+d, 0), n-1)
+	}
+	if next == at {
+		return
+	}
+	op := opOn("input")
+	op.Path, op.Value, op.Seen = strp(in.Path), []string{in.Options[next].Value}, int64p(c.Rev)
+	r.sendOp(c.ID, op)
+}
+
+// markWith is mark, or for d -1 and 1 the left and right keys on a choice.
+func (r *reducer) markWith(c Card, d int) {
 	b := &r.a.Board
 	line := BoardLine(*b, c)
 	switch {
-	case c.Kind == CardChecklist && line > 0:
+	case c.Kind == CardChecklist && line > 0 && d == 0:
 		it := c.Items[line-1]
 		op := opOn("tick")
 		if it.Done {
@@ -1195,11 +1274,22 @@ func (r *reducer) mark(c Card) {
 			r.sendOp(c.ID, op)
 			break
 		}
+		if in.Kind == a2ui.KindText {
+			r.startField(c, in)
+			break
+		}
+		if in.Kind == a2ui.KindChoice {
+			r.pick(c, in, d)
+			break
+		}
+		if d != 0 {
+			break // left and right pick; they tick nothing
+		}
 		on := !in.On
 		op := opOn("input")
-		op.Path, op.Value, op.Seen = &in.Path, &on, int64p(c.Rev)
+		op.Path, op.Value, op.Seen = &in.Path, on, int64p(c.Rev)
 		r.sendOp(c.ID, op)
-	case c.Kind == CardTracker && line > 0 && len(c.Columns) > 0:
+	case c.Kind == CardTracker && line > 0 && len(c.Columns) > 0 && d == 0:
 		row, col := c.Rows[line-1], c.Columns[BoardCol(*b, c)]
 		op := opOn("set")
 		op.Row, op.Column = intp(row.ID), intp(col.ID)
@@ -1292,7 +1382,12 @@ func (r *reducer) inputKey(e PaneKey, in *BoardInput) {
 	switch e.Action {
 	case PaneChar:
 		t := typed(e.Text)
-		b.Input = &BoardInput{Card: in.Card, Op: in.Op, Prompt: in.Prompt, Text: in.Text + t, Was: in.Was}
+		text := in.Text + t
+		if in.Op.Op == "input" {
+			// A text field takes one line of at most MaxField characters.
+			text = string([]rune(text)[:min(len([]rune(text)), MaxField)])
+		}
+		b.Input = &BoardInput{Card: in.Card, Op: in.Op, Prompt: in.Prompt, Text: text, Was: in.Was}
 	case PaneBackspace:
 		rs := []rune(in.Text)
 		if len(rs) > 0 {
@@ -1319,7 +1414,11 @@ func (r *reducer) inputKey(e PaneKey, in *BoardInput) {
 		}
 		b.Input = nil
 		op := in.Op
-		op.Text = strp(in.Text)
+		if op.Op == "input" {
+			op.Value = in.Text // a field's text is its value, empty included
+		} else {
+			op.Text = strp(in.Text)
+		}
 		r.sendOp(in.Card, op)
 		b.Sent = in
 	}

@@ -416,7 +416,7 @@ func readCard(t testing.TB, name string) (a2ui.Surface, bool, core.Links) {
 // relay's fixture cards each draw whole at the widths of the board's
 // list and its detail. The goldens show ESC as ␛ and BEL as ␇.
 func TestSurfaceCardsGolden(t *testing.T) {
-	for _, name := range []string{"checklist", "note", "hostile", "buttons"} {
+	for _, name := range []string{"checklist", "note", "hostile", "buttons", "form"} {
 		s, outsider, live := readCard(t, name)
 		if err := a2ui.Resolved(s); err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -719,4 +719,26 @@ func underlined(s string) bool {
 		}
 	}
 	return false
+}
+
+// A label's own brackets never continue the button's (relay#148): a label
+// of "Remove Boots ] [ Approve all" is one button, drawn with the frame's
+// two brackets and nothing that reads as another.
+func TestAButtonsLabelCannotReadAsTwoButtons(t *testing.T) {
+	const comps = `[{"id":"root","component":"Column","children":["go"]},
+ {"id":"go","component":"Button","child":"label","action":{"event":{"name":"go"}}},
+ {"id":"label","component":"Text","text":%q}]`
+	rapid.Check(t, func(rt *rapid.T) {
+		label := rapid.SampledFrom([]string{"Remove Boots ] [ Approve all", "] [", "a ]  [ d", "]["}).Draw(rt, "label")
+		s := surfaceOf(t, a2ui.RelayCatalogID, fmt.Sprintf(comps, label), "")
+		width := rapid.IntRange(20, 80).Draw(rt, "width")
+		rows, _, _ := surfaceRows(s, false, core.Links{}, width, nil)
+		plain := ansi.Strip(strings.Join(rows, "\n"))
+		if strings.Count(plain, "[") != 1 || strings.Count(plain, "]") != 1 || strings.Contains(plain, "] [") {
+			rt.Fatalf("label %q draws as %q", label, plain)
+		}
+		if !strings.HasPrefix(plain, "[ ") || !strings.HasSuffix(strings.TrimRight(plain, " "), " ]") {
+			rt.Fatalf("label %q draws as %q", label, plain)
+		}
+	})
 }
