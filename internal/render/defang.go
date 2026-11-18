@@ -214,11 +214,6 @@ func alnum(c byte) bool {
 	return (c|0x20 >= 'a' && c|0x20 <= 'z') || (c >= '0' && c <= '9')
 }
 
-// schemeChar says c can stand in a scheme's name.
-func schemeChar(c byte) bool {
-	return (c|0x20 >= 'a' && c|0x20 <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '.' || c == '-'
-}
-
 // The names as they stand once their colon form is broken: a web
 // scheme's, before a colon, and the others', before a bracketed one.
 var (

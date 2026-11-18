@@ -430,6 +430,32 @@ type rawPage struct {
 	Title *rawText `json:"title"`
 	Cards []int64  `json:"cards"`
 	Owner string   `json:"owner"`
+	// Presses is relay's word on the presses its buttons have come to.
+	Presses []rawPress `json:"presses"`
+}
+
+// rawPress is a press that relay says its owner has not finished.
+type rawPress struct {
+	Card      int64  `json:"card"`
+	Component string `json:"component"`
+	To        string `json:"to"`
+	Since     string `json:"since"`
+	State     string `json:"state"`
+}
+
+// pressList reads a page's presses. A press in a state this client does
+// not know is left out, not guessed at.
+func pressList(raw []rawPress) []core.Press {
+	var out []core.Press
+	for _, p := range raw {
+		st := core.PressState(p.State)
+		if p.To == "" || (st != core.PressSent && st != core.PressWorking) {
+			continue
+		}
+		since, _ := time.Parse(time.RFC3339Nano, p.Since)
+		out = append(out, core.Press{Card: p.Card, Component: p.Component, To: p.To, Since: since, State: st})
+	}
+	return out
 }
 
 // pageList reads the arrangement. A page of a kind this client does not
@@ -445,7 +471,7 @@ func pageList(raw []json.RawMessage) []core.Page {
 		if p.Kind != core.PageBoard && p.Kind != core.PagePage {
 			continue
 		}
-		out = append(out, core.Page{ID: p.ID, Kind: p.Kind, Title: p.Title.text(), Cards: p.Cards, Owner: p.Owner})
+		out = append(out, core.Page{ID: p.ID, Kind: p.Kind, Title: p.Title.text(), Cards: p.Cards, Owner: p.Owner, Presses: pressList(p.Presses)})
 	}
 	return out
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/charmbracelet/x/ansi"
 	"io"
 	"strings"
 	"sync"
@@ -217,10 +216,4 @@ func (t *terminal) styleOf(sub string) (uv.Style, bool) {
 func (t *terminal) selected(sub string) bool {
 	st, ok := t.styleOf(sub)
 	return ok && (st.Bg != nil || st.Attrs&uv.AttrReverse != 0)
-}
-
-// warned says sub is on screen in the warning colour, as outside text is.
-func (t *terminal) warned(sub string) bool {
-	st, ok := t.styleOf(sub)
-	return ok && st.Fg == ansi.Yellow
 }

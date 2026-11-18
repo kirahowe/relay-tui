@@ -73,20 +73,13 @@ type CardDrawn struct {
 
 func (e CardDrawn) at() time.Time { return e.At }
 
-// DrawnHub and DrawnSingle fold CardDrawn into the state. It is not an
+// DrawnHub folds CardDrawn into the state. It is not an
 // event the reducers act on: it only keeps what arming knows of the frame,
 // and so leaves the notices and everything else as they are.
 func DrawnHub(h Hub, e CardDrawn) Hub {
 	h.App = noteReveal(h.App, e)
 	h.App = settleSurface(h.App, HubSurfaceID(h), e.At)
 	return h
-}
-
-// DrawnSingle is DrawnHub against a single agent.
-func DrawnSingle(x Single, e CardDrawn) Single {
-	x.App = noteReveal(x.App, e)
-	x.App = settleSurface(x.App, SingleSurfaceID(x), e.At)
-	return x
 }
 
 // WantsDrawn says the shell should tell the core what the frame shows of
@@ -137,7 +130,7 @@ func noteReveal(a App, e Event) App {
 // it is not on one.
 func pressing(a App) string {
 	b := a.Board
-	if b.Items || !b.Detail {
+	if !b.Detail {
 		return ""
 	}
 	c, i := BoardCard(b)
@@ -177,9 +170,6 @@ func HubSurfaceID(h Hub) string {
 	}
 	return surfaceID(surf, h.App, extra)
 }
-
-// SingleSurfaceID names what has the keys against a single agent.
-func SingleSurfaceID(x Single) string { return surfaceID(SingleSurface(x), x.App, "") }
 
 func surfaceID(surf Surface, a App, extra string) string {
 	switch surf.Kind {
@@ -278,10 +268,4 @@ func settleSurface(a App, id string, at time.Time) App {
 func RearmHub(h Hub, at time.Time) Hub {
 	h.App.Became = Since{Surface: HubSurfaceID(h), At: at}
 	return h
-}
-
-// RearmSingle is RearmHub against a single agent.
-func RearmSingle(x Single, at time.Time) Single {
-	x.App.Became = Since{Surface: SingleSurfaceID(x), At: at}
-	return x
 }

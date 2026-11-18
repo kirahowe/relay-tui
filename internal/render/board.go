@@ -411,7 +411,24 @@ func cardLinesFor(b core.Board, c core.Card, live core.Links, width int, full, f
 				f.Edit = &edit
 			}
 		}
-		lines, a, z := surfaceRows(c.Surface.A2UI, c.Surface.Outsider, live, width, f)
+		// An open page keeps a gutter of two columns, so the focused control
+		// has a marker (›) in front of it as well as the bar behind it: it
+		// shows without colour, and nothing moves when the focus does.
+		gutter := full && width > 8
+		w := width
+		if gutter {
+			w = width - 2
+		}
+		lines, a, z := surfaceRows(c.Surface.A2UI, c.Surface.Outsider, live, w, f)
+		if gutter {
+			for i := range lines {
+				mark := "  "
+				if f != nil && i == a && z > a {
+					mark = styled(accent|bold, "› ")
+				}
+				lines[i] = mark + lines[i]
+			}
+		}
 		if f != nil {
 			selA, selB = len(out)+a, len(out)+z
 		}
@@ -510,7 +527,7 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 	if b.Loaded {
 		count = len(listed)
 	}
-	pr.head = paneHead("Board", count, fmt.Sprintf("workspace %d", len(core.PaneItems(s))), focus, width)
+	pr.head = paneHead("Board", count, focus, width)
 	// A page of the agent's is drawn as its surface alone: the page's
 	// name is in the panel's border, so the head has nothing to add.
 	page := b.OpenPage()
@@ -568,7 +585,6 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 
 	switch {
 	case !focus:
-		pr.keys = PaneKey + " to focus, then b for the workspace"
 	case b.Input != nil:
 		in := b.Input
 		if in.Op.Op == "input" {
@@ -591,9 +607,9 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 		pr.info = cellLine(b, c, live, width)
 		switch c.Kind {
 		case core.CardChecklist:
-			pr.keys = "↑↓ select · pgup/pgdn scroll · x tick · a add · e edit · " + linksKey + "X archive · r reload · b workspace · esc back"
+			pr.keys = "↑↓ select · pgup/pgdn scroll · x tick · a add · e edit · " + linksKey + "X archive · r reload · esc back"
 		case core.CardTracker:
-			pr.keys = "↑↓←→ select · pgup/pgdn scroll · x mark · a row · A column · e rename · E rename column · " + linksKey + "X archive · r reload · b workspace · esc back"
+			pr.keys = "↑↓←→ select · pgup/pgdn scroll · x mark · a row · A column · e rename · E rename column · " + linksKey + "X archive · r reload · esc back"
 		case core.CardSurface:
 			if onPage {
 				pr.keys = "r reload · esc back"
@@ -603,20 +619,20 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 					pr.keys = "↑↓ scroll · " + pr.keys
 				}
 			} else if verb := surfaceVerb(c); verb != "" {
-				pr.keys = "tab select · ↑↓ scroll · " + actKey(verb) + verb + " · e retitle · " + linksKey + "X archive · r reload · b workspace · esc back"
+				pr.keys = "tab select · ↑↓ scroll · " + actKey(verb) + verb + " · e retitle · " + linksKey + "X archive · r reload · esc back"
 			} else {
-				pr.keys = "↑↓ scroll · e retitle · " + linksKey + "X archive · r reload · b workspace · esc back"
+				pr.keys = "↑↓ scroll · e retitle · " + linksKey + "X archive · r reload · esc back"
 			}
 		default:
-			pr.keys = "↑↓ scroll · e retitle · " + linksKey + "X archive · r reload · b workspace · esc back"
+			pr.keys = "↑↓ scroll · e retitle · " + linksKey + "X archive · r reload · esc back"
 		}
 	case len(listed) > 0:
-		pr.keys = "↑↓ select · enter open · e retitle · " + linksKey + "X archive · r reload · b workspace · esc back"
+		pr.keys = "↑↓ select · enter open · e retitle · " + linksKey + "X archive · r reload · esc back"
 	case b.Unavailable:
 		// r would not ask again: the agent has no such method.
-		pr.keys = "b workspace · esc back"
+		pr.keys = "esc back"
 	default:
-		pr.keys = "r reload · b workspace · esc back"
+		pr.keys = "r reload · esc back"
 	}
 	if b.OpenPage() != nil && !listing {
 		// An open page is the main area: the row of hints along the bottom
@@ -661,4 +677,18 @@ func surfaceVerb(c core.Card) string {
 		}
 	}
 	return strings.Join(verbs, "/")
+}
+
+// paneHead is the board's header: its name, in the accent colour while it
+// has the keys, and its count (none while it is -1).
+func paneHead(name string, count int, focus bool, width int) []string {
+	st := bold
+	if focus {
+		st |= accent
+	}
+	title := styled(st, name)
+	if count >= 0 {
+		title += styled(faint, fmt.Sprintf(" %d", count))
+	}
+	return []string{truncate(title, width)}
 }

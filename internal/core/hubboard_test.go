@@ -146,19 +146,18 @@ func TestHubCardOpWithNoConversationOpen(t *testing.T) {
 	_ = h
 }
 
-// What a conversation shows brings the workspace items into view only
-// when it is the conversation on screen: another's display does not take
-// the pane from the board.
+// What a conversation shows never moves the keys: another's display, or
+// the one on screen, takes nothing from where the operator is.
 func TestHubOnlyTheConversationOnScreenMovesThePane(t *testing.T) {
 	h, _ := apply(t, boardHub(t), FocusIndex{At: t0, Index: 0}, Attached{At: t0, Role: "dev", Session: "s1"},
 		Replayed{At: t0, Session: "s1"}, routed("s9", TextChunk{At: t0, Text: "elsewhere"}))
 	h, _ = apply(t, h, routed("s9", displayEvent("d", "Venues", Labels{})))
-	if h.App.Board.Items {
+	if h.App.PaneFocus || h.Focused() == nil {
 		t.Fatal("a conversation off screen took the pane")
 	}
 	h, _ = apply(t, h, routed("s1", displayEvent("d", "Venues", Labels{})))
-	if !h.App.Board.Items {
-		t.Fatal("the conversation on screen did not bring its items into view")
+	if h.App.PaneFocus {
+		t.Fatal("a display took the keys from where they were")
 	}
 }
 
@@ -199,7 +198,7 @@ func TestHubBoardPageWorksWithNoRoleInFocus(t *testing.T) {
 func TestHubListKeepsTheKeysWithNoPaneToShow(t *testing.T) {
 	h, _ := apply(t, NewHub(""), HubConnected{At: t0}, RosterUpdate{At: t0, Roles: []Role{role("dev", "s1")}},
 		CardsLoaded{At: t0, Unavailable: true})
-	h, _ = apply(t, h, Move{At: t0, Delta: 1})
+	h, _ = apply(t, h, moveBy(t0, 1))
 	if !h.List || h.App.PaneFocus {
 		t.Fatalf("list %v pane %v", h.List, h.App.PaneFocus)
 	}

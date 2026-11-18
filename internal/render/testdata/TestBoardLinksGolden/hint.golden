@@ -1,4 +1,4 @@
-␛[0;1;36mBoard␛[m␛[0;2m 2␛[m                      ␛[0;36m b ␛[m␛[0;2m workspace 0␛[m
+␛[0;1;36mBoard␛[m␛[0;2m 2␛[m
 ␛[0;36m╭─␛[m ␛[0;1;33mGrants to apply for␛[m ␛[0;36m───────────␛[m ␛[0;2m0 of 3␛[m ␛[0;36m─╮␛[m
 ␛[0;36m│␛[m ␛[0;2m○␛[m ␛[0;33mArts fund spring round, due 1 Dec:␛[m    ␛[m ␛[0;36m│␛[m
 ␛[0;36m│␛[m   ␛[0;33m␛]8;;https://artsfund.example/grants/2027hxxps://artsfund[.]example/grants/2027␛]8;;␛[m␛[m ␛[0;36m│␛[m
@@ -17,6 +17,6 @@
 
 
 
+
 ␛[0;36m↑↓␛[m␛[0;2m select␛[m␛[0;2m • ␛[m␛[0;36menter␛[m␛[0;2m open␛[m␛[0;2m • ␛[m␛[0;36me␛[m␛[0;2m retitle␛[m␛[0;2m • ␛[m␛[0;36mL␛[m␛[0;2m links␛[m␛[0;2m␛[m
-␛[0;2m• ␛[m␛[0;36mX␛[m␛[0;2m archive␛[m␛[0;2m • ␛[m␛[0;36mr␛[m␛[0;2m reload␛[m␛[0;2m • ␛[m␛[0;36mb␛[m␛[0;2m workspace␛[m␛[0;2m • ␛[m␛[0;36mesc␛[m␛[0;2m␛[m
-␛[0;2mback␛[m
+␛[0;2m• ␛[m␛[0;36mX␛[m␛[0;2m archive␛[m␛[0;2m • ␛[m␛[0;36mr␛[m␛[0;2m reload␛[m␛[0;2m • ␛[m␛[0;36mesc␛[m␛[0;2m back␛[m

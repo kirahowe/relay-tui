@@ -73,9 +73,8 @@ func TestQuitClosesTranscript(t *testing.T) {
 // for a later one to inherit.
 func TestDroppedPasteLeavesNothing(t *testing.T) {
 	cases := map[string]func(Single) Single{
-		"transcript": func(s Single) Single { s, _ = ReduceSingle(s, ShowTools{At: t0}); return s },
-		"pane":       func(s Single) Single { s.PaneFocus = true; return s },
-		"moving":     func(s Single) Single { s, _ = ReduceSingle(s, StopTyping{At: t0}); return s },
+		"pane":   func(s Single) Single { s.PaneFocus = true; return s },
+		"moving": func(s Single) Single { s, _ = ReduceSingle(s, StopTyping{At: t0}); return s },
 	}
 	for name, away := range cases {
 		s, _ := feedS(Single{}, Connected{At: t0})

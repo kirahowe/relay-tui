@@ -347,7 +347,7 @@ func splitRunes(t *rapid.T, s string) []string {
 
 // busy returns a state with one prompt in flight and the terminal ready.
 func busy() State {
-	s, _ := Reduce(State{}, Connected{At: t0})
+	s, _ := reduceState(State{}, Connected{At: t0})
 	s, _ = Reduce(s, TerminalReady{At: t0})
 	s, _ = Reduce(s, Submit{At: t0, Text: "hi"})
 	return s
@@ -394,7 +394,7 @@ func run(events ...Event) (State, []Effect) {
 	var all []Effect
 	for _, e := range events {
 		var fx []Effect
-		s, fx = Reduce(s, e)
+		s, fx = reduceState(s, e)
 		all = append(all, noRelay(fx)...)
 	}
 	return s, all
@@ -535,26 +535,6 @@ func TestOnlyFinalLinesPrint(t *testing.T) {
 	s, _ = Reduce(s, Printed{At: t0, Upto: Cursor{Entry: 1}})
 	if want := (Cursor{Entry: 2, Line: 1}); s.Printed != want {
 		t.Fatalf("print cursor went back: %+v", s.Printed)
-	}
-}
-
-func TestBannerTitle(t *testing.T) {
-	cases := []struct {
-		shell string
-		c     Connected
-		title string
-		body  string
-	}{
-		{"relay · hub", Connected{Agent: "agentloop", Title: "relay · ops", Version: "0.3"}, "relay · hub", "agentloop 0.3"},
-		{"", Connected{Agent: "agentloop", Title: "relay · ops", Version: "0.3"}, "relay · ops", "agentloop 0.3"},
-		{"", Connected{Agent: "agentloop", Model: "claude-opus-5-5"}, "agentloop", "agentloop · claude-opus-5-5"},
-		{" ", Connected{}, "agent", ""},
-	}
-	for _, c := range cases {
-		s, _ := Reduce(State{Title: c.shell}, c.c)
-		if b := s.Entries[0]; b.Kind != Banner || b.Title != c.title || b.Text != c.body || !b.Final {
-			t.Errorf("title %q, %+v: banner %+v", c.shell, c.c, b)
-		}
 	}
 }
 

@@ -80,23 +80,15 @@ func surfaceHub(calls *[]call, clock *time.Time) Model {
 		{ID: "dev", Title: "Dev", Conv: &core.RosterConv{Session: "s1", Turn: core.TurnIdle}},
 		{ID: "mail", Title: "Mail", Conv: &core.RosterConv{Session: "s2", Turn: core.TurnIdle}},
 	}
-	m := New(callConn{calls: calls, clock: clock}, "").Open("dev")
+	m := New(callConn{calls: calls, clock: clock}).Open("dev")
 	m.clock = func() time.Time { return *clock }
 	return update(m, tea.WindowSizeMsg{Width: 170, Height: 40},
 		ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: roles}),
 		ev(core.Attached{At: now, Role: "dev", Session: "s1"}), ev(core.Attached{At: now, Role: "mail", Session: "s2"}),
 		ev(core.LinksLoaded{At: now, Rev: 2, Live: []string{surfaceLive}}),
 		ev(core.CardsLoaded{At: now, Rev: 2, Cards: outsideNavCards(), Pages: boardOnly(outsideNavCards())}),
-		ev(core.ReadyLoaded{At: now, Rev: 2, Items: []core.ReadyItem{surfaceReadyItem(now)}}))
-}
-
-// surfaceSingle is a single-agent model typing, with the board loaded.
-func surfaceSingle(calls *[]call, clock *time.Time) Model {
-	m := New(callConn{calls: calls, clock: clock}, "")
-	m.clock = func() time.Time { return *clock }
-	return update(m, tea.WindowSizeMsg{Width: 140, Height: 30}, ev(core.Connected{At: *clock}),
-		ev(core.LinksLoaded{At: *clock, Rev: 2, Live: []string{surfaceLive}}),
-		ev(core.CardsLoaded{At: *clock, Rev: 2, Cards: outsideNavCards(), Pages: boardOnly(outsideNavCards())}))
+		ev(core.ReadyLoaded{At: now, Rev: 2, Items: []core.ReadyItem{surfaceReadyItem(now)}}),
+		letter('i')) // typing starts on i
 }
 
 // outsideNavCards is navCards with outside text in the first: an item
@@ -153,13 +145,8 @@ var surfaceKeys = []string{"enter", "esc", "backspace", "tab", "shift+tab", "up"
 	"alt+1", "alt+2", "h", "j", "k", "l", "i", "e", "E", "a", "g", "G", "x", "X", "y", "Y", "n", "t", "b", "v", "q", "?", " ", "1", "2", "z",
 	"L", "d", "R", "o"}
 
-// surfaceID names what has the keys, in either mode.
-func (m Model) surfaceID() string {
-	if m.kind == kindHub {
-		return core.HubSurfaceID(m.hub)
-	}
-	return core.SingleSurfaceID(m.one)
-}
+// surfaceID names what has the keys.
+func (m Model) surfaceID() string { return core.HubSurfaceID(m.hub) }
 
 // editorText is the board's editor, or "" with none open.
 func editorText(m Model) (string, bool) {
@@ -184,12 +171,7 @@ func keptAll(before, after map[string]string, except string) bool {
 // question, or the question about a link, with its yes. Spaces and frame
 // lines are ignored, so a wrapped line still counts.
 func onScreen(m Model, id string) bool {
-	var content string
-	if m.kind == kindHub {
-		content = m.hubFrame(m.now()).Content
-	} else {
-		content = m.frame(m.now()).Content
-	}
+	content := m.hubFrame(m.now()).Content
 	flat := strings.Map(func(r rune) rune {
 		if strings.ContainsRune(" \n│╭╮╰╯─", r) {
 			return -1
@@ -237,16 +219,9 @@ func onScreen(m Model, id string) bool {
 func surfaceRun(rt *rapid.T, hub bool) {
 	clock := time.Date(2026, 10, 24, 9, 0, 0, 0, time.UTC)
 	var calls []call
-	var m Model
-	surface := func(m Model) core.Surface { return core.SingleSurface(m.one) }
-	drawn := func(m Model) core.SurfaceKind { return m.frame(clock).Active }
-	if hub {
-		m = surfaceHub(&calls, &clock)
-		surface = func(m Model) core.Surface { return core.HubSurface(m.hub) }
-		drawn = func(m Model) core.SurfaceKind { return m.hubFrame(clock).Active }
-	} else {
-		m = surfaceSingle(&calls, &clock)
-	}
+	m := surfaceHub(&calls, &clock)
+	surface := func(m Model) core.Surface { return core.HubSurface(m.hub) }
+	drawn := func(m Model) core.SurfaceKind { return m.hubFrame(clock).Active }
 	track := func() {}
 	// present is, for the thing a key could authorize, since when the
 	// screen has shown it in full without a break, read off the screen
@@ -479,31 +454,18 @@ func TestSurfaceRulesHub(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) { surfaceRun(rt, true) })
 	t.Log(surfaceSeen, surfaceAnswered)
 }
-func TestSurfaceRulesSingle(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) { surfaceRun(rt, false) })
-	t.Log(surfaceSeen, surfaceAnswered)
-}
 
 // Typing in a card's editor, the card is archived from outside. The
 // editor stays open with its text and says so; the next letters go on
 // into it, not to the board, so no h moves and no y archives; enter sends
 // nothing; esc discards it.
 func TestAnArchivedCardLeavesItsEditorTyping(t *testing.T) {
-	for _, hub := range []bool{true, false} {
+	for _, hub := range []bool{true} {
 		t.Run(fmt.Sprint("hub=", hub), func(t *testing.T) {
 			clock := time.Date(2026, 10, 24, 9, 0, 0, 0, time.UTC)
 			var calls []call
-			var m Model
-			if hub {
-				m = surfaceHub(&calls, &clock)
-			} else {
-				m = surfaceSingle(&calls, &clock)
-			}
-			if hub {
-				m = update(m, key("esc"), key("h"), key("enter"), key("enter"), key("e"), key("x"))
-			} else {
-				m = update(m, key("esc"), key("l"), key("e"), key("x"))
-			}
+			m := surfaceHub(&calls, &clock)
+			m = update(m, key("esc"), key("h"), key("enter"), key("enter"), key("e"), key("x"))
 			gone := navCards()[0]
 			gone.Rev, gone.Status = 9, core.CardArchived
 			m = update(m, ev(core.CardsChanged{At: clock, Rev: 9, Cards: []core.Card{gone}}))
@@ -525,24 +487,12 @@ func TestAnArchivedCardLeavesItsEditorTyping(t *testing.T) {
 	}
 }
 
-func flatText(s string) string {
-	return strings.Map(func(r rune) rune {
-		if strings.ContainsRune(" \t\n│╭╮╰╯─▸", r) {
-			return -1
-		}
-		return r
-	}, s)
-}
-
-func flatScreen(content string) string { return flatText(ansi.Strip(content)) }
-
 // A tall draft on a short screen gives up rows to the archive question:
 // the question and the key that answers it are drawn in full before a y
 // can archive.
 func TestArchiveQuestionIsDrawnInFullOnAShortScreen(t *testing.T) {
 	surfaces := map[string]func(*[]call, *time.Time) Model{
-		"single": func(c *[]call, t *time.Time) Model { return surfaceSingle(c, t) },
-		"hub":    func(c *[]call, t *time.Time) Model { return surfaceHub(c, t) },
+		"hub": func(c *[]call, t *time.Time) Model { return surfaceHub(c, t) },
 	}
 	for name, build := range surfaces {
 		// The widths where the pane covers the conversation too, which is
@@ -558,11 +508,7 @@ func TestArchiveQuestionIsDrawnInFullOnAShortScreen(t *testing.T) {
 					m = update(m, key(k))
 				}
 				m = update(m, tea.WindowSizeMsg{Width: width, Height: height})
-				if name == "hub" {
-					m = update(m, key("esc"), key("h"), key("enter"), key("enter"), key("X"))
-				} else {
-					m = update(m, key("esc"), key("l"), key("X"))
-				}
+				m = update(m, key("esc"), key("h"), key("enter"), key("enter"), key("X"))
 				id := m.surfaceID()
 				if !strings.HasPrefix(id, "archive/") || !onScreen(m, id) {
 					t.Fatalf("surface %q, drawn in full: %v", id, onScreen(m, id))
@@ -588,8 +534,6 @@ func TestLinkQuestionIsDrawnInFullOnAShortScreen(t *testing.T) {
 		build build
 		keys  []string
 	}{
-		"single, keep":     {surfaceSingle, []string{"esc", "l", "L", "enter"}},
-		"single, drop":     {surfaceSingle, []string{"esc", "l", "L", "k", "d"}},
 		"hub pane, keep":   {surfaceHub, []string{"esc", "h", "enter", "enter", "L", "enter"}},
 		"hub pane, drop":   {surfaceHub, []string{"esc", "h", "enter", "enter", "L", "k", "d"}},
 		"ready view, keep": {surfaceHub, []string{"esc", "R", "L", "enter"}},

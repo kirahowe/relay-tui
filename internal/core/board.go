@@ -156,6 +156,31 @@ type Page struct {
 	// the board, and for a page whose role is not there to be told).
 	// What is typed under the page goes to this role.
 	Owner string
+	// Presses are the presses of the buttons on this page's cards that
+	// relay says their owner has not finished: relay's word, drawn as it
+	// is. A client never works one out from what it sent.
+	Presses []Press
+}
+
+// PressState is where relay says a press stands.
+type PressState string
+
+const (
+	// PressSent is a press waiting for its owner to take it up.
+	PressSent PressState = "sent"
+	// PressWorking is a press its owner has taken up.
+	PressWorking PressState = "working"
+)
+
+// Press is a press of a button that relay has not seen finished: the card
+// and button, the role it went to, since when, and its state. relay
+// removes it from the page when the role finishes.
+type Press struct {
+	Card      int64
+	Component string
+	To        string
+	Since     time.Time
+	State     PressState
 }
 
 // CardOp is an op as relay takes it: one flat shape for every kind. Nil
@@ -187,14 +212,15 @@ type BoardInput struct {
 	Prompt string
 	Text   string
 	Was    string
+	// Chained says a field opened for typing while the op that saved the
+	// one before it was still on its way (Enter that saves a field moves on
+	// to the next one, and opens it). Its Seen is the card's rev once
+	// relay answers that op: the only change since is the operator's own.
+	Chained bool
 }
 
 // Board is the board view's state.
 type Board struct {
-	// Items says the pane shows the workspace items rather than the
-	// board, which it shows by default. An agent without a board falls
-	// back to the items.
-	Items bool
 	// Asked says _relay/cards has been called; Loaded, that it answered.
 	// Unavailable says the agent has no such method.
 	Asked, Loaded, Unavailable bool
@@ -762,10 +788,11 @@ func (r *reducer) reanchor(a boardAnchor, was bool) {
 }
 
 // cursorStays says the cursor, on a box of the surface held in a, stays
-// where it was when card c replaces it. It does in two cases: c is relay's
-// answer to the operator's own input and the list of boxes is the same, or
-// c has the same components as the held surface, and only the data model
-// differs.
+// where it was when card c replaces it. It does in three cases: c is relay's
+// answer to the operator's own input or press (which clears the form) and
+// the list of boxes is the same; the boxes up to the cursor's are the same
+// (more were added after it); or c has the same components as the held
+// surface, and only the data model differs.
 func (r *reducer) cursorStays(a boardAnchor, c Card) bool {
 	if c.Kind != CardSurface || c.Surface == nil {
 		return false
@@ -776,7 +803,60 @@ func (r *reducer) cursorStays(a boardAnchor, c Card) bool {
 	if a.own && slices.Equal(c.inputKeys(), a.inputs) {
 		return true
 	}
+	// Everything drawn down to the box the cursor is on is the same, and
+	// only what follows it differs: a row the owner adds to a list below
+	// the form, as it takes up a press, moves nothing the cursor stands on,
+	// and no text above it changed.
+	if a.line > 0 && drawnThrough(a.surface.A2UI, a.line) != nil &&
+		reflect.DeepEqual(drawnThrough(a.surface.A2UI, a.line), drawnThrough(c.Surface.A2UI, a.line)) &&
+		slices.Equal(c.inputKeys()[:min(a.line, len(c.inputKeys()))], a.inputs[:min(a.line, len(a.inputs))]) {
+		return true
+	}
 	return reflect.DeepEqual(c.Surface.A2UI.Components, a.surface.A2UI.Components)
+}
+
+// drawnThrough is the components of a surface in drawing order down to its
+// n-th box, with the scope each is drawn in, or nil when it has fewer. A
+// container's children are cut after the last one reached, so a child added
+// after the box is no change to what is drawn down to it.
+func drawnThrough(s a2ui.Surface, n int) []a2ui.Node {
+	var out []a2ui.Node
+	boxes, done := 0, false
+	s.Walk(func(nd a2ui.Node) {
+		if done {
+			return
+		}
+		out = append(out, nd)
+		switch s.Kind(nd.Component) {
+		case "Button", "CheckBox", "TextField", "ChoicePicker":
+			if boxes++; boxes == n {
+				done = true
+			}
+		}
+	})
+	if !done {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, nd := range out {
+		seen[nd.Component.ID] = true
+	}
+	for i, nd := range out {
+		kids, ok := nd.Component.Props["children"].([]any)
+		if !ok {
+			continue
+		}
+		last := -1
+		for j, k := range kids {
+			if id, _ := k.(string); seen[id] {
+				last = j
+			}
+		}
+		props := maps.Clone(nd.Component.Props)
+		props["children"] = kids[:last+1]
+		out[i].Component.Props = props
+	}
+	return out
 }
 
 func (r *reducer) board(e Event) {
@@ -793,7 +873,6 @@ func (r *reducer) board(e Event) {
 		switch {
 		case e.Unavailable:
 			b.Unavailable, b.Loaded, b.cards, b.Pages, b.Fresh = true, false, nil, nil, nil
-			b.Items = true
 		case e.Err != "":
 			b.Asked = false // reopening the board asks again
 			b.Message, b.Failure = "The board did not load.", e.Err
@@ -837,24 +916,13 @@ func (r *reducer) board(e Event) {
 		if e.HasPages {
 			b.setPages(e.Pages)
 		}
-		// The board brings the last card that changed into view, if the
-		// board lists it: a card on a page is not on the board.
-		var changed int64
-		for _, id := range changedIDs {
-			if b.onBoard(id) {
-				changed = id
-			}
-		}
-		if changed != 0 && r.mayShowBoard() {
-			r.s.Pane.Detail, r.s.Pane.Scroll = false, 0
-			b.Items, b.SelID, b.Detail = false, changed, false
-		}
 		r.keepBoardSelection()
 	case CardOpDone:
 		sent := b.Sent
 		if b.Sending == e.CardID {
 			b.Sending, b.SendingOp, b.Sent = 0, "", nil
 		}
+		defer r.rebaseChained(e)
 		if b.Message == busyNotice {
 			b.Message = ""
 		}
@@ -879,6 +947,25 @@ func (r *reducer) board(e Event) {
 		}
 		r.keepBoardSelection()
 	}
+}
+
+// rebaseChained gives a field opened by the Enter that saved the one before
+// it the card's rev as now held, once relay has answered that op: the only
+// change since the field opened is the operator's own, so what they type
+// is not refused for it.
+func (r *reducer) rebaseChained(e CardOpDone) {
+	b := &r.a.Board
+	in := b.Input
+	if in == nil || !in.Chained || in.Card != e.CardID {
+		return
+	}
+	i := slices.IndexFunc(b.cards, func(c Card) bool { return c.ID == in.Card })
+	if i < 0 {
+		return
+	}
+	op := in.Op
+	op.Seen = int64p(b.cards[i].Rev)
+	b.Input = &BoardInput{Card: in.Card, Op: op, Prompt: in.Prompt, Text: in.Text, Was: in.Was}
 }
 
 // reopen gives the operator back the text relay refused, in the input
@@ -909,25 +996,6 @@ func (r *reducer) reopen(in BoardInput) {
 	}
 	b.SelID = in.Card
 	b.Input = &in
-}
-
-// toggleBoard switches the pane between the board and the items, and asks
-// relay for the board if it has not answered yet.
-func (r *reducer) toggleBoard() {
-	p := &r.s.Pane
-	b := &r.a.Board
-	p.Detail, p.Scroll = false, 0
-	b.Items = !b.Items
-	b.Input, b.Confirm = nil, 0
-	b.closeLinks()
-	r.askCards()
-}
-
-// mayShowBoard says a card that changed may bring the board into view: the
-// board has loaded, and the operator is not working in the pane.
-func (r *reducer) mayShowBoard() bool {
-	b := r.a.Board
-	return b.Loaded && b.Items && !r.a.PaneFocus
 }
 
 // askCards asks relay for the board once the connection can take it,
@@ -990,8 +1058,6 @@ func (r *reducer) boardKey(e PaneKey) {
 		} else {
 			b.Message = NoLinksNote
 		}
-	case PaneBoard:
-		r.toggleBoard()
 	case PaneRefresh:
 		b.Asked = false
 		r.askLinks()
@@ -1079,7 +1145,10 @@ func (r *reducer) boardKey(e PaneKey) {
 			r.a.PaneFocus = false
 		}
 	case PaneMark:
-		if i >= 0 && b.Detail {
+		// Space ticks a box, chooses the highlighted option and presses a
+		// button. It never starts typing: that is Enter on a text field
+		// (relay#271).
+		if i >= 0 && b.Detail && !onTextField(c, BoardLine(*b, c)) {
 			r.lineKey(c, e, 0)
 		}
 	case PaneAdd, PaneAddColumn:
@@ -1100,6 +1169,15 @@ func (r *reducer) boardKey(e PaneKey) {
 			b.Confirm, b.ConfirmRev = c.ID, c.Rev
 		}
 	}
+}
+
+// onTextField says line of surface card c is a text field.
+func onTextField(c Card, line int) bool {
+	if c.Kind != CardSurface || line <= 0 || line > len(c.Inputs()) {
+		return false
+	}
+	in := c.Inputs()[line-1]
+	return in.Kind == a2ui.KindText && !in.Button
 }
 
 // lineKey acts on the focused line of the open card (d 0: x or enter; -1
@@ -1169,11 +1247,6 @@ func (r *reducer) boardLinksKey(e PaneKey) {
 	case PaneEsc, PaneLinks:
 		if !asked {
 			b.closeLinks()
-			return
-		}
-	case PaneBoard:
-		if !asked {
-			r.toggleBoard()
 			return
 		}
 	case PaneRefresh:
@@ -1284,10 +1357,6 @@ func (r *reducer) sendOp(card int64, op CardOp) {
 	r.emit(SendCardOp{Card: card, Op: op})
 }
 
-// mark ticks or unticks the selected checklist item, or moves the
-// selected tracker cell on: open, done, skip, open.
-func (r *reducer) mark(c Card) { r.markWith(c, 0) }
-
 // MaxField is the longest text, in characters, relay takes from a text
 // field of a surface.
 const MaxField = 200
@@ -1298,13 +1367,21 @@ const MaxField = 200
 // card has changed since. A value that came from outside starts empty,
 // as an edit's does: what the operator sends is the operator's.
 func (r *reducer) startField(c Card, in a2ui.Input) {
+	// Opening a field sends nothing, so an op still on its way for the field
+	// before it does not hold it back: what is typed waits for relay's answer
+	// to that op to name the rev it is sent against (see BoardInput.Chained),
+	// and is refused as busy only if Enter comes before the answer.
+	r.openField(c, in, r.a.Board.Sending == c.ID)
+}
+
+// openField opens the one-line input on a text field. chained says it is
+// opened by the Enter that saved the field before it, while that op is
+// still on its way, so it is not held back for it (see BoardInput.Chained).
+func (r *reducer) openField(c Card, in a2ui.Input, chained bool) {
 	b := &r.a.Board
-	if r.busy() {
-		return
-	}
 	op := opOn("input")
 	op.Path, op.Seen = strp(in.Path), int64p(c.Rev)
-	field := &BoardInput{Card: c.ID, Op: op, Prompt: in.Label}
+	field := &BoardInput{Card: c.ID, Op: op, Prompt: in.Label, Chained: chained}
 	if !c.Surface.Outsider {
 		field.Text, field.Was = in.Text, in.Text
 	}
@@ -1464,13 +1541,13 @@ func (r *reducer) inputKey(e PaneKey, in *BoardInput) {
 			// A text field takes one line of at most MaxField characters.
 			text = string([]rune(text)[:min(len([]rune(text)), MaxField)])
 		}
-		b.Input = &BoardInput{Card: in.Card, Op: in.Op, Prompt: in.Prompt, Text: text, Was: in.Was}
+		b.Input = &BoardInput{Card: in.Card, Op: in.Op, Prompt: in.Prompt, Text: text, Was: in.Was, Chained: in.Chained}
 	case PaneBackspace:
 		rs := []rune(in.Text)
 		if len(rs) > 0 {
 			rs = rs[:len(rs)-1]
 		}
-		b.Input = &BoardInput{Card: in.Card, Op: in.Op, Prompt: in.Prompt, Text: string(rs), Was: in.Was}
+		b.Input = &BoardInput{Card: in.Card, Op: in.Op, Prompt: in.Prompt, Text: string(rs), Was: in.Was, Chained: in.Chained}
 	case PaneEsc:
 		b.Input = nil
 		if b.Message == refusedNotice {
@@ -1494,7 +1571,18 @@ func (r *reducer) inputKey(e PaneKey, in *BoardInput) {
 				if e.Action == PaneBackTab {
 					d = -1
 				}
+				was := BoardLine(*b, c)
 				r.focusNext(c, d, nil)
+				// Enter that saves a field and moves on to another text
+				// field opens it for typing, so a form fills in one go.
+				// Tab and shift+tab only move, and so does Enter on a
+				// choice or a button: typing starts only where the
+				// operator asked for it.
+				if line := BoardLine(*b, c); e.Action == PaneEnter && line > was {
+					if next := c.Inputs()[line-1]; next.Kind == a2ui.KindText && !next.Button {
+						r.openField(c, next, true)
+					}
+				}
 			}
 		}
 		if e.Action != PaneEnter && !field {

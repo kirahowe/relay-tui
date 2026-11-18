@@ -94,7 +94,7 @@ func (s *draftShell) check(t *rapid.T, step int, e Event) {
 // were given.
 func TestEndingAConversationLeavesItsRolesDraft(t *testing.T) {
 	h, _ := apply(t, NewHub("dev"), HubConnected{At: t0}, RosterUpdate{At: t0, Roles: []Role{role("dev", "s1")}},
-		Attached{At: t0, Role: "dev", Session: "s1"}, KeyPressed{At: t0})
+		Attached{At: t0, Role: "dev", Session: "s1"}, KeyPressed{At: t0}, Type{At: t0})
 	h, fx := apply(t, h, Pasted{At: t0, Text: "first"})
 	first, _ := insertText(fx)
 	h = SetDraftText(h, "dev", "see "+first)

@@ -24,15 +24,14 @@ func Capabilities() acp.ClientCapabilities {
 	}
 }
 
-// Connected describes the session once initialize and session/new have
-// answered: the agent's name, title and version from agentInfo, and the
-// current model when the session has a config option of category model.
-func Connected(init acp.InitializeResponse, sess acp.NewSessionResponse, at time.Time) core.Event {
-	c := core.Connected{At: at, Model: model(sess.ConfigOptions), InertText: InertText(init)}
+// NotHub says the agent is not relay's hub: its name, title and version
+// from agentInfo, for the message the program ends with.
+func NotHub(init acp.InitializeResponse, at time.Time) core.Event {
+	c := core.NotHub{At: at}
 	if info := init.AgentInfo; info != nil {
-		c.Agent, c.Version = oneLine(info.Name), oneLine(info.Version)
+		c.Agent = oneLine(info.Name)
 		if info.Title != nil {
-			c.Title = oneLine(*info.Title)
+			c.Agent = oneLine(*info.Title)
 		}
 	}
 	return c
@@ -42,33 +41,6 @@ func Connected(init acp.InitializeResponse, sess acp.NewSessionResponse, at time
 // block.
 func PromptBlocks(text string) []acp.ContentBlock {
 	return []acp.ContentBlock{{Text: &acp.ContentBlockText{Type: "text", Text: text}}}
-}
-
-// model is the display name of the current value of the first config
-// option of category model, or "".
-func model(opts []acp.SessionConfigOption) string {
-	for _, o := range opts {
-		sel := o.Select
-		if sel == nil || sel.Category == nil || *sel.Category != acp.SessionConfigOptionCategoryModel {
-			continue
-		}
-		var choices []acp.SessionConfigSelectOption
-		if g := sel.Options.Ungrouped; g != nil {
-			choices = *g
-		}
-		if g := sel.Options.Grouped; g != nil {
-			for _, grp := range *g {
-				choices = append(choices, grp.Options...)
-			}
-		}
-		for _, c := range choices {
-			if c.Value == sel.CurrentValue && c.Name != "" {
-				return oneLine(c.Name)
-			}
-		}
-		return oneLine(string(sel.CurrentValue))
-	}
-	return ""
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

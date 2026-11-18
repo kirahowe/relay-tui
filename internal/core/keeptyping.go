@@ -24,7 +24,6 @@ func editorGoneNote(card int64) string {
 // says if its card has gone.
 func keepEditor(a *App, was App) {
 	b := &a.Board
-	b.Items = false
 	if b.Input == nil {
 		b.Input = was.Board.Input
 	}
@@ -44,14 +43,5 @@ func keepTypingHub(h *Hub, was Hub, surf Surface) {
 	}
 	if surf.Kind == SurfaceInput && h.RoleByID(h.ChatRole()) == nil && h.RosterLoaded {
 		h.Notice = "no role " + oneLineText(h.ChatRole()) + " any more: what you typed stays · esc to move"
-	}
-}
-
-// keepTypingSingle is keepTypingHub against a single agent.
-func keepTypingSingle(x *Single, was Single, surf Surface) {
-	x.App.PaneFocus, x.App.Moving = was.App.PaneFocus, was.App.Moving
-	x.State.Help = false
-	if surf.Kind == SurfaceEditor {
-		keepEditor(&x.App, was.App)
 	}
 }

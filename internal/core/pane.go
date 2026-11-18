@@ -1,7 +1,6 @@
 package core
 
 import (
-	"github.com/kirahowe/relay-tui/internal/a2ui"
 	"slices"
 	"time"
 )
@@ -162,8 +161,7 @@ func (e PaneKey) at() time.Time          { return e.At }
 type PaneAction int
 
 const (
-	PaneOther  PaneAction = iota // any key without a meaning cancels the archive question
-	PaneToggle                   // h or l into or out of the pane (Move): focus it, or leave it
+	PaneOther PaneAction = iota // any key without a meaning cancels the archive question
 	PaneUp
 	PaneDown
 	PagePrev
@@ -172,7 +170,6 @@ const (
 	PaneEsc
 	PaneYes // y
 	// The board's keys.
-	PaneBoard      // b: switch between the items and the board
 	PaneRefresh    // r: ask relay for the board again
 	PaneLeft       // the previous tracker column
 	PaneRight      // the next tracker column
@@ -275,7 +272,6 @@ func (r *reducer) displays(callID string, ds []Display) {
 			Sources: d.Sources, Labels: d.Labels}
 		r.putLocal(it)
 	}
-	r.showItems()
 	r.refresh()
 }
 
@@ -290,16 +286,6 @@ func (r *reducer) putLocal(it Item) {
 		}
 	}
 	p.Local = append(p.Local, it)
-}
-
-// showItems brings the workspace items into view for something relay
-// just put there, unless the operator is working in the pane.
-func (r *reducer) showItems() {
-	p := &r.s.Pane
-	if !r.shown || r.a.PaneFocus || r.a.Board.Items {
-		return
-	}
-	r.a.Board.Items, p.Detail, p.Scroll = true, false, 0
 }
 
 // citeLatest asks relay about each reference in the latest reply that it
@@ -366,98 +352,9 @@ func (r *reducer) keepSelection() {
 	}
 }
 
-func (r *reducer) selectIndex(i int) {
-	p := &r.s.Pane
-	items := PaneItems(r.s)
-	if len(items) == 0 {
-		p.Sel, p.SelKey = 0, ""
-		return
-	}
-	i = min(max(i, 0), len(items)-1)
-	p.Sel, p.SelKey = i, items[i].Key()
-}
-
 func (r *reducer) paneKey(e PaneKey) {
-	s := &r.s
-	p := &s.Pane
-	if e.Action == PaneToggle {
-		b := &r.a.Board
-		b.Confirm, b.Message, b.Failure = 0, "", ""
-		if b.Links != nil && b.Links.Ask != nil {
-			ll := *b.Links
-			ll.Ask = nil
-			b.Links = &ll
-		}
-		r.a.PaneFocus = !r.a.PaneFocus
-		if r.a.PaneFocus {
-			r.a.Moving = true // the pane is never typed in
-			r.selectIndex(max(SelectedIndex(*s), 0))
-		} else {
-			p.Detail, p.Scroll = false, 0
-		}
-		return
-	}
 	if !r.a.PaneFocus {
 		return
 	}
-	if !r.a.Board.Items {
-		r.boardKey(e)
-		return
-	}
-	if e.Action == PaneBoard {
-		r.toggleBoard()
-		return
-	}
-	i := SelectedIndex(*s)
-	switch e.Action {
-	case PaneUp, PaneDown:
-		d := 1
-		if e.Action == PaneUp {
-			d = -1
-		}
-		if p.Detail {
-			p.Scroll = min(max(p.Scroll+d, 0), max(e.Max, 0))
-		} else if i >= 0 {
-			r.selectIndex(i + d)
-		}
-	case PagePrev, PageNext:
-		if p.Detail {
-			d := scrollPage
-			if e.Action == PagePrev {
-				d = -scrollPage
-			}
-			p.Scroll = min(max(p.Scroll+d, 0), max(e.Max, 0))
-		}
-	case PaneEnter:
-		if i >= 0 && !p.Detail {
-			p.Detail, p.Scroll = true, 0
-		}
-	case PaneEsc:
-		if p.Detail {
-			p.Detail, p.Scroll = false, 0
-		} else {
-			r.a.PaneFocus = false
-		}
-	}
-}
-
-// PaneSideKeys says the pane takes left and right (h and l) for itself:
-// a tracker card is open on the board, and they move between its
-// columns, or the focus of an open surface is on a choice, and they pick
-// the option before or after. Esc closes the card, and they move
-// between columns again.
-func PaneSideKeys(a App) bool {
-	b := a.Board
-	if b.Items || !b.Detail {
-		return false
-	}
-	c, i := BoardCard(b)
-	if i < 0 {
-		return false
-	}
-	if c.Kind == CardSurface {
-		line := BoardLine(b, c)
-		return line > 0 && c.Inputs()[line-1].Kind == a2ui.KindChoice
-	}
-	return c.Kind == CardTracker && len(c.Columns) > 0
+	r.boardKey(e)
 }

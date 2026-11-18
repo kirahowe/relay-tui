@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -13,7 +12,6 @@ import (
 )
 
 type testClient struct {
-	mu       sync.Mutex
 	replayed chan json.RawMessage
 	notes    chan json.RawMessage // _relay/ready/changed, when a test wants them
 }

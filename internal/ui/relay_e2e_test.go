@@ -58,7 +58,7 @@ func startRelay(t *testing.T, w, h int) (*harness, string) {
 		t.Fatal(err)
 	}
 	h0.conn = conn
-	h0.p = tea.NewProgram(ui.New(conn, ""), tea.WithInput(h0.emu.in), tea.WithOutput(h0.emu),
+	h0.p = tea.NewProgram(ui.New(conn), tea.WithInput(h0.emu.in), tea.WithOutput(h0.emu),
 		tea.WithWindowSize(w, h), tea.WithoutSignals(), tea.WithColorProfile(colorprofile.TrueColor), tea.WithFilter(ui.KeepWidthMethod))
 	close(started)
 	go func() { _, _ = h0.p.Run(); close(h0.done) }()

@@ -2,12 +2,10 @@ package render
 
 import (
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 	"pgregory.net/rapid"
@@ -119,7 +117,7 @@ func TestRenderSplitInvariant(t *testing.T) {
 
 // streaming is a busy state after the agent sent md.
 func streaming(md string) core.State {
-	s, _ := core.Reduce(core.State{}, core.Connected{At: t0})
+	s, _ := core.Reduce(core.State{}, core.ConvAttached{At: t0})
 	s, _ = core.Reduce(s, core.Submit{At: t0, Text: "go"})
 	s, _ = core.Reduce(s, core.TextChunk{At: t0, MessageID: "a1", Text: md})
 	return s
@@ -193,8 +191,6 @@ func TestWidthBound(t *testing.T) {
 		}
 		checkWidth(t, "entries", Entries(nil, es, width, now), width)
 		checkWidth(t, "entries in full", entriesAs(nil, es, expand{tools: true, thinking: true}, core.Links{}, width, now), width)
-		checkWidth(t, "keys", HelpLines(false, width, 40), width)
-		checkWidth(t, "moving keys", HelpLines(true, width, 40), width)
 		l := core.StatusLine{
 			Kind: core.StatusKind(rapid.IntRange(int(core.StatusStarting), int(core.StatusExited)).Draw(t, "kind")),
 			Tool: text, Tools: rapid.IntRange(0, 3).Draw(t, "tools"), Reason: text,
@@ -205,31 +201,6 @@ func TestWidthBound(t *testing.T) {
 		}
 		checkWidth(t, "status", []string{StatusText(l, text, now, width)}, width)
 
-		s := streaming(text)
-		s, _ = core.Reduce(s, core.Submit{At: t0, Text: text})
-		height := rapid.IntRange(1, 40).Draw(t, "height")
-		if rapid.Bool().Draw(t, "usage") {
-			s, _ = core.Reduce(s, core.Usage{At: t0, Used: rapid.Uint64().Draw(t, "used"), Size: rapid.Uint64().Draw(t, "size")})
-		}
-		input := truncate("› "+oneLine(text), InputWidth(width))
-		f := View(core.Single{State: s}, input, text, now, width, height)
-		view := strings.Split(f.Content, "\n")
-		checkWidth(t, "view", view, width)
-		if len(view) != max(height-1, 1) {
-			t.Fatalf("view has %d rows for height %d", len(view), height)
-		}
-		s.Transcript = core.Transcript{Open: true, Tools: rapid.Bool().Draw(t, "tools"), Thinking: rapid.Bool().Draw(t, "thinking"), Scroll: rapid.IntRange(0, 100).Draw(t, "scroll")}
-		s.Help = rapid.Bool().Draw(t, "help")
-		tf := TranscriptView(s, core.Links{}, now, width, height)
-		tv := strings.Split(tf.Content, "\n")
-		checkWidth(t, "transcript", tv, width)
-		if len(tv) != max(height, 2) || tf.Max < 0 || tf.Page < 1 {
-			t.Fatalf("transcript has %d rows for height %d, max %d, page %d", len(tv), height, tf.Max, tf.Page)
-		}
-		checkWidth(t, "print", f.Print, width)
-		if f.InputY < 0 || f.InputY >= len(view) || f.InputX < 0 || f.InputX >= width {
-			t.Fatalf("input at (%d, %d) in a %d-row view", f.InputX, f.InputY, len(view))
-		}
 	})
 }
 
@@ -374,70 +345,6 @@ func TestNumberedItemAfterTextIsAList(t *testing.T) {
 	}
 }
 
-// P15: run as the shell runs it, with the screen height and the input
-// box changing as the reply streams, the frame sends every line of the
-// transcript to scrollback once, in order, and none it has not finished
-// with: what was printed, then what the frame still holds, is the whole
-// transcript rendered at once.
-func TestFramePrintsTranscriptOnce(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		width := rapid.IntRange(20, 80).Draw(t, "width")
-		var s core.State
-		var printed []string
-		step := func(e core.Event) {
-			s, _ = core.Reduce(s, e)
-			if !s.Ready {
-				return // the shell prints nothing before the first frame
-			}
-			height := rapid.IntRange(1, 30).Draw(t, "height")
-			input := strings.Repeat("› x\n", rapid.IntRange(0, 6).Draw(t, "inputRows")) + "› x"
-			f := View(core.Single{State: s}, input, "", t0, width, height)
-			printed = append(printed, f.Print...)
-			s, _ = core.Reduce(s, core.Printed{At: t0, Upto: f.PrintTo})
-			if s.Printed != f.PrintTo {
-				t.Fatalf("core refused the frame's cursor %+v", f.PrintTo)
-			}
-		}
-		step(core.Connected{At: t0})
-		step(core.TerminalReady{At: t0})
-		for turn := range rapid.IntRange(1, 3).Draw(t, "turns") {
-			step(core.Submit{At: t0, Text: "go"})
-			doc, _ := genDoc(t)
-			for i, chunk := range splitChunks(t, doc) {
-				if rapid.IntRange(0, 5).Draw(t, "tool") == 0 {
-					id := fmt.Sprintf("c%d.%d", turn, i)
-					ok := core.OK
-					step(core.ToolStarted{At: t0, ID: id, Title: "read", Status: core.Running})
-					step(core.ToolUpdated{At: t0, ID: id, Status: &ok})
-				}
-				step(core.TextChunk{At: t0, MessageID: fmt.Sprintf("a%d", turn), Text: chunk})
-			}
-			step(core.PromptDone{At: t0, Stop: core.EndTurn})
-		}
-		rest, _ := transcript(s, core.Links{}, width, t0)
-		got := plainLines(append(printed, rest...))
-		want := plainLines(Entries(nil, s.Entries, width, t0))
-		if got != want {
-			t.Fatalf("printed then held:\n%s\nwhole:\n%s", got, want)
-		}
-	})
-}
-
-// splitChunks cuts s into a few pieces at random byte offsets that fall
-// on rune boundaries.
-func splitChunks(t *rapid.T, s string) []string {
-	var out []string
-	for len(s) > 0 {
-		n := rapid.IntRange(1, len(s)).Draw(t, "chunk")
-		for n < len(s) && !utf8.RuneStart(s[n]) {
-			n++
-		}
-		out = append(out, s[:n])
-		s = s[n:]
-	}
-	return out
-}
-
 func strconvQuote(s string) string { b, _ := json.Marshal(s); return string(b) }
 
 // The mode is always readable on the status line: whatever else it
@@ -457,8 +364,7 @@ func TestStatusLineAlwaysNamesTheMode(t *testing.T) {
 			Context:    rapid.IntRange(0, 100).Draw(t, "context"),
 			HasContext: rapid.Bool().Draw(t, "has context"),
 			Message:    rapid.StringMatching(`[a-z ]{0,30}`).Draw(t, "message"),
-			PaneHint:   rapid.Bool().Draw(t, "pane hint"), PaneView: "board", PaneItems: 2,
-			Moving: rapid.Bool().Draw(t, "moving"), ShowMode: true,
+			Moving:     rapid.Bool().Draw(t, "moving"), ShowMode: true,
 		}
 		width := rapid.IntRange(1, 200).Draw(t, "width")
 		got := StatusText(l, "ctrl+j for a new line", t0, width)

@@ -17,54 +17,6 @@ import (
 // came from outside says where from, in plain words (core.Provenance),
 // with its URLs defanged. The pane never writes a hyperlink.
 
-// SideMinWidth is the narrowest drawing width that gets a side pane. The
-// shell draws one column short of the screen, so this is a 120-column
-// screen. Anything narrower shows the pane as an overlay.
-const SideMinWidth = 119
-
-// PaneKey is the key that focuses the pane, as the hints name it.
-const PaneKey = "l"
-
-// Side reports whether the pane stands beside the transcript at width.
-func Side(width int) bool { return width >= SideMinWidth }
-
-// PaneWidth is how wide the side pane is at width.
-func PaneWidth(width int) int { return min(max(width/3, 36), 52) }
-
-// gap is the columns between the transcript and the side pane: a space,
-// a rule, a space.
-const gap = 3
-
-// MainWidth is the width the transcript and the input box are drawn at:
-// all of width, or, beside the pane, what is left of it.
-func MainWidth(width int) int {
-	if Side(width) {
-		return width - PaneWidth(width) - gap
-	}
-	return width
-}
-
-// joinColumns puts the pane to the right of the transcript's lines. Each
-// left line is padded to left columns.
-func joinColumns(lines, pane []string, left int) []string {
-	n := max(len(lines), len(pane))
-	out := make([]string, n)
-	for i := range out {
-		l, r := "", ""
-		if i < len(lines) {
-			l = lines[i]
-		}
-		if i < len(pane) {
-			r = pane[i]
-		}
-		if w := Method.StringWidth(l); w < left {
-			l += strings.Repeat(" ", left-w)
-		}
-		out[i] = l + sgr(0) + " " + styled(faint, "│") + " " + r
-	}
-	return out
-}
-
 // said is one line of words that are not the operator's own and carry
 // no mark of where they came from: relay's about something (a refusal,
 // what an undo did, a notice) or an agent's about its work (the tool it
@@ -173,14 +125,6 @@ func listBlock(it core.Item, selected bool, width int) []string {
 	return out
 }
 
-// paneLine2 prints a line of already-escaped text, defanged if asked.
-func paneLine2(l string, defang bool) string {
-	if defang {
-		return Defang(l)
-	}
-	return l
-}
-
 // oneLinePane is text on one line, safe to print.
 func oneLinePane(text string, defang bool) string {
 	return strings.Join(strings.Fields(paneText(text, defang)), " ")
@@ -247,84 +191,7 @@ type parts struct {
 }
 
 func paneParts(a core.App, s core.State, now time.Time, width int) parts {
-	p := s.Pane
-	if !a.Board.Items {
-		return boardParts(a, s, now, width)
-	}
-	items := core.PaneItems(s)
-	var pr parts
-	other := ""
-	if hasBoard(a.Board) {
-		other = fmt.Sprintf("board %d", len(a.Board.Shown(core.PageBoard)))
-	}
-	pr.head = paneHead("Workspace", len(items), other, a.PaneFocus, width)
-
-	sel := core.SelectedIndex(s)
-	switch {
-	case p.Detail && sel >= 0:
-		pr.body = detailBody(items[sel], width)
-		pr.scrolls = true
-		pr.keys = "↑↓ scroll · esc back"
-	default:
-		for i, it := range items {
-			if i > 0 {
-				pr.body = append(pr.body, "")
-			}
-			if i == sel {
-				pr.selA = len(pr.body)
-			}
-			pr.body = append(pr.body, listBlock(it, a.PaneFocus && i == sel, width)...)
-			if i == sel {
-				pr.selB = len(pr.body)
-			}
-		}
-		if len(items) == 0 {
-			pr.body = append(pr.body, styled(faint, "nothing yet"))
-		}
-		if refs := core.LatestRefs(s); len(refs) > 0 {
-			pr.body = append(pr.body, "", styled(faint, fmt.Sprintf("cited in the latest reply (%d)", len(refs))))
-			for _, ref := range refs {
-				pr.body = append(pr.body, citationBlock(s, ref, width)...)
-			}
-		}
-		switch {
-		case a.PaneFocus:
-			pr.keys = "↑↓ select · enter open · b board · esc back"
-		case hasBoard(a.Board):
-			pr.keys = PaneKey + " to focus, then b for the board"
-		default:
-			pr.keys = PaneKey + " to focus"
-		}
-	}
-	return pr
-}
-
-// hasBoard says the agent has a board and it has loaded, so the pane can
-// say how many cards it holds.
-func hasBoard(b core.Board) bool { return b.Loaded && !b.Unavailable }
-
-// paneHead is the pane's header: the view's name, in the accent colour
-// while the pane has the keys, its count (none while it is -1), and at the
-// right a chip for b, which switches to the other view. The chip is left
-// out when the line has no room for it.
-func paneHead(name string, count int, other string, focus bool, width int) []string {
-	st := bold
-	if focus {
-		st |= accent
-	}
-	title := styled(st, name)
-	if count >= 0 {
-		title += styled(faint, fmt.Sprintf(" %d", count))
-	}
-	if other == "" {
-		return []string{truncate(title, width)}
-	}
-	right := chip("b", other)
-	pad := width - Method.StringWidth(title) - Method.StringWidth(right)
-	if pad < 1 {
-		return []string{truncate(title, width)}
-	}
-	return []string{title + strings.Repeat(" ", pad) + right}
+	return boardParts(a, s, now, width)
 }
 
 func detailBody(it core.Item, width int) []string {
@@ -366,14 +233,6 @@ func paneRender(a core.App, s core.State, now time.Time, width, height int) ([]s
 		pr.hints = wrap(styleKeys(pr.keys), max(width, 1))
 	}
 	return paneDraw(s, pr, width, height)
-}
-
-// paneRenderKeys draws the pane without its key hints, and gives them
-// back for the screen's row of hints.
-func paneRenderKeys(a core.App, s core.State, now time.Time, width, height int) ([]string, paneDrawn, string) {
-	pr := paneParts(a, s, now, max(width, 1))
-	lines, pd := paneDraw(s, pr, width, height)
-	return lines, pd, pr.keys
 }
 
 // paneNeed is how many rows the pane must have for its foot to show whole:
@@ -591,11 +450,11 @@ func reveal(start, a, b, room, n int) int {
 // the archive question, the question about a link, or itself.
 func paneActive(a core.App, s core.State) core.SurfaceKind {
 	switch b := a.Board; {
-	case !b.Items && b.Input != nil:
+	case b.Input != nil:
 		return core.SurfaceEditor // the prompt and its text
-	case !b.Items && b.Confirm != 0:
+	case b.Confirm != 0:
 		return core.SurfaceArchive
-	case !b.Items && b.Links != nil && b.Links.Ask != nil:
+	case b.Links != nil && b.Links.Ask != nil:
 		return core.SurfaceLinkAsk
 	}
 	return core.SurfacePane

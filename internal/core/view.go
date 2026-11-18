@@ -88,7 +88,7 @@ func (RestoreDraft) effect() {}
 func fromOperator(e Event) bool {
 	switch e.(type) {
 	case KeyPressed, Submit, Interrupt, EOF, Pasted, PaneKey, ShowTools, ShowThinking, TranscriptKey, ToggleHelp,
-		FocusIndex, Move, Type, StopTyping, Unbound, ListMove, ListJump, FocusStep, OpenConversation, ConvMove, OpenReference, ItemScroll, ItemClose, ListOpen, StartConversation, AskEnd, ConfirmEnd,
+		FocusIndex, Type, StopTyping, Unbound, ListMove, ListJump, FocusStep, OpenConversation, ConvMove, OpenReference, ItemScroll, ItemClose, ListOpen, StartConversation, AskEnd, ConfirmEnd,
 		ReadyOpen, ReadyKey:
 		return true
 	}
@@ -115,32 +115,12 @@ func (rs *Restore) done() bool { return !rs.Layout && !rs.Board && !rs.Drafts &&
 // pane shows is put back at once; the rest waits (see ReduceHub). A role
 // named by --open wins over the saved focus, list and pane.
 func RestoreHub(h Hub, v View) Hub {
-	h.App = restoreItems(h.App, v)
 	h.Restore = &Restore{View: v, Layout: v.Hub != nil && h.Open == "", Board: v.Card != 0, Drafts: len(v.Drafts) > 0,
 		Page: v.Hub != nil && h.Open == "" && (v.Page != "" || v.PaneFocus)}
 	if h.Restore.done() {
 		h.Restore = nil
 	}
 	return h
-}
-
-// RestoreSingle hands a saved view to the state at the start, as
-// RestoreHub does. The shell calls it once the agent has said it is not
-// relay's hub, so the view's hub part, if any, has nothing to go to.
-func RestoreSingle(x Single, v View) Single {
-	x.App = restoreItems(x.App, v)
-	x.Restore = &Restore{View: v, Layout: v.PaneFocus, Board: v.Card != 0, Drafts: len(v.Drafts) > 0}
-	if x.Restore.done() {
-		x.Restore = nil
-	}
-	return x
-}
-
-func restoreItems(a App, v View) App {
-	if !a.Board.Unavailable {
-		a.Board.Items = v.Items
-	}
-	return a
 }
 
 // restoreHub puts back what of the saved view can be put back now.
@@ -274,53 +254,6 @@ func lostNote(n int) string {
 	return strconv.Itoa(n) + " saved drafts could not be put back"
 }
 
-// restoreSingle is restoreHub against a single agent: the drafts and
-// the pane wait for the session, the card for the board.
-func restoreSingle(x Single, at time.Time, fx []Effect) (Single, []Effect) {
-	rs := x.Restore
-	if rs.Board {
-		if b := &x.App.Board; b.Loaded || b.Unavailable {
-			rs.Board = false
-			restoreCard(b, rs.View)
-		}
-	}
-	if x.App.Live && x.State.Phase != Starting {
-		if rs.Drafts {
-			rs.Drafts = false
-			lost := 0
-			for _, d := range rs.View.Drafts {
-				if d.Role != "" {
-					lost++ // saved against relay's hub: no role here to go to
-					continue
-				}
-				text, pastes, next := restoredDraft(d)
-				if strings.TrimSpace(text) == "" && len(pastes) == 0 {
-					continue
-				}
-				if len(pastes) > 0 {
-					dr := &x.Draft
-					text, pastes, next = afterPastes(text, pastes, next, dr.Pastes, dr.NextPaste)
-					dr.Pastes, dr.NextPaste = append(slices.Clone(dr.Pastes), pastes...), max(next, dr.NextPaste)
-				}
-				fx = append(fx, RestoreDraft{Text: text})
-			}
-			if lost > 0 {
-				x.State.Message = Message{Text: lostNote(lost), At: at}
-			}
-		}
-		if rs.Layout {
-			rs.Layout = false
-			if rs.View.PaneFocus && x.State.Phase != Exited {
-				x.App.PaneFocus, x.App.Moving = true, true
-			}
-		}
-	}
-	if rs.done() {
-		x.Restore = nil
-	}
-	return x, fx
-}
-
 // restoredDraft is the draft as it may be put back:
 //
 //   - a paste with no number, no text, or a number another paste has is
@@ -363,7 +296,7 @@ func referenced(ps []Paste, text string) []Paste {
 // appView is the app's part of a saved view.
 func appView(a App) View {
 	b := a.Board
-	v := View{PaneFocus: a.PaneFocus, Items: b.Items && !b.Unavailable, Page: b.Page}
+	v := View{PaneFocus: a.PaneFocus, Page: b.Page}
 	if c, i := BoardCard(b); b.Loaded && i >= 0 {
 		v.Card, v.Detail, v.Line, v.Col = c.ID, b.Detail, BoardLine(b, c), max(BoardCol(b, c), 0)
 	}
@@ -450,17 +383,6 @@ func SaveHub(h Hub) View {
 		}
 	}
 	return carry(v, h.Restore)
-}
-
-// SaveSingle is the saved view against a single agent.
-func SaveSingle(x Single) View {
-	v := appView(x.App)
-	if strings.TrimSpace(x.Draft.Text) != "" {
-		d := x.Draft
-		d.Role = ""
-		v.Drafts = []Draft{savedDraft(d)}
-	}
-	return carry(v, x.Restore)
 }
 
 // savedDraft is a draft as saved: the pastes its text names, and its

@@ -42,10 +42,11 @@ func navHub(t *testing.T, calls *[]string) Model {
 		{ID: "mail", Title: "Mail", Conv: &core.RosterConv{Session: "s2", Turn: core.TurnIdle}},
 		{ID: "news", Title: "News"},
 	}
-	m := update(New(recConn{calls: calls}, "").Open("dev"), tea.WindowSizeMsg{Width: 170, Height: 40},
+	m := update(New(recConn{calls: calls}).Open("dev"), tea.WindowSizeMsg{Width: 170, Height: 40},
 		ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: roles}),
 		ev(core.Attached{At: now, Role: "dev", Session: "s1"}), ev(core.Attached{At: now, Role: "mail", Session: "s2"}),
-		ev(core.CardsLoaded{At: now, Rev: 2, Cards: navCards(), Pages: boardOnly(navCards())}))
+		ev(core.CardsLoaded{At: now, Rev: 2, Cards: navCards(), Pages: boardOnly(navCards())}),
+		letter('i')) // typing starts on i; opening a role does not start it
 	if m.hub.App.Moving || m.hub.Focus != "dev" {
 		t.Fatalf("not typing on dev: moving %v focus %q", m.hub.App.Moving, m.hub.Focus)
 	}
@@ -61,8 +62,11 @@ func TestTypingNeverReachesTheBoard(t *testing.T) {
 		m := navHub(t, &calls)
 		for range rapid.IntRange(1, 30).Draw(rt, "keys") {
 			k := genKey(rt)
-			if a, _ := Classify(k, m.input.Value() == ""); a == StopTyping || a == Jump || a == Interrupt || a == EOF {
+			if c, _ := core.Classify(core.KeysTyping, k.String()); c == core.CmdBack || c == core.CmdJump || c == core.CmdInterrupt || c == core.CmdEOF {
 				continue
+			}
+			if len(EscThenKey(k, core.TypingChat)) > 1 {
+				continue // Esc and a key, sent close together: Esc leaves typing
 			}
 			m = update(m, k)
 			if m.hub.App.Moving || m.hub.App.PaneFocus || m.hub.List {
@@ -120,12 +124,6 @@ func TestMovingNeverTypesAndEscKeepsTheDraft(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
 		var calls []string
 		check(rt, navHub(t, &calls), func(m Model) bool { return m.hub.App.Moving })
-	})
-	rapid.Check(t, func(rt *rapid.T) {
-		now := time.Now()
-		m := update(New(nopConn{}, ""), tea.WindowSizeMsg{Width: 140, Height: 30}, ev(core.Connected{At: now}),
-			ev(core.CardsLoaded{At: now, Rev: 2, Cards: navCards(), Pages: boardOnly(navCards())}))
-		check(rt, m, func(m Model) bool { return m.one.App.Moving })
 	})
 }
 
@@ -223,14 +221,5 @@ func TestClosingHelpDoesNothingElse(t *testing.T) {
 		if m = update(m, letter(' ')); len(calls) != 1 {
 			t.Fatalf("%d: x after the help closed: %v", w, calls)
 		}
-	}
-	// Against a single agent too.
-	now := time.Now()
-	var calls []string
-	m := update(New(recConn{calls: &calls}, ""), tea.WindowSizeMsg{Width: 80, Height: 24}, ev(core.Connected{At: now}),
-		ev(core.CardsLoaded{At: now, Rev: 2, Cards: navCards(), Pages: boardOnly(navCards())}),
-		tea.KeyPressMsg{Code: tea.KeyEscape}, letter('l'), tea.KeyPressMsg{Code: tea.KeyEnter}, letter('j'), letter('?'), letter(' '))
-	if m.one.State.Help || len(calls) != 0 {
-		t.Fatalf("single: help %v calls %v", m.one.State.Help, calls)
 	}
 }

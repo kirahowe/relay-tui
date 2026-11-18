@@ -16,15 +16,12 @@ type Event interface{ at() time.Time }
 
 // Events from the agent, translated by package wire.
 type (
-	// Connected means initialize and session/new have finished. Agent,
-	// Title and Version come from agentInfo; Model from a session config
-	// option of category "model". Any may be empty.
-	Connected struct {
-		At                           time.Time
-		Agent, Title, Version, Model string
-		// InertText says initialize carried relay/inertText: relay makes
-		// a contaminated session's conversation text inert itself.
-		InertText bool
+	// NotHub means initialize answered, and the agent is not relay's hub:
+	// relay-tui is a client of the hub only, so the program ends. Agent
+	// names the agent as it said, or is empty.
+	NotHub struct {
+		At    time.Time
+		Agent string
 	}
 	// Usage is the agent's context window use, and what the session has
 	// cost so far when the agent says. Size 0 means the window is unknown.
@@ -130,7 +127,7 @@ type (
 	}
 )
 
-func (e Connected) at() time.Time     { return e.At }
+func (e NotHub) at() time.Time        { return e.At }
 func (e TextChunk) at() time.Time     { return e.At }
 func (e ThoughtChunk) at() time.Time  { return e.At }
 func (e ToolStarted) at() time.Time   { return e.At }
@@ -341,21 +338,6 @@ func (r *reducer) emit(e Effect) { r.fx = append(r.fx, e) }
 func (r *reducer) apply(e Event) {
 	s := &r.s
 	switch e := e.(type) {
-	case Connected:
-		if s.Phase == Starting {
-			s.Phase = Idle
-			s.Agent = e.Agent
-			r.add(banner(s.Title, e))
-			r.refresh()
-			// The session exists, so the board can be asked for.
-			r.a.Live = true
-			r.a.Links.InertText = e.InertText
-			// The live links first, so the board's links can be held to
-			// them as soon as it is drawn.
-			r.askLinks()
-			r.askCards()
-			r.sendQueue(e.At)
-		}
 	case Usage:
 		if s.Phase == Busy {
 			s.Turn.LastEvent = e.At
@@ -476,20 +458,9 @@ func (r *reducer) apply(e Event) {
 		}
 	case Tick:
 		// Changes nothing; the shell redraws the status line.
-	case Move:
-		// Against a single agent there are two columns, the conversation
-		// and the pane.
-		r.a.Moving = true
-		if (e.Delta > 0) != r.a.PaneFocus && e.Delta != 0 {
-			r.paneKey(PaneKey{At: e.At, Action: PaneToggle})
-		}
 	case Type:
-		if r.a.PaneFocus {
-			r.paneKey(PaneKey{At: e.At, Action: PaneToggle})
-		}
-		if !r.a.PaneFocus {
-			r.a.Moving = false
-		}
+		r.a.PaneFocus = false
+		r.a.Moving = false
 	case StopTyping:
 		r.a.Moving = true
 	case Unbound:
@@ -680,26 +651,6 @@ func (r *reducer) send(q Queued, at time.Time) {
 	r.s.Phase = Busy
 	r.s.Turn = Turn{Started: at, LastEvent: at}
 	r.emit(SendPrompt{Text: resolve(q.Text, q.Pastes)})
-}
-
-// banner names the session: the shell's title, else the agent's title,
-// else its name. The body is the agent's name and version, and the model
-// when the agent said which.
-func banner(title string, c Connected) Entry {
-	for _, t := range []string{title, c.Title, c.Agent, "agent"} {
-		if strings.TrimSpace(t) != "" {
-			title = t
-			break
-		}
-	}
-	var body []string
-	if who := strings.TrimSpace(c.Agent + " " + c.Version); who != "" {
-		body = append(body, who)
-	}
-	if c.Model != "" {
-		body = append(body, c.Model)
-	}
-	return Entry{Kind: Banner, Title: title, Text: strings.Join(body, " · "), Final: true}
 }
 
 func stopNote(r StopReason) string {

@@ -57,48 +57,12 @@ func typeText(s Single, text string) Single {
 	return s
 }
 
-func TestTheBoardIsTheDefaultAndAskedForOnceOnConnect(t *testing.T) {
-	s, fx := feedS(Single{}, Connected{At: t0})
-	if s.Board.Items || len(effectsOf[RequestCards](fx)) != 1 {
-		t.Fatalf("items %v, effects %v", s.Board.Items, fx)
-	}
-	s, fx = feedS(s, key(t0, PaneToggle), key(t0, PaneBoard), key(t0, PaneBoard))
-	if s.Board.Items || len(effectsOf[RequestCards](fx)) != 0 {
-		t.Fatalf("asked again on switching: %v", fx)
-	}
-	// Unfocused, the items stay the pane's view once chosen.
-	s, _ = feedS(s, key(t0, PaneBoard), key(t0, PaneEsc))
-	if s.PaneFocus || !s.Board.Items {
-		t.Fatal("esc should leave the pane on the items")
-	}
-}
-
-// onItems is a session whose board has loaded while the pane shows the
-// workspace items, unfocused.
-func onItems(cards ...Card) Single {
-	s, _ := feedS(Single{}, Connected{At: t0}, CardsLoaded{At: t0, Rev: 100, Cards: cards},
-		key(t0, PaneToggle), key(t0, PaneBoard), key(t0, PaneEsc))
-	return s
-}
-
-func TestAChangedCardBringsTheBoardIntoView(t *testing.T) {
-	s, _ := ReduceSingle(onItems(checklist(10, 10)), CardsChanged{At: t0, Rev: 101, Cards: []Card{tracker(20, 101)}})
-	b := s.Board
-	if b.Items || b.SelID != 20 || s.PaneFocus {
-		t.Fatalf("open %v, selected %d, focus %v", !b.Items, b.SelID, s.PaneFocus)
-	}
-	s, _ = feedS(onItems(checklist(10, 10)), CardsChanged{At: t0, Rev: 101, Cards: []Card{checklist(10, 101, true)}})
-	if s.Board.Items || s.Board.SelID != 10 {
-		t.Fatal("a card that changed did not bring the board into view")
-	}
-}
-
 func TestBoardWithoutTheMethod(t *testing.T) {
 	s, _ := feedS(Single{}, Connected{At: t0}, key(t0, PaneToggle), CardsLoaded{At: t0, Unavailable: true})
 	if !s.Board.Unavailable {
 		t.Fatal("not unavailable")
 	}
-	_, fx := boardKeys(s, PaneRefresh, PaneBoard, PaneBoard)
+	_, fx := boardKeys(s, PaneRefresh)
 	if len(effectsOf[RequestCards](fx)) != 0 {
 		t.Fatal("asked again after method-not-found")
 	}
@@ -109,9 +73,9 @@ func TestBoardLoadFailureAsksAgain(t *testing.T) {
 	if s.Board.Failure != "boom" {
 		t.Fatalf("failure %q", s.Board.Failure)
 	}
-	_, fx := boardKeys(s, PaneBoard, PaneBoard)
+	_, fx := boardKeys(s, PaneRefresh)
 	if len(effectsOf[RequestCards](fx)) != 1 {
-		t.Fatal("reopening after a failure should ask again")
+		t.Fatal("reloading after a failure should ask again")
 	}
 }
 
@@ -410,8 +374,8 @@ func TestOpenCardLeavingTheBoardClosesIt(t *testing.T) {
 func TestInputTakesEveryKey(t *testing.T) {
 	s := onBoard(checklist(10, 10, false))
 	s, _ = boardKeys(s, PaneEnter, PaneAdd)
-	s, fx := boardKeys(s, PaneMark, PaneArchive, PaneDown, PaneBoard)
-	if len(fx) != 0 || s.Board.Input == nil || s.Board.Items {
+	s, fx := boardKeys(s, PaneMark, PaneArchive, PaneDown)
+	if len(fx) != 0 || s.Board.Input == nil {
 		t.Fatalf("a key escaped the input: %v", fx)
 	}
 	s, _ = boardKeys(s, PaneEsc, PaneEsc, PaneEsc)
@@ -662,18 +626,6 @@ func TestListOffersOnlyRetitle(t *testing.T) {
 	}
 }
 
-// The status line names the view the pane shows and counts it.
-func TestStatusNamesThePaneView(t *testing.T) {
-	s, _ := feedS(Single{}, Connected{At: t0}, CardsLoaded{At: t0, Rev: 1, Cards: []Card{checklist(1, 1)}})
-	if l := Status(s.App, s.State, t0); l.PaneView != "board" || l.PaneItems != 1 {
-		t.Fatalf("board: %q %d", l.PaneView, l.PaneItems)
-	}
-	s, _ = feedS(s, key(t0, PaneToggle), key(t0, PaneBoard))
-	if l := Status(s.App, s.State, t0); l.PaneView != "workspace" || l.PaneItems != 0 {
-		t.Fatalf("items: %q %d", l.PaneView, l.PaneItems)
-	}
-}
-
 // relay's log as the board sees it: each rev changes one card, which may
 // leave the board (archived) and does not come back.
 type cardLog struct{ copies []Card }
@@ -798,60 +750,6 @@ func TestBoardSnapshotsAndNotificationsInAnyOrder(t *testing.T) {
 			t.Fatalf("board %v, want %v", got, want)
 		}
 	})
-}
-
-// A display brings the items back from the board, but leaves a pane the
-// operator is working in alone.
-func TestADisplayBringsTheItemsIntoView(t *testing.T) {
-	s, _ := feedS(busySingle(), CardsLoaded{At: t0, Rev: 1}, displayEvent("d", "Venues", Labels{}))
-	if !s.Board.Items {
-		t.Error("the items did not come into view")
-	}
-	s, _ = feedS(busySingle(), CardsLoaded{At: t0, Rev: 1}, key(t0, PaneToggle), displayEvent("d", "Venues", Labels{}))
-	if s.Board.Items {
-		t.Error("a display took the focused pane")
-	}
-}
-
-// However cards change, the board never takes the pane from the
-// operator while they work in it.
-func TestTheBoardNeverTakesThePane(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
-		s := onItems(checklist(10, 10))
-		s, _ = feedS(s, key(t0, PaneToggle))
-		for i := range rapid.IntRange(1, 8).Draw(t, "notifications") {
-			c := checklist(rapid.Int64Range(10, 14).Draw(t, "id"), int64(101+i), rapid.Bool().Draw(t, "done"))
-			if rapid.Bool().Draw(t, "archived") {
-				c.Status = CardArchived
-			}
-			s, _ = ReduceSingle(s, CardsChanged{At: t0, Rev: int64(101 + i), Cards: []Card{c}})
-			if !s.Board.Items {
-				t.Fatalf("the board took the pane at notification %d", i)
-			}
-		}
-	})
-}
-
-func TestTheBoardStaysOutOfTheWay(t *testing.T) {
-	added := CardsChanged{At: t0, Rev: 101, Cards: []Card{tracker(20, 101)}}
-	gone := checklist(10, 101)
-	gone.Status = CardArchived
-	focused, _ := feedS(onItems(), key(t0, PaneToggle))
-	unloaded, _ := feedS(Single{}, Connected{At: t0}, key(t0, PaneToggle), key(t0, PaneBoard), key(t0, PaneEsc))
-	for name, c := range map[string]struct {
-		s Single
-		e CardsChanged
-	}{
-		"while the operator works in the pane": {focused, added},
-		"before the board has loaded":          {unloaded, added},
-		"for a card that left the board":       {onItems(checklist(10, 10)), CardsChanged{At: t0, Rev: 101, Cards: []Card{gone}}},
-		"for a copy already held":              {onItems(checklist(10, 10)), CardsChanged{At: t0, Rev: 101, Cards: []Card{checklist(10, 10)}}},
-	} {
-		s, _ := ReduceSingle(c.s, c.e)
-		if !s.Board.Items {
-			t.Errorf("%s: the board came into view", name)
-		}
-	}
 }
 
 // box is a CheckBox of a test surface. A box with no path is literal: its
@@ -1347,7 +1245,8 @@ func TestSurfaceOpsAreForTheInputTheCursorIsOn(t *testing.T) {
 		clean := true
 		replaced := func(before Card, own bool, next Card) {
 			sameList := before.Kind == CardSurface && next.Kind == CardSurface && slices.Equal(before.inputKeys(), next.inputKeys())
-			same := next.Surface != nil && before.Surface != nil && reflect.DeepEqual(before.Surface.A2UI.Components, next.Surface.A2UI.Components)
+			same := next.Surface != nil && before.Surface != nil && (reflect.DeepEqual(before.Surface.A2UI.Components, next.Surface.A2UI.Components) ||
+				sameThrough(before, next, BoardLine(s.Board, before)))
 			if !(own && sameList) && !same {
 				clean = false
 			}
@@ -1518,6 +1417,7 @@ func TestSurfaceCursorAcrossEveryPath(t *testing.T) {
 		// did to the card it names.
 		apply := func(e Event, own bool) {
 			before, had := held(chosen.card)
+			line := BoardLine(s.Board, before)
 			s, _ = ReduceSingle(s, e)
 			if !chosen.valid {
 				return
@@ -1527,7 +1427,8 @@ func TestSurfaceCursorAcrossEveryPath(t *testing.T) {
 			case !had || !has || before.Surface == nil || after.Surface == nil:
 				chosen.valid = false
 			case reflect.DeepEqual(before.Surface.A2UI.Components, after.Surface.A2UI.Components):
-			case own && slices.Equal(before.inputKeys(), after.inputKeys()):
+			case own && slices.Equal(before.inputKeys(), after.inputKeys()),
+				sameThrough(before, after, line):
 				chosen.comps = after.Surface.A2UI.Components
 			default:
 				chosen.valid = false
@@ -1697,4 +1598,35 @@ func TestSurfaceCursorAcrossEveryPath(t *testing.T) {
 			}
 		}
 	})
+}
+
+// sameThrough says two copies of a surface card draw the same down to the
+// box on line (1-based among the boxes), and have the same boxes up to it:
+// what differs, if anything, is drawn after the cursor.
+func sameThrough(before, next Card, line int) bool {
+	if line <= 0 || before.Surface == nil || next.Surface == nil {
+		return false
+	}
+	prefix := func(c Card) []string {
+		var out []string
+		boxes := 0
+		c.Surface.A2UI.Walk(func(n a2ui.Node) {
+			if boxes >= line {
+				return
+			}
+			props := maps.Clone(n.Component.Props)
+			delete(props, "children") // a child added after the box shows up as a node after it
+			out = append(out, fmt.Sprintf("%d %s %s %v %+v", n.Depth, n.Component.ID, n.Component.Type, props, n.Scope))
+			switch c.Surface.A2UI.Kind(n.Component) {
+			case "Button", "CheckBox", "TextField", "ChoicePicker":
+				boxes++
+			}
+		})
+		if boxes < line {
+			return nil
+		}
+		return out
+	}
+	a, b := prefix(before), prefix(next)
+	return a != nil && slices.Equal(a, b) && len(next.inputKeys()) >= line && slices.Equal(before.inputKeys()[:line], next.inputKeys()[:line])
 }

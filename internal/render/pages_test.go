@@ -23,8 +23,14 @@ func pagesHubFixture(t testing.TB, title string) core.Hub {
 	}})
 }
 
+// topCorners counts the panels a top border row has: one top left corner
+// each, whichever way the frame is drawn (quiet, heavy or double).
+func topCorners(top string) int {
+	return strings.Count(top, "╭") + strings.Count(top, "┏") + strings.Count(top, "╔")
+}
+
 func openGrants(h core.Hub) core.Hub {
-	return hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.FocusStep{At: t0, Intent: core.IntentEnter}, core.ListMove{At: t0, Delta: 1}, core.ListOpen{At: t0})
+	return hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft}, core.FocusStep{At: t0, Intent: core.IntentEnter}, core.ListMove{At: t0, Delta: 1}, core.ListOpen{At: t0})
 }
 
 func TestThePagesAreListedInTheSidebar(t *testing.T) {
@@ -62,7 +68,7 @@ func TestAnOpenPageFillsTheMainAreaWithItsSurface(t *testing.T) {
 		// One main panel from the sidebar to the edge: the page's name is
 		// in its border, and no second panel is beside it.
 		top := lines[1]
-		if !strings.Contains(top, "Grants") || strings.Count(top, "╭") != 2 {
+		if !strings.Contains(top, "Grants") || topCorners(top) != 2 {
 			t.Errorf("width %d: top border %q", w, top)
 		}
 		if f.Active != core.SurfacePane {
@@ -77,7 +83,7 @@ func TestAnOpenPageFillsTheMainAreaWithItsSurface(t *testing.T) {
 
 func TestTheBoardPageDrawsTheBoardAtFullWidthWithoutPlacedCards(t *testing.T) {
 	h := pagesHubFixture(t, "Grants")
-	h = hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.FocusStep{At: t0, Intent: core.IntentEnter}, core.ListOpen{At: t0})
+	h = hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft}, core.FocusStep{At: t0, Intent: core.IntentEnter}, core.ListOpen{At: t0})
 	if pg := h.App.Board.OpenPage(); pg == nil || pg.Kind != core.PageBoard {
 		t.Fatalf("page %+v", pg)
 	}
@@ -101,7 +107,7 @@ func TestPagesFitTheFrame(t *testing.T) {
 	views := map[string]core.Hub{
 		"sidebar": pagesHubFixture(t, "Grants"),
 		"open":    openGrants(pagesHubFixture(t, "Grants")),
-		"list":    hubStep(pagesHubFixture(t, "Grants"), core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.ListMove{At: t0, Delta: -1}),
+		"list":    hubStep(pagesHubFixture(t, "Grants"), core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft}, core.ListMove{At: t0, Delta: -1}),
 	}
 	for name, v := range views {
 		for _, w := range []int{1, 8, 20, 40, 71, 72, 80, 99, 160} {
@@ -194,7 +200,7 @@ func TestANewPageIsMarkedUntilItIsOpened(t *testing.T) {
 	if !strings.Contains(plain, "Trips new") || strings.Contains(plain, "Grants new") {
 		t.Fatalf("only the new page is marked:\n%s", plain)
 	}
-	h = hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.FocusStep{At: t0, Intent: core.IntentEnter},
+	h = hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft}, core.FocusStep{At: t0, Intent: core.IntentEnter},
 		core.ListMove{At: t0, Delta: 2}, core.ListOpen{At: t0}) // the last page, Trips
 	plain = ansi.Strip(HubView(h, "", "", t0, 120, 24).Content)
 	if strings.Contains(plain, "Trips new") {
@@ -231,7 +237,7 @@ func TestTheTitleBarAndTheRolesPanelFollowAnOpenPage(t *testing.T) {
 
 // The note about conversations is not drawn over a page (relay#183).
 func TestTheEmbeddedNoteIsNotDrawnAbovePage(t *testing.T) {
-	h := hubStep(pagesHubFixture(t, "Grants"), core.HubConnected{At: t0, KeepsKnown: true, Keeps: false})
+	h := hubStep(pagesHubFixture(t, "Grants"), core.HubConnected{At: t0, KeepsKnown: true, Keeps: false}, core.Type{At: t0})
 	if plain := ansi.Strip(HubView(h, "", "", t0, 100, 30).Content); !strings.Contains(plain, EmbeddedNote) {
 		t.Fatalf("the note is missing over the conversation:\n%s", plain)
 	}

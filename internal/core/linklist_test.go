@@ -358,11 +358,6 @@ func TestTheBoardsQuestionGoesWhenItsLinkChanges(t *testing.T) {
 	if s.Board.Links != nil || SingleSurface(s).Kind != SurfacePane {
 		t.Fatalf("the list outlived its card: %+v", s.Board.Links)
 	}
-	// Switching to the workspace items closes it.
-	s, _ = boardKeys(onLinkBoard(), PaneLinks, PaneBoard)
-	if s.Board.Links != nil || !s.Board.Items {
-		t.Fatalf("b left the list open: %+v", s.Board.Links)
-	}
 }
 
 // linkItem is a message ready for the operator that drew on the web and
@@ -836,11 +831,6 @@ func TestAnAnswerToAClosedListIsStillSaid(t *testing.T) {
 	again, _ = feedS(again, LinkDone{At: t0, Address: brokenC, Keep: true, Changed: true})
 	if again.Board.Links.Sending != nil || again.Board.Message != LinkKeptNote {
 		t.Fatalf("the answer in the list opened again: %+v %q", again.Board.Links, again.Board.Message)
-	}
-	// Switching to the workspace items closes the list the same way.
-	b, _ := boardKeys(s, PaneLinks, PaneBoard)
-	if b.Board.Links != nil || b.Board.LinkOut == nil {
-		t.Fatalf("b over a list with a call out: %+v, out %+v", b.Board.Links, b.Board.LinkOut)
 	}
 
 	// The ready view: a drop, and the view closed over it.

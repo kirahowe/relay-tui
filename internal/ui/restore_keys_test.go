@@ -38,13 +38,8 @@ var restoreRoles = []core.Role{{ID: "dev", Title: "Dev"}, {ID: "mail", Title: "M
 // before the board has come, still cancels the card's part.
 func TestTypingWhileConnectingLandsOnTheRestoredScreen(t *testing.T) {
 	now := time.Now()
-	saved := core.View{PaneFocus: true}
-	m := update(New(nopConn{}, "").Restore(saved, ""), letter('n'), ev(core.Connected{At: now}))
-	if !m.one.App.PaneFocus || m.input.Value() != "" || m.one.State.Message.Text != core.UnboundNote {
-		t.Fatalf("single: pane %v input %q message %q", m.one.App.PaneFocus, m.input.Value(), m.one.State.Message.Text)
-	}
-	saved = core.View{Hub: &core.HubView{Focus: "mail", Cursor: "mail"}, PaneFocus: true, Card: 1, Detail: true}
-	m = update(New(nopConn{}, "").Restore(saved, ""), ev(core.HubConnected{At: now}), letter('n'))
+	saved := core.View{Hub: &core.HubView{Focus: "mail", Cursor: "mail"}, PaneFocus: true, Card: 1, Detail: true}
+	m := update(New(nopConn{}).Restore(saved, ""), ev(core.HubConnected{At: now}), letter('n'))
 	if m.Known() || len(m.held) != 1 {
 		t.Fatalf("hub: the letter was handled before the roster: known %v held %d", m.Known(), len(m.held))
 	}
@@ -60,7 +55,7 @@ func TestTypingWhileConnectingLandsOnTheRestoredScreen(t *testing.T) {
 	}
 	// A roster that fails releases what was held onto the default
 	// screen, with a note.
-	m = update(New(nopConn{}, "").Open("mail").Restore(saved, ""), ev(core.HubConnected{At: now}), letter('n'))
+	m = update(New(nopConn{}).Open("mail").Restore(saved, ""), ev(core.HubConnected{At: now}), letter('i'), letter('n'))
 	m = update(m, ev(core.RosterUpdate{At: now, Err: "boom"}))
 	if !m.Known() || m.input.Value() != "n" || !strings.Contains(m.hub.Notice, "no roster: boom") {
 		t.Fatalf("failed roster: known %v input %q notice %q", m.Known(), m.input.Value(), m.hub.Notice)
@@ -71,20 +66,14 @@ func TestTypingWhileConnectingLandsOnTheRestoredScreen(t *testing.T) {
 // the next save, and nothing is saved before the screen is known.
 func TestSavedDraftSurvivesTypingBeforeTheRestore(t *testing.T) {
 	saved := core.View{Drafts: []core.Draft{{Text: "old draft"}}}
-	m := update(New(nopConn{}, "").Restore(saved, ""), letter('n'))
+	m := update(New(nopConn{}).Restore(saved, ""), letter('n'))
 	// Nothing is handled before the agent answers: the view is as loaded.
 	if v := m.SavedView(); m.Known() || !reflect.DeepEqual(v, saved) {
 		t.Fatalf("before initialize: known %v saved %+v", m.Known(), v)
 	}
-	// Replayed onto the restored screen, the letter goes on where the
-	// saved draft ends, as one typed just then would.
-	m = update(m, ev(core.Connected{At: time.Now()}))
-	if d := m.SavedView().Drafts; len(d) != 1 || d[0].Text != "old draftn" {
-		t.Fatalf("single: saved %+v", d)
-	}
 	saved = core.View{Drafts: []core.Draft{{Role: "mail", Text: "old draft"}}}
-	m = update(New(nopConn{}, "").Open("mail").Restore(saved, ""), ev(core.HubConnected{At: time.Now()}),
-		ev(core.RosterUpdate{At: time.Now(), Roles: restoreRoles}), letter('n'))
+	m = update(New(nopConn{}).Open("mail").Restore(saved, ""), ev(core.HubConnected{At: time.Now()}),
+		ev(core.RosterUpdate{At: time.Now(), Roles: restoreRoles}), letter('i'), letter('n'))
 	if d := m.SavedView().Drafts; len(d) != 1 || d[0].Role != "mail" || d[0].Text != "old draftn" {
 		t.Fatalf("hub: saved %+v", d)
 	}
@@ -95,7 +84,7 @@ func TestSavedDraftSurvivesTypingBeforeTheRestore(t *testing.T) {
 func TestSavedHubFocusComesBackAlone(t *testing.T) {
 	now := time.Now()
 	saved := core.View{Hub: &core.HubView{Focus: "mail", Cursor: "mail"}}
-	m := update(New(nopConn{}, "").Restore(saved, ""), ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: restoreRoles}))
+	m := update(New(nopConn{}).Restore(saved, ""), ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: restoreRoles}))
 	if m.hub.Focus != "mail" || m.hub.List {
 		t.Fatalf("focus %q list %v", m.hub.Focus, m.hub.List)
 	}
@@ -119,7 +108,8 @@ func typeText(m Model, s string) Model {
 func TestEnterBeforeTheHubIsKnownIsSent(t *testing.T) {
 	now := time.Now()
 	var calls []string
-	m := update(New(recConn{calls: &calls}, "").Open("dev"), tea.WindowSizeMsg{Width: 120, Height: 30})
+	m := update(New(recConn{calls: &calls}).Open("dev"), tea.WindowSizeMsg{Width: 120, Height: 30})
+	m = update(m, letter('i')) // typing starts on i
 	m = typeText(m, "hi")
 	m = update(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = update(m, ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: restoreRoles}))
@@ -149,7 +139,7 @@ func authorized(c call) bool {
 // maxHeld keys more are dropped, and the status line says how many once
 // the agent answers.
 func TestHeldInputIsBounded(t *testing.T) {
-	m := update(New(nopConn{}, ""), tea.WindowSizeMsg{Width: 80, Height: 24})
+	m := update(New(nopConn{}), tea.WindowSizeMsg{Width: 80, Height: 24})
 	if v := m.View(); !strings.Contains(v.Content, "connecting…") || !v.AltScreen {
 		t.Fatalf("screen %q alt %v", v.Content, v.AltScreen)
 	}
@@ -159,9 +149,9 @@ func TestHeldInputIsBounded(t *testing.T) {
 	if len(m.held) != maxHeld || !strings.Contains(m.View().Content, fmt.Sprint(maxHeld, " typed")) {
 		t.Fatalf("held %d, screen %q", len(m.held), m.View().Content)
 	}
-	m = update(m, ev(core.Connected{At: time.Now()}))
-	if got := m.input.Value(); len(got) != maxHeld || m.one.State.Message.Text != "3 keys typed while connecting were dropped" {
-		t.Fatalf("input %d long, message %q", len(got), m.one.State.Message.Text)
+	m = update(m, ev(core.HubConnected{At: time.Now()}), ev(core.RosterUpdate{At: time.Now(), Roles: restoreRoles}))
+	if m.hub.Notice != "3 keys typed while connecting were dropped" {
+		t.Fatalf("notice %q", m.hub.Notice)
 	}
 }
 
@@ -178,7 +168,7 @@ func TestAReplayedKeyAuthorizesNothing(t *testing.T) {
 		if rapid.Bool().Draw(rt, "saved hub") {
 			saved.Hub = &core.HubView{Focus: "dev", Cursor: "dev"}
 		}
-		m := New(callConn{calls: &calls, clock: &clock}, "").Restore(saved, "")
+		m := New(callConn{calls: &calls, clock: &clock}).Restore(saved, "")
 		if rapid.Bool().Draw(rt, "open") {
 			m = m.Open("dev")
 		}
@@ -210,7 +200,7 @@ func TestHeldXAndYArchiveNothing(t *testing.T) {
 	var calls []call
 	roles := []core.Role{{ID: "dev", Title: "Dev", Conv: &core.RosterConv{Session: "s1", Turn: core.TurnIdle}}}
 	saved := core.View{Hub: &core.HubView{Focus: "dev", Cursor: "dev"}, PaneFocus: true, Card: 1}
-	m := New(callConn{calls: &calls, clock: &clock}, "").Restore(saved, "")
+	m := New(callConn{calls: &calls, clock: &clock}).Restore(saved, "")
 	m.clock = func() time.Time { return clock }
 	m = update(m, tea.WindowSizeMsg{Width: 140, Height: 30}, key("X"), key("y"))
 	clock = clock.Add(2 * time.Second)
@@ -236,10 +226,11 @@ func TestTypingBeforeTheHubIsKnownIsReplayed(t *testing.T) {
 	now := time.Now()
 	roles := []core.Role{{ID: "dev", Title: "Dev"}, {ID: "mail", Title: "Mail"}}
 	saved := core.View{Drafts: []core.Draft{{Role: "mail", Text: "old draft"}}}
-	m := update(New(nopConn{}, "").Open("mail").Restore(saved, ""), tea.WindowSizeMsg{Width: 120, Height: 30})
+	m := update(New(nopConn{}).Open("mail").Restore(saved, ""), tea.WindowSizeMsg{Width: 120, Height: 30})
+	m = update(m, letter('i')) // typing starts on i
 	m = typeText(m, "new ")
 	m = update(m, tea.PasteMsg{Content: "my own words"})
-	if m.input.Value() != "" || len(m.held) != 5 {
+	if m.input.Value() != "" || len(m.held) != 6 {
 		t.Fatalf("handled before the agent answered: input %q held %d", m.input.Value(), len(m.held))
 	}
 	m = update(m, ev(core.HubConnected{At: now}))
@@ -258,7 +249,7 @@ func TestTypingBeforeTheHubIsKnownIsReplayed(t *testing.T) {
 	// replayed letters are the list's keys there, as if typed then: none
 	// is typed into anything, and each that does nothing says how to
 	// type. Nothing is saved for no role.
-	m = update(New(nopConn{}, ""), tea.WindowSizeMsg{Width: 120, Height: 30})
+	m = update(New(nopConn{}), tea.WindowSizeMsg{Width: 120, Height: 30})
 	m = typeText(m, "for whoever ")
 	m = update(m, tea.PasteMsg{Content: "an email"})
 	m = update(m, ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: roles}))
@@ -279,7 +270,7 @@ func TestTypingBeforeTheHubIsKnownIsReplayed(t *testing.T) {
 // and the next paste takes a new number.
 func TestAPasteBeforeTheAttachSurvivesAReplayThatCameFirst(t *testing.T) {
 	now := time.Now()
-	m := update(New(nopConn{}, "").Open("dev"), tea.WindowSizeMsg{Width: 120, Height: 30},
+	m := update(New(nopConn{}).Open("dev"), tea.WindowSizeMsg{Width: 120, Height: 30}, letter('i'),
 		tea.PasteMsg{Content: "an email"}, ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: restoreRoles}))
 	tok := m.input.Value()
 	m = update(m, ev(core.Routed{Session: "s1", Event: core.TextChunk{At: now, Text: "earlier"}}),
@@ -302,7 +293,7 @@ func heldHub(t *testing.T, calls *[]call, clock *time.Time, cards []core.Card, h
 	t.Helper()
 	roles := []core.Role{{ID: "dev", Title: "Dev", Conv: &core.RosterConv{Session: "s1", Turn: core.TurnIdle}}}
 	saved := core.View{Hub: &core.HubView{Focus: "dev", Cursor: "dev"}, PaneFocus: true, Card: 1}
-	m := New(callConn{calls: calls, clock: clock}, "").Restore(saved, "")
+	m := New(callConn{calls: calls, clock: clock}).Restore(saved, "")
 	m.clock = func() time.Time { return *clock }
 	m = update(m, tea.WindowSizeMsg{Width: 140, Height: 30})
 	for _, k := range held {

@@ -80,7 +80,7 @@ func TestEnterOnATextFieldTypesIntoItAndSendsTheValueWithItsPathAndRev(t *testin
 
 func TestATextFieldStartsWithItsValueAndSendsNothingUnchanged(t *testing.T) {
 	s := opened(formCard(10, "Harbor"), 1)
-	s, _ = boardKeys(s, PaneMark)
+	s, _ = boardKeys(s, PaneEnter)
 	if s.Board.Input == nil || s.Board.Input.Text != "Harbor" {
 		t.Fatalf("input %+v", s.Board.Input)
 	}

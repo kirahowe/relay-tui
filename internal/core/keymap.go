@@ -122,7 +122,7 @@ var jumpRow = row(CmdJump, "role 1 (2 for 2, up to 9)", "1", "alt+1")
 var keymaps = map[KeyState][]KeyRow{
 	KeysTyping: {
 		row(CmdSend, "send", "enter").Hinted("enter send"),
-		row(CmdNewline, "a new line", "shift+enter", "ctrl+j"),
+		row(CmdNewline, "a new line", "shift+enter", "ctrl+enter", "alt+enter", "ctrl+j"),
 		row(CmdBack, "stop typing; what you typed stays", "esc").Hinted("esc stop typing"),
 		row(CmdJump, "role 1 (alt+2 for 2, up to 9), still typing", "alt+1").Hinted("alt+1 role"),
 		row(CmdPageUp, "scroll the conversation", "pgup"),
@@ -171,7 +171,7 @@ var keymaps = map[KeyState][]KeyRow{
 		row(CmdBottom, "the bottom", "G", "end"),
 		row(CmdPageUp, "a page up", "pgup"),
 		row(CmdPageDown, "a page down", "pgdown"),
-		row(CmdEnter, "open the reference chosen", "enter").Hinted("enter open"),
+		row(CmdEnter, "open the reference chosen, or start typing", "enter").Hinted("enter open"),
 		row(CmdBack, "out of the box", "esc"),
 		row(CmdNext, "the next box", "tab"),
 		row(CmdPrev, "the box before", "shift+tab"),

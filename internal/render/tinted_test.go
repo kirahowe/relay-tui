@@ -44,10 +44,7 @@ func tintedHub() core.Hub {
 		core.Routed{Session: "s1", Event: core.ToolUpdated{At: t0, ID: "t2", Status: ptr(core.OK)}},
 		core.Routed{Session: "s1", Event: core.TextChunk{At: t0, Text: " I put **This week** on your board."}},
 		core.CardsLoaded{At: t0, Rev: 15, Cards: weekBoard()},
-		// The request in Mail brought the workspace items into view; the
-		// operator went back to the board.
-		core.PaneKey{At: t0, Action: core.PaneToggle}, core.PaneKey{At: t0, Action: core.PaneBoard},
-		core.PaneKey{At: t0, Action: core.PaneToggle})
+		core.Routed{Session: "s1", Event: core.TextChunk{At: t0, Text: ""}})
 }
 
 // The look with the terminal's colours known: tints behind the role in
@@ -61,7 +58,8 @@ func TestTintedGolden(t *testing.T) {
 		h    core.Hub
 	}{
 		{"conversation", h},
-		{"board_focused", hubStep(h, core.PaneKey{At: t0, Action: core.PaneToggle},
+		{"board_focused", hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft},
+			core.FocusStep{At: t0, Intent: core.IntentEnter}, core.ListMove{At: t0, Delta: 1}, core.ListOpen{At: t0},
 			core.PaneKey{At: t0, Action: core.PaneDown}, core.PaneKey{At: t0, Action: core.PaneDown})},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -12,7 +12,7 @@ import (
 
 // relay says in initialize's _meta that it makes conversation text inert
 // itself, as a positive version number. Anything else is a relay from
-// before it, or plain ACP, in single-agent and hub mode alike.
+// before it, or plain ACP, .
 func TestInertTextIsReadFromInitialize(t *testing.T) {
 	for raw, want := range map[string]bool{
 		"1": true, "2": true,
@@ -24,9 +24,6 @@ func TestInertTextIsReadFromInitialize(t *testing.T) {
 		}
 		if got := HubConnected(init, t0).InertText; got != want {
 			t.Errorf("hub, relay/inertText %q: %v, want %v", raw, got, want)
-		}
-		if got := Connected(init, acp.NewSessionResponse{}, t0).(core.Connected).InertText; got != want {
-			t.Errorf("single agent, relay/inertText %q: %v, want %v", raw, got, want)
 		}
 	}
 	if HubConnected(acp.InitializeResponse{}, t0).InertText {

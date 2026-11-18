@@ -252,7 +252,7 @@ func TestNotDefangedWhenClean(t *testing.T) {
 // Through the reducer: text and tool output written after the session
 // turns contaminated is defanged; text from before is not.
 func TestContaminatedStampsEntries(t *testing.T) {
-	s, _ := core.Reduce(core.State{}, core.Connected{At: t0})
+	s, _ := core.Reduce(core.State{}, core.ConvAttached{At: t0})
 	s, _ = core.Reduce(s, core.Submit{At: t0, Text: "go"})
 	s, _ = core.Reduce(s, core.TextChunk{At: t0, MessageID: "a", Text: "before https://ok.example/1\n\n"})
 	s, _ = core.Reduce(s, core.ToolStarted{At: t0, ID: "c", Name: "web_fetch", Status: core.Running})
@@ -270,9 +270,3 @@ func TestContaminatedStampsEntries(t *testing.T) {
 		t.Fatalf("\n%s", all)
 	}
 }
-
-func isPrintOrSpace(r rune) bool {
-	return r == ' ' || (r > ' ' && r != 0x7f && !(r >= 0x80 && r < 0xa0) && strings.ContainsRune(string(r), r) && isPrint(r))
-}
-
-func isPrint(r rune) bool { return core.EscapeNonPrinting(string(r)) == string(r) }

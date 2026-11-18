@@ -430,17 +430,6 @@ func SetDraftText(h Hub, role, text string) Hub {
 	return r.h
 }
 
-// onScreen is the session of the conversation the operator can see the
-// whole of: in focus and not behind the list, the help or the end
-// question. It is "" when there is none.
-func (h Hub) onScreen() string {
-	c := h.Focused()
-	if c == nil || h.List || h.EndAsk || h.Help || h.Ready.Open {
-		return ""
-	}
-	return c.Session
-}
-
 // settle acts on what a transition did to what is on screen, whatever
 // caused it: the question whether to end a conversation is dropped when
 // the conversation it was about is no longer in focus. Doing it here, on
@@ -505,8 +494,10 @@ func (r *hubReducer) apply(e Event) {
 		r.withApp(func(rd *reducer) { rd.askLinks(); rd.askCards() })
 		r.askReady()
 		if h.Open != "" {
+			// Opened on its conversation, not typing: typing starts
+			// only when the operator asks (Enter, or i).
 			r.focus(h.Open, true, e.At)
-			r.goTo(Place{Box: BoxChat, In: true}, e.At) // opened to talk to it
+			r.goTo(Place{Box: BoxMain, In: true}, e.At)
 		}
 	case RosterUpdate:
 		r.roster(e)
@@ -566,22 +557,17 @@ func (r *hubReducer) apply(e Event) {
 				r.goTo(Place{Box: BoxChat, In: true}, e.At) // alt+N: still typing
 			}
 		}
-	case Move:
-		// h and l of the single-session mode: left and right on the grid.
-		in := IntentRight
-		if e.Delta < 0 {
-			in = IntentLeft
-		}
-		if e.Delta != 0 {
-			r.focusStep(FocusStep{At: e.At, Intent: in})
-		}
 	case FocusStep:
 		r.focusStep(e)
 	case ConvMove:
 		r.convMove(e)
 	case OpenReference:
+		// Enter in the conversation opens the reference chosen under a
+		// reply, or, with none chosen, starts typing in the chat box.
 		if st := r.focusedState(); st != nil && st.Pane.OnItem && SelectedIndex(*st) >= 0 {
 			st.Pane.Detail, st.Pane.Scroll = true, 0
+		} else {
+			r.startTyping(e.At)
 		}
 	case ItemScroll:
 		if st := r.focusedState(); st != nil && st.Pane.Detail {
@@ -600,8 +586,10 @@ func (r *hubReducer) apply(e Event) {
 			st.Pane.Detail, st.Pane.Scroll = false, 0
 		}
 	case OpenConversation:
+		// pgup from the chat box under a page: the whole conversation opens,
+		// and typing, which was going on, goes on in it.
 		if h.App.Board.OpenPage() != nil {
-			r.openConversation(false, e.At)
+			r.openConversation(h.Place() == Place{Box: BoxChat, In: true}, e.At)
 		}
 	case Type:
 		r.startTyping(e.At)
@@ -624,8 +612,11 @@ func (r *hubReducer) apply(e Event) {
 		case h.List && h.CursorPage != "":
 			r.openPage(h.CursorPage, e.At)
 		case h.List && h.RoleByID(h.Cursor) != nil:
+			// Enter on a role opens its conversation, and the keys are
+			// inside it: they move, they do not type. Enter again, or i,
+			// starts typing (relay#261, relay#271).
 			r.focus(h.Cursor, false, e.At)
-			r.goTo(Place{Box: BoxChat, In: true}, e.At)
+			r.goTo(Place{Box: BoxMain, In: true}, e.At)
 		}
 	case StartConversation:
 		if role := h.ChatRole(); role != "" && h.ConvOf(role) == nil && !h.List {
@@ -825,15 +816,6 @@ func (r *hubReducer) openConversation(typing bool, at time.Time) {
 	} else {
 		r.goTo(Place{Box: BoxMain, In: true}, at)
 	}
-}
-
-// hasConversation says the role has a conversation, live or attached.
-func (h Hub) hasConversation(role string) bool {
-	if h.ConvOf(role) != nil {
-		return true
-	}
-	r := h.RoleByID(role)
-	return r != nil && r.Conv != nil
 }
 
 // startTyping is i: the keys go to the chat box, to type, from anywhere.
@@ -1081,16 +1063,6 @@ func (h Hub) ListRows() []ListRow {
 	return rows
 }
 
-// cursorRow is where the cursor is in rows, or -1.
-func (h Hub) cursorRow(rows []ListRow) int {
-	return slices.IndexFunc(rows, func(x ListRow) bool {
-		if h.CursorPage != "" {
-			return x.Page && x.ID == h.CursorPage
-		}
-		return !x.Page && x.ID == h.Cursor
-	})
-}
-
 // moveCursor moves the cursor within its own panel and stops at the
 // ends: the roles and the pages are two lists, and a key that goes past
 // the last role does not land on a page. Tab (a step to the next box) moves between them.
@@ -1156,7 +1128,6 @@ func (r *hubReducer) openPage(id string, at time.Time) {
 	if pg == nil {
 		return
 	}
-	b.Items = false
 	b.Page = id
 	if b.Fresh[id] { // seen now
 		b.Fresh = maps.Clone(b.Fresh)
@@ -1369,13 +1340,6 @@ func (r *hubReducer) dropConv(i int) {
 	if c.Role == r.h.Focus && r.h.Focused() == nil && !r.h.App.Pressed && r.h.Chat {
 		r.goTo(Place{Box: BoxChat}, time.Time{})
 	}
-}
-
-// focusedExited says the conversation in focus has exited, so its input
-// takes nothing.
-func (r *hubReducer) focusedExited() bool {
-	c := r.h.Focused()
-	return c != nil && c.State.Phase == Exited
 }
 
 func (r *hubReducer) ended(e ConversationEnded) {

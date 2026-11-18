@@ -40,14 +40,14 @@ func hubFixture() core.Hub {
 		core.Routed{Session: "s1", Event: core.TextChunk{At: t0, Text: "Two **meetings** and a dentist visit."}},
 		core.FocusIndex{At: t0, Index: 1},
 		core.Attached{At: t0, Role: "mail", Session: "s2"},
-		core.FocusIndex{At: t0, Index: 0})
+		core.FocusIndex{At: t0, Index: 0}, core.Type{At: t0}) // typing starts on i
 	return h
 }
 
 func TestHubGolden(t *testing.T) {
 	now := t0.Add(time.Minute)
 	h := hubFixture()
-	list := hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1})
+	list := hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft})
 	ending := hubStep(h, core.StopTyping{At: t0}, core.AskEnd{At: t0})
 	helped := hubStep(h, core.ToggleHelp{At: t0})
 	empty := hubStep(h, core.FocusIndex{At: t0, Index: 2})
@@ -70,7 +70,7 @@ func TestHubFrameFits(t *testing.T) {
 	h := hubFixture()
 	views := map[string]core.Hub{
 		"conversation": h,
-		"list":         hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}),
+		"list":         hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft}),
 		"request":      hubStep(h, core.FocusIndex{At: t0, Index: 1}),
 		"ending":       hubStep(h, core.StopTyping{At: t0}, core.AskEnd{At: t0}),
 		"help":         hubStep(h, core.ToggleHelp{At: t0}),
@@ -118,7 +118,7 @@ func TestHubQueuedTurnIsSaid(t *testing.T) {
 		t.Errorf("the queued turn is not said:\n%s", f)
 	}
 	// The list marks it beside the role, as the list of keys explains.
-	list := ansi.Strip(HubView(hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}), "", "", t0, 100, 24).Content)
+	list := ansi.Strip(HubView(hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft}), "", "", t0, 100, 24).Content)
 	marked := false
 	for _, l := range strings.Split(list, "\n") {
 		marked = marked || strings.Contains(l, "Mail") && strings.Contains(l, "…")
@@ -170,8 +170,8 @@ func parityState() core.State {
 	}
 }
 
-// parityApp is an app whose pane shows the conversation's items.
-var parityApp = core.App{Live: true, Board: core.Board{Items: true}}
+// parityApp is the connection's state for the hub the tests build.
+var parityApp = core.App{Live: true}
 
 func hubOf(st core.State) core.Hub {
 	return core.Hub{App: parityApp, Connected: true, Focus: "clerk", RosterLoaded: true,
@@ -288,8 +288,8 @@ func TestHubSaysWhenConversationsEndWithTheClient(t *testing.T) {
 		name string
 		h    core.Hub
 		w    int
-	}{{"conversation", h, 100}, {"narrowest conversation", h, 79}, {"narrowest list", hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}), 79},
-		{"list", hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}), 100}} {
+	}{{"conversation", h, 100}, {"narrowest conversation", h, 79}, {"narrowest list", hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft}), 79},
+		{"list", hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft}), 100}} {
 		got := ansi.Strip(HubView(v.h, "", "", t0, v.w, 24).Content)
 		if !strings.Contains(strings.Join(strings.Fields(got), " "), "Chats end when you close this") {
 			t.Errorf("%s:\n%s", v.name, got)
@@ -371,7 +371,7 @@ func TestHubShowsTheBoardPageWithNoConversation(t *testing.T) {
 func TestHubPanelWithNoRoleHasNoEmptyTitle(t *testing.T) {
 	h := hubStep(core.NewHub(""), core.HubConnected{At: t0}, core.RosterUpdate{At: t0, Roles: rosterFixture()})
 	top := strings.Split(ansi.Strip(HubView(h, "", "", t0, 120, 20).Content), "\n")[1]
-	if strings.Contains(top, "╭─  ") || !strings.Contains(top, "╮╭──") {
+	if strings.Contains(top, "╭─  ") || strings.Contains(top, "┏━  ") || topCorners(top) != 2 {
 		t.Fatalf("top border %q", top)
 	}
 }
@@ -419,7 +419,7 @@ func TestTheDashboardNeverNamesALabelOrAGate(t *testing.T) {
 	h, _ = core.ReduceHub(h, core.Routed{Session: "s1", Event: core.LabelsSeen{At: t0, Labels: core.Labels{Private: true, Contaminated: true}}})
 	views := map[string]core.Hub{
 		"conversation": h,
-		"list":         hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}),
+		"list":         hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft}),
 		"help":         hubStep(h, core.ToggleHelp{At: t0}),
 	}
 	for name, hv := range views {

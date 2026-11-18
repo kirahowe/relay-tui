@@ -41,7 +41,7 @@ func TestATallOpenCardKeepsItsFrameOnTheScreen(t *testing.T) {
 // real loop: the pane drawn at width by height hands the card as drawn to
 // the core with each key. Down on a list, tab on a surface. It gives the
 // line focused after each key.
-func walk(s core.Single, c core.Card, width, height, n int) []int {
+func walk(s Single, c core.Card, width, height, n int) []int {
 	a := core.PaneDown
 	if c.Scrolls() {
 		a = core.PaneTab
@@ -49,7 +49,7 @@ func walk(s core.Single, c core.Card, width, height, n int) []int {
 	var path []int
 	for range n {
 		_, pd := paneRender(s.App, s.State, t0, width, height)
-		s, _ = core.ReduceSingle(s, core.PaneKey{At: t0, Action: a, Card: &pd.Card})
+		s, _ = reduceSingle(s, core.PaneKey{At: t0, Action: a, Card: &pd.Card})
 		path = append(path, core.BoardLine(s.Board, c))
 	}
 	return path
@@ -98,7 +98,7 @@ func TestPageDownPassesOverNoRow(t *testing.T) {
 					seen[l] = true
 				}
 			}
-			s, _ = core.ReduceSingle(s, core.PaneKey{At: t0, Action: core.PageNext, Card: &pd.Card})
+			s, _ = reduceSingle(s, core.PaneKey{At: t0, Action: core.PageNext, Card: &pd.Card})
 		}
 		for _, l := range lines {
 			if !seen[l] {
@@ -115,13 +115,13 @@ func TestALongChecklistItemCanBeReadToItsEnd(t *testing.T) {
 	c := cardChecklist
 	c.Items = []core.CardElem{{ID: 1, CardText: ct(strings.Repeat("word ", 400) + "TAIL")}}
 	s := detail(boardState(true, c), c.ID, 0, 0)
-	s, _ = core.ReduceSingle(s, core.PaneKey{At: t0, Action: core.PaneDown})
+	s, _ = reduceSingle(s, core.PaneKey{At: t0, Action: core.PaneDown})
 	for range 200 {
 		rows, pd := paneRender(s.App, s.State, t0, 60, 12)
 		if strings.Contains(ansi.Strip(strings.Join(rows, "\n")), "TAIL") {
 			return
 		}
-		s, _ = core.ReduceSingle(s, core.PaneKey{At: t0, Action: core.PageNext, Card: &pd.Card})
+		s, _ = reduceSingle(s, core.PaneKey{At: t0, Action: core.PageNext, Card: &pd.Card})
 	}
 	t.Fatal("page down never brought the item's end into view")
 }

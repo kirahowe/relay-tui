@@ -81,6 +81,10 @@ func TestHubPickingARoleWithALiveConversationLoadsItAndAnEmptyOneDoesNot(t *test
 	if got := attachesIn(fx); !reflect.DeepEqual(got, []Attach{{Role: "dev", Session: "s1"}}) {
 		t.Fatalf("attaches %v", got)
 	}
+	if h.Place() != (Place{Box: BoxMain, In: true}) {
+		t.Fatalf("enter on a role types or lands in the chat box: %+v", h.Place())
+	}
+	h, _ = apply(t, h, Type{At: t0})
 	h, fx = apply(t, h, FocusIndex{At: t0, Index: 1})
 	if h.Focus != "mail" || len(attachesIn(fx)) != 0 || h.Focused() != nil {
 		t.Fatalf("moving to a role with no conversation opens none: %+v %v", h.Focus, fx)
@@ -144,7 +148,7 @@ func TestHubQueuedTextSurvivesAReplayThatCameFirst(t *testing.T) {
 }
 
 func TestHubAttachFailureRestoresTheText(t *testing.T) {
-	h, _ := apply(t, NewHub("dev"), HubConnected{At: t0})
+	h, _ := apply(t, NewHub("dev"), HubConnected{At: t0}, Type{At: t0})
 	h, _ = apply(t, h, Submit{At: t0, Text: "typed"})
 	h, fx := apply(t, h, Attached{At: t0, Role: "dev", Err: "no such role"})
 	if len(h.Convs) != 0 || !strings.Contains(h.Notice, "no such role") {
@@ -181,7 +185,7 @@ func TestHubSeenIsSentOnceWhenTheLatestTurnIsOnScreen(t *testing.T) {
 		t.Fatalf("%v", fx)
 	}
 	r.Conv.Turn = TurnIdle
-	hl, _ := apply(t, h, StopTyping{At: t0}, Move{At: t0, Delta: -1})
+	hl, _ := apply(t, h, StopTyping{At: t0}, moveBy(t0, -1))
 	_, fx = apply(t, hl, RosterUpdate{At: t0, Roles: []Role{r}})
 	if len(fx) != 0 {
 		t.Fatalf("list open: %v", fx)
@@ -371,7 +375,7 @@ func genHubEvent(t *rapid.T, seq *int, sent map[string]*strings.Builder) Event {
 	case 3:
 		return RosterUpdate{At: t0, Roles: genRosterKeeping(t)}
 	case 4:
-		return Move{At: t0, Delta: rapid.SampledFrom([]int{-1, 1}).Draw(t, "delta")}
+		return moveBy(t0, rapid.SampledFrom([]int{-1, 1}).Draw(t, "delta"))
 	case 5:
 		return FocusIndex{At: t0, Index: rapid.IntRange(0, 3).Draw(t, "index")}
 	case 6:
@@ -485,18 +489,6 @@ func TestHubReplayThenLiveEqualsTheWholeTranscript(t *testing.T) {
 }
 
 func statusp(s ToolStatus) *ToolStatus { return &s }
-
-func TestUserChunkIsHarmlessInSingleSessionMode(t *testing.T) {
-	s, fx := Reduce(State{}, Connected{At: t0})
-	s, fx2 := Reduce(s, UserChunk{At: t0, Text: "from elsewhere"})
-	if len(fx)+len(fx2) != 0 && len(fx2) != 0 {
-		t.Fatalf("effects %v", fx2)
-	}
-	last := s.Entries[len(s.Entries)-1]
-	if s.Phase != Idle || last.Kind != User || last.Text != "from elsewhere" {
-		t.Fatalf("%+v", s)
-	}
-}
 
 // A load that fails is not tried again on every roster that still lists
 // the session.
@@ -638,7 +630,7 @@ func loadedHub(t testing.TB, roles ...Role) Hub {
 		roles = []Role{role("dev", "s1"), role("mail", "s2")}
 	}
 	h, _ := apply(t, NewHub("dev"), HubConnected{At: t0}, RosterUpdate{At: t0, Roles: roles},
-		Attached{At: t0, Role: "dev", Session: "s1"}, Replayed{At: t0, Session: "s1"})
+		Attached{At: t0, Role: "dev", Session: "s1"}, Replayed{At: t0, Session: "s1"}, Type{At: t0}) // typing: i
 	return h
 }
 
@@ -814,7 +806,7 @@ func sentTexts(fx []Effect) []string {
 // text comes back to the input and the pastes it names to the role's
 // draft, so it sends as typed once a conversation opens.
 func TestHubAttachFailureKeepsThePastes(t *testing.T) {
-	h, _ := apply(t, NewHub("dev"), HubConnected{At: t0})
+	h, _ := apply(t, NewHub("dev"), HubConnected{At: t0}, Type{At: t0})
 	h, fx := apply(t, h, Pasted{At: t0, Text: "an email"})
 	tok, _ := insertText(fx)
 	// The shell sends a key press ahead of each key, so the submit is one
@@ -835,7 +827,7 @@ func TestHubAttachFailureKeepsThePastes(t *testing.T) {
 func TestHubCtrlCStopsOnlyTheFocusedTurn(t *testing.T) {
 	h := loadedHub(t)
 	h, _ = apply(t, h, FocusIndex{At: t0, Index: 1}, Attached{At: t0, Role: "mail", Session: "s2"}, Replayed{At: t0, Session: "s2"},
-		FocusIndex{At: t0, Index: 0})
+		FocusIndex{At: t0, Index: 0}, Type{At: t0})
 	h, _ = apply(t, h, Submit{At: t0, Text: "go"}) // s1 is now Busy
 	_, fx := apply(t, h, Interrupt{At: t0, InputEmpty: true})
 	if !slices.Contains(fx, Effect(ForSession{Session: "s1", Effect: SendCancel{}})) || slices.Contains(fx, Effect(Quit{})) {
@@ -872,7 +864,7 @@ func TestHubPastesBeforeAConversationGoOutWithIt(t *testing.T) {
 // message that names it, and no paste number is used twice.
 func TestHubPastesSurviveAnyAttachOrder(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		h, _ := apply(t, NewHub("dev"), HubConnected{At: t0})
+		h, _ := apply(t, NewHub("dev"), HubConnected{At: t0}, Type{At: t0})
 		var tokens []string
 		attached, replayed := false, false
 		var sent []string

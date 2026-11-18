@@ -162,10 +162,10 @@ func TestRelaysHostileSurfaceCardKeepsItsListedLink(t *testing.T) {
 	if len(c.Links) != 1 || c.Links[0] != (core.Link{Address: kept, Shown: "hxxps://kept[.]example/fund"}) {
 		t.Fatalf("links %+v", c.Links)
 	}
-	s := core.Single{App: core.App{Live: true, PaneFocus: true, Board: core.Board{Asked: true}},
+	s := Single{App: core.App{Live: true, PaneFocus: true, Board: core.Board{Asked: true}},
 		State: core.State{Phase: core.Idle, Ready: true}}
-	s, _ = core.ReduceSingle(s, Cards(json.RawMessage(`{"rev": 1900, "cards": [`+raw+`]}`), nil, t0))
-	for name, view := range map[string]core.Single{"the list": s, "the open card": showCard(s, c.ID)} {
+	s, _ = reduceSingle(s, Cards(json.RawMessage(`{"rev": 1900, "cards": [`+raw+`]}`), nil, t0))
+	for name, view := range map[string]Single{"the list": s, "the open card": showCard(s, c.ID)} {
 		for _, live := range []core.Links{core.LinksOf(kept), {}} {
 			view.App.Links = live
 			lines := paneRaw(view)

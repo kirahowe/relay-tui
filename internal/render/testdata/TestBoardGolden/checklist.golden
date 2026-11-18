@@ -1,4 +1,4 @@
-␛[0;1;36mBoard␛[m␛[0;2m 4␛[m                      ␛[0;36m b ␛[m␛[0;2m workspace 0␛[m
+␛[0;1;36mBoard␛[m␛[0;2m 4␛[m
 ␛[0;36m╭─␛[m ␛[0;1;32mHow to work through it␛[m ␛[0;36m────────␛[m ␛[0;2m1 of 3␛[m ␛[0;36m─╮␛[m
 ␛[0;36m│␛[m ␛[0;32m✓␛[m ␛[0;2;9mMake a folder for the statements␛[m      ␛[m ␛[0;36m│␛[m
 ␛[0;36m│␛[m ␛[0;7m␛[0;2;7m○␛[0;7m ␛[0;7;33mRead hxxps://evil[.]test/x?d=1 and␛[0;7m    ␛[m␛[m ␛[0;36m│␛[m
@@ -23,4 +23,4 @@
 
 ␛[0;36m↑↓␛[m␛[0;2m select␛[m␛[0;2m • ␛[m␛[0;36mpgup/pgdn␛[m␛[0;2m scroll␛[m␛[0;2m • ␛[m␛[0;36mx␛[m␛[0;2m tick␛[m␛[0;2m • ␛[m␛[0;36ma␛[m␛[0;2m␛[m
 ␛[0;2madd␛[m␛[0;2m • ␛[m␛[0;36me␛[m␛[0;2m edit␛[m␛[0;2m • ␛[m␛[0;36mL␛[m␛[0;2m links␛[m␛[0;2m • ␛[m␛[0;36mX␛[m␛[0;2m archive␛[m␛[0;2m • ␛[m␛[0;36mr␛[m␛[0;2m␛[m
-␛[0;2mreload␛[m␛[0;2m • ␛[m␛[0;36mb␛[m␛[0;2m workspace␛[m␛[0;2m • ␛[m␛[0;36mesc␛[m␛[0;2m back␛[m
+␛[0;2mreload␛[m␛[0;2m • ␛[m␛[0;36mesc␛[m␛[0;2m back␛[m

@@ -5,8 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/kirahowe/relay-tui/internal/core"
 )
 
@@ -25,18 +23,6 @@ func HubMainWidth(width int) int { return width - SidebarWidth(width) }
 // and the chat under it. There is no pane beside it: a page is drawn in the
 // main area, and what a reply cites is listed under the reply.
 func hubColumns(h core.Hub, width int) (conv, pane int) { return HubMainWidth(width), 0 }
-
-// paneShown says the workspace pane has something to show (see
-// core.Hub.PaneShown).
-func paneShown(h core.Hub) bool { return h.PaneShown() }
-
-// focusedChat is the conversation in focus, or none.
-func focusedChat(h core.Hub) core.State {
-	if c := h.Focused(); c != nil {
-		return c.State
-	}
-	return core.State{}
-}
 
 // HubFrame is the whole screen in hub mode. Max is how far the
 // conversation can scroll and Page how many lines a page key moves;
@@ -117,29 +103,6 @@ func marks(h core.Hub, r core.Role, now time.Time) string {
 	return strings.Join(parts, " ")
 }
 
-// roleRow is one role in the list: a pointer for the one in focus, the
-// title and the marks at the right, width wide. The cursor's row is in
-// reverse video.
-func roleRow(h core.Hub, r core.Role, now time.Time, width int) string {
-	lead := "  "
-	if r.ID == h.Focus {
-		lead = styled(bold, "› ")
-	}
-	m := marks(h, r, now)
-	mw := Method.StringWidth(m)
-	room := max(width-2-mw-1, 1)
-	title := truncate(roleName(r), room)
-	if r.Conv == nil {
-		title = styled(faint, title)
-	}
-	gapN := max(width-2-Method.StringWidth(title)-mw, 0)
-	line := lead + title + strings.Repeat(" ", gapN) + m
-	if h.List && r.ID == h.Cursor {
-		line = sgr(reverse) + ansi.Strip(line) + sgr(0)
-	}
-	return truncate(line, width)
-}
-
 func plural(n int, word string) string {
 	if n == 1 {
 		return "1 " + word
@@ -186,32 +149,6 @@ func window(rows []string, per, sel, room int) []string {
 	}
 	start := min(max(sel-fit+1, 0), n-fit)
 	return rows[start*per : (start+fit)*per]
-}
-
-// sidebar is the roles beside the conversation: height rows, width wide.
-func sidebar(h core.Hub, now time.Time, width, height int) []string {
-	lines := []string{styled(bold, truncate("relay", width))}
-	switch {
-	case !h.RosterLoaded:
-		lines = append(lines, styled(faint, truncate("loading roles…", width)))
-	case len(h.Roles) == 0:
-		lines = append(lines, styled(faint, truncate("no roles", width)))
-	}
-	head := len(lines)
-	var rows []string
-	for _, r := range h.Roles {
-		rows = append(rows, roleRow(h, r, now, width))
-	}
-	foot := []string{styled(faint, truncate("h roles · ? keys", width))}
-	room := max(height-len(foot), 0)
-	lines = append(lines, window(rows, 1, selected(h), max(room-head, 0))...)
-	if len(lines) > room {
-		lines = lines[:room]
-	}
-	for len(lines) < room {
-		lines = append(lines, "")
-	}
-	return append(lines, foot...)
 }
 
 // HubInputWidth is the width of the input box that HubView draws at
@@ -347,6 +284,9 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	if h.Notice != "" {
 		bottom = append(bottom, styled(faint, truncate("! "+said(h.Notice), width)))
 	}
+	if page != nil {
+		bottom = append(bottom, pressLines(h, *page, width)...)
+	}
 	inputAt := 0
 	showInput := false
 	active := core.SurfaceConversation
@@ -392,7 +332,6 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 				st.Remote = role.Conv.Turn
 			}
 		}
-		st.PaneHint = false
 		st.ShowMode = false // the panels name it in the row of keys
 		st.Moving = moving
 		status = StatusText(st, hint, now, width)
@@ -567,6 +506,29 @@ func citedBelow(s core.State, width int) []string {
 	return out
 }
 
+// pressLines say what relay says became of the presses of the page's
+// buttons: sent to the role, then the role working on it. They are relay's
+// word, drawn as it came: nothing here works out a press from the keys
+// that were sent, and a press relay no longer lists is not drawn.
+func pressLines(h core.Hub, pg core.Page, width int) []string {
+	var out []string
+	for _, p := range pg.Presses {
+		// The role as the roster names it, or by the id relay sent, made safe
+		// to print as a role's title is.
+		name := roleName(core.Role{Title: p.To})
+		if r := h.RoleByID(p.To); r != nil {
+			name = roleName(*r)
+		}
+		name = truncate(oneLine(name), max(width-20, 4))
+		text := "Sent to " + name
+		if p.State == core.PressWorking {
+			text = name + " is working on it"
+		}
+		out = append(out, truncate(styled(accent, "● ")+styled(bold, text), width))
+	}
+	return out
+}
+
 // prompt is the input as drawn in a panel: the text area's rows, with
 // its own prompt mark (two columns) in the accent colour, rather than a
 // second mark beside it.
@@ -591,17 +553,16 @@ func panels(h core.Hub, input, hint string, now time.Time, width, height int, he
 	sw := SidebarWidth(width)
 	cw, _ := hubColumns(h, width)
 	surf := core.HubSurface(h)
-	pl := h.Place()
 
 	f := hubConv(h, input, hint, now, framed(cw), mid-2, help)
 	chatH := min(len(f.bottom)+2, max(mid-2, 2))
 	mainH := mid - chatH
-	main := panel(f.title, f.right, "", strings.Split(f.Content, "\n"), cw, mainH, pl.Box == core.BoxMain)
+	main := panelAs(f.title, f.right, "", strings.Split(f.Content, "\n"), cw, mainH, boxFocus(h, core.BoxMain))
 	chatTitle := styled(bold, "Chat")
 	if h.ChatRole() != "" {
 		chatTitle += styled(faint, " · "+chatName(h))
 	}
-	main = append(main, panel(chatTitle, "", "", f.bottom, cw, chatH, pl.Box == core.BoxChat)...)
+	main = append(main, panelAs(chatTitle, "", "", f.bottom, cw, chatH, boxFocus(h, core.BoxChat))...)
 	side := sidebarPanels(h, now, sw, mid)
 
 	if help == nil {
@@ -615,7 +576,7 @@ func panels(h core.Hub, input, hint string, now time.Time, width, height int, he
 	for i := 0; i < mid; i++ {
 		rows = append(rows, side[i]+sgr(0)+main[i])
 	}
-	rows = append(rows, modeRow(!surf.Covered().Typing(), keys, width))
+	rows = append(rows, modeRow(h, surf, keys, width))
 	for i := range rows {
 		rows[i] = truncate(rows[i], width)
 	}
@@ -623,6 +584,38 @@ func panels(h core.Hub, input, hint string, now time.Time, width, height int, he
 	f.InputX += sw + 2
 	f.InputY = 1 + mainH + 1 + f.inputAt // the top bar, the main panel, the chat panel's border
 	return f
+}
+
+// boxFocus is how box b is drawn: quiet when the keys are elsewhere, heavy
+// when they are in it moving or choosing, and double when they are typing
+// in it (the chat box, or a field of the page in the main area).
+func boxFocus(h core.Hub, b core.Box) focusKind {
+	if h.Place().Box != b {
+		return focusNone
+	}
+	switch kind := h.Typing().Kind; {
+	case kind == core.TypingChat && b == core.BoxChat, kind == core.TypingField && b == core.BoxMain:
+		return focusTyping
+	}
+	return focusMoving
+}
+
+// boxName is the name of the box that has the keys, for the row of hints:
+// the roles, the pages, the open page, the conversation or the chat.
+func boxName(h core.Hub) string {
+	pl := h.Place()
+	switch pl.Box {
+	case core.BoxRoles:
+		return "Roles"
+	case core.BoxPages:
+		return "Pages"
+	case core.BoxChat:
+		return "Chat"
+	}
+	if pg := h.App.Board.OpenPage(); pg != nil {
+		return "Page"
+	}
+	return "Conversation"
 }
 
 // hubKeys is the row of hints for where the keys are, from the keymap.
@@ -662,21 +655,48 @@ func readyKey(h core.Hub) string {
 	return "R ready"
 }
 
-// modeRow is the row of keys along the bottom, led by the mode.
-func modeRow(moving bool, keys string, width int) string {
-	tag := " " + styled(bold, Mode(moving)) + " "
+// modeRow is the row of keys along the bottom, led by the mode. While
+// typing it says what is typed into (TYPING to Dev, TYPING in Name); while
+// moving it names the box that has the keys, so the hints that follow are
+// the box's (Pages: jk move • enter open).
+func modeRow(h core.Hub, surf core.Surface, keys string, width int) string {
+	typing := surf.Covered().Typing()
+	tag := " " + styled(bold, Mode(!typing)) + " "
+	label := ""
+	if typing {
+		if in := h.Typing(); in.Kind != core.TypingNone {
+			label = typingText(in)
+		}
+	} else if covered := surf.Covered().Kind; covered != core.SurfaceEnd && covered != core.SurfaceReady && covered != core.SurfaceReadyLinkAsk {
+		label = boxName(h)
+	}
+	if label != "" {
+		tag += styled(bold, label) + styled(faint, ":") + " "
+	}
 	if keys == "" {
 		return truncate(tag, width)
 	}
 	return tag + hintRow(keys, max(width-Method.StringWidth(tag), 1))
 }
 
-// paneView names what l shows: the board, or the workspace items.
-func paneView(a core.App) string {
-	if a.Board.Items {
-		return "workspace"
+// typingText is what the mode line says is being typed into.
+func typingText(in core.TypingInto) string {
+	name := oneLine(in.Name)
+	switch in.Kind {
+	case core.TypingChat:
+		if name == "" {
+			return "to nobody"
+		}
+		return "to " + name
+	case core.TypingField:
+		if name == "" {
+			return "in a field"
+		}
+		return "in " + name
+	case core.TypingReply:
+		return "a reply"
 	}
-	return "board"
+	return ""
 }
 
 // topBar is the screen's first row: relay, the role in focus and what
@@ -760,7 +780,7 @@ func pagesPanel(h core.Hub, width, height int) []string {
 	if n := len(b.Pages); n > 1 {
 		count = styled(faint, fmt.Sprint(n-1)) // the board is not counted
 	}
-	return panel(styled(bold, "Pages"), count, "", lines, width, height, h.Place().Box == core.BoxPages)
+	return panelAs(styled(bold, "Pages"), count, "", lines, width, height, boxFocus(h, core.BoxPages))
 }
 
 // rolesPanel is the sidebar as a panel: one row per role, the one in
@@ -797,5 +817,5 @@ func rolesPanel(h core.Hub, now time.Time, width, height int) []string {
 	if len(h.Roles) > 0 {
 		count = styled(faint, fmt.Sprint(len(h.Roles)))
 	}
-	return panel(styled(bold, "Roles"), count, "", lines, width, height, h.Place().Box == core.BoxRoles)
+	return panelAs(styled(bold, "Roles"), count, "", lines, width, height, boxFocus(h, core.BoxRoles))
 }

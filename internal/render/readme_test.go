@@ -12,7 +12,7 @@ import (
 
 // The README's tables of keys in "Typing and moving" and the lists of
 // keys the help shows name the same keys. The help rows are checked
-// against the classifiers in package ui, so the three agree.
+// against core.Classify, so the three agree.
 func TestReadmeKeysMatchTheHelp(t *testing.T) {
 	b, err := os.ReadFile("../../README.md")
 	if err != nil {
@@ -26,10 +26,9 @@ func TestReadmeKeysMatchTheHelp(t *testing.T) {
 	}
 	section := doc[start : start+1+end]
 	// Every state of the keys has a table of its own in the README, named
-	// for the state; the inline view (against a single agent) has two.
+	// for the state.
 	tables := map[string][]KeyHelp{
-		"Typing:":              append(HelpRows(core.KeysTyping), InlineTypingKeys...),
-		"Inline moving:":       InlineMovingKeys,
+		"Typing:":              HelpRows(core.KeysTyping),
 		"Choosing a box:":      HelpRows(core.KeysOuter),
 		"In a list:":           HelpRows(core.KeysList),
 		"In the conversation:": HelpRows(core.KeysConversation),

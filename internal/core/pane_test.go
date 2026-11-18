@@ -33,7 +33,7 @@ var shownItem = Item{
 // focused is a connected session with relay's list loaded and the pane
 // focused on the first item.
 func focused(items ...Item) Single {
-	s, _ := feed(Single{}, Connected{At: t0}, ItemsLoaded{At: t0, Items: items}, key(t0, PaneToggle), key(t0, PaneBoard))
+	s, _ := feed(Single{}, Connected{At: t0}, ItemsLoaded{At: t0, Items: items}, key(t0, PaneToggle))
 	return s
 }
 
@@ -71,54 +71,6 @@ func TestDisplaysFillThePaneNewestFirst(t *testing.T) {
 	s, _ = feed(s, displayEvent("a", "first", Labels{}))
 	if len(PaneItems(s.State)) != 2 {
 		t.Errorf("a repeated display added an item: %#v", PaneItems(s.State))
-	}
-}
-
-func TestPaneNavigation(t *testing.T) {
-	a, b := shownItem, shownItem
-	b.Ref, b.Path, b.Title = "shown:b", "shown/b.md", "Second"
-	s := focused(a, b)
-	if SelectedIndex(s.State) != 0 {
-		t.Fatal("not on the first item")
-	}
-	s, _ = feed(s, key(t0, PaneDown))
-	if SelectedIndex(s.State) != 1 {
-		t.Fatalf("down: %d", SelectedIndex(s.State))
-	}
-	s, _ = feed(s, key(t0, PaneDown)) // clamped
-	if SelectedIndex(s.State) != 1 {
-		t.Fatalf("down past the end: %d", SelectedIndex(s.State))
-	}
-	// The selection follows its item when a new one arrives on top.
-	s, _ = feed(s, ItemsLoaded{At: t0, Items: []Item{{Ref: "shown:new"}, a, b}})
-	if i := SelectedIndex(s.State); i != 2 {
-		t.Fatalf("selection moved to %d", i)
-	}
-	// Enter opens, scroll is clamped to what the renderer says, esc goes back.
-	s, _ = feed(s, key(t0, PaneEnter))
-	if !s.Pane.Detail {
-		t.Fatal("enter did not open")
-	}
-	s, _ = feed(s, PaneKey{At: t0, Action: PaneDown, Max: 1}, PaneKey{At: t0, Action: PaneDown, Max: 1}, PaneKey{At: t0, Action: PageNext, Max: 1})
-	if s.Pane.Scroll != 1 {
-		t.Fatalf("scroll %d", s.Pane.Scroll)
-	}
-	s, _ = feed(s, PaneKey{At: t0, Action: PagePrev, Max: 1})
-	if s.Pane.Scroll != 0 {
-		t.Fatalf("scroll %d", s.Pane.Scroll)
-	}
-	s, _ = feed(s, key(t0, PaneEsc))
-	if s.Pane.Detail || !s.PaneFocus {
-		t.Fatalf("esc from detail: %+v", s.Pane)
-	}
-	s, _ = feed(s, key(t0, PaneEsc))
-	if s.PaneFocus {
-		t.Fatal("esc did not return focus")
-	}
-	// Keys do nothing while the pane is not focused.
-	s2, fx := feed(s, key(t0, PaneEnter), key(t0, PaneYes))
-	if s2.Pane.Detail || len(fx) != 0 {
-		t.Fatal("an unfocused pane acted on keys")
 	}
 }
 
@@ -215,13 +167,6 @@ func TestCitationsAreResolvedOnce(t *testing.T) {
 	s, _ = feed(s, TextChunk{At: t0, MessageID: "m2", Text: "Now [[doc:b]].", Refs: []string{"[[doc:b]]"}})
 	if got := LatestRefs(s.State); !slices.Equal(got, []string{"[[doc:b]]"}) {
 		t.Errorf("latest refs %q", got)
-	}
-}
-
-func TestStatusCountsPaneItems(t *testing.T) {
-	s := focused(shownItem, shownItem)
-	if got := Status(s.App, s.State, t0).PaneItems; got != 2 {
-		t.Errorf("PaneItems %d", got)
 	}
 }
 

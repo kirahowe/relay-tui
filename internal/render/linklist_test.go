@@ -106,15 +106,15 @@ func grantsCard() core.Card {
 		Links: []core.Link{ownA, ownB}}
 }
 
-func grantsBoard() core.Single {
+func grantsBoard() Single {
 	s := boardState(true, grantsCard(), cardNote)
 	s.App.Links = core.LinksOf(linkA, linkB)
 	return s
 }
 
-func boardKey(s core.Single, at time.Time, actions ...core.PaneAction) core.Single {
+func boardKey(s Single, at time.Time, actions ...core.PaneAction) Single {
 	for _, a := range actions {
-		s, _ = core.ReduceSingle(s, core.PaneKey{At: at, Action: a})
+		s, _ = reduceSingle(s, core.PaneKey{At: at, Action: a})
 	}
 	return s
 }
@@ -123,10 +123,10 @@ func TestBoardLinksGolden(t *testing.T) {
 	list := boardKey(grantsBoard(), t0, core.PaneLinks)
 	ask := boardKey(list, t0, core.PaneEnter)
 	sent := boardKey(ask, t0.Add(core.ArmDelay), core.PaneYes)
-	kept, _ := core.ReduceSingle(sent, core.LinkDone{At: t0, Address: linkCBroken, Keep: true, Changed: true})
-	refused, _ := core.ReduceSingle(sent, core.LinkDone{At: t0, Address: linkCBroken, Keep: true, Err: "A link is one http or https address in plain ASCII."})
+	kept, _ := reduceSingle(sent, core.LinkDone{At: t0, Address: linkCBroken, Keep: true, Changed: true})
+	refused, _ := reduceSingle(sent, core.LinkDone{At: t0, Address: linkCBroken, Keep: true, Err: "A link is one http or https address in plain ASCII."})
 	drop := boardKey(list, t0, core.PaneUp, core.PaneDrop)
-	for name, s := range map[string]core.Single{"hint": grantsBoard(), "list": list, "keep_question": ask, "kept": kept, "refused": refused, "drop_question": drop} {
+	for name, s := range map[string]Single{"hint": grantsBoard(), "list": list, "keep_question": ask, "kept": kept, "refused": refused, "drop_question": drop} {
 		t.Run(name, func(t *testing.T) {
 			goldenLines(t, PaneLines(s.App, s.State, t0, 44, 22))
 		})

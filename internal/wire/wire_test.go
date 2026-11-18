@@ -254,19 +254,16 @@ func TestLabels(t *testing.T) {
 	}
 }
 
-func TestConnected(t *testing.T) {
-	model := acp.SessionConfigOptionCategoryModel
-	title := "relay · hub"
-	opts := acp.SessionConfigSelectOptionsUngrouped{{Name: "Opus 5.5", Value: "claude-opus-5-5"}}
-	init := acp.InitializeResponse{AgentInfo: &acp.Implementation{Name: "agentloop", Title: &title, Version: "0.3\n"}}
-	sess := acp.NewSessionResponse{ConfigOptions: []acp.SessionConfigOption{{Select: &acp.SessionConfigOptionSelect{
-		Category: &model, CurrentValue: "claude-opus-5-5", Options: acp.SessionConfigSelectOptions{Ungrouped: &opts},
-	}}}}
-	want := core.Connected{At: t0, Agent: "agentloop", Title: "relay · hub", Version: "0.3", Model: "Opus 5.5"}
-	if got := Connected(init, sess, t0); got != want {
-		t.Fatalf("got %+v\nwant %+v", got, want)
+func TestNotHub(t *testing.T) {
+	title := "Some agent"
+	if got := NotHub(acp.InitializeResponse{AgentInfo: &acp.Implementation{Name: "agentloop", Title: &title, Version: "0.3"}}, t0); got != (core.NotHub{At: t0, Agent: "Some agent"}) {
+		t.Fatalf("got %+v", got)
 	}
-	if got := Connected(acp.InitializeResponse{}, acp.NewSessionResponse{}, t0); got != (core.Connected{At: t0}) {
+	name := acp.InitializeResponse{AgentInfo: &acp.Implementation{Name: "agent\nloop"}}
+	if got := NotHub(name, t0); got != (core.NotHub{At: t0, Agent: "agent loop"}) {
+		t.Fatalf("a name with a line break: %+v", got)
+	}
+	if got := NotHub(acp.InitializeResponse{}, t0); got != (core.NotHub{At: t0}) {
 		t.Fatalf("no agentInfo: %+v", got)
 	}
 }

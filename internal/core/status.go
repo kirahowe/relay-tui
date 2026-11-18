@@ -39,12 +39,6 @@ type StatusLine struct {
 	HasContext bool
 	Spend      *Cost  // what the session has cost, once the agent says
 	Message    string // a word that shows for a few seconds
-	// PaneView is what the workspace pane shows, "board" or "workspace",
-	// and PaneItems how many cards or items it lists. PaneHint says the
-	// pane is a toggled overlay, so the status line names its key.
-	PaneView  string
-	PaneItems int
-	PaneHint  bool
 	// Remote is where the roster says the conversation's turn stands, in
 	// hub mode: a turn another device started, or a prompt waiting for the
 	// role's scheduled work.
@@ -64,12 +58,8 @@ type StatusLine struct {
 
 // Status describes conversation s, in app a, at time now.
 func Status(a App, s State, now time.Time) StatusLine {
-	l := StatusLine{Queued: len(s.Queue), Spend: s.Spend,
-		PaneView: "workspace", PaneItems: len(PaneItems(s)), Moving: a.Moving || a.PaneFocus, ShowMode: true,
+	l := StatusLine{Queued: len(s.Queue), Spend: s.Spend, Moving: a.Moving || a.PaneFocus, ShowMode: true,
 		Detail: s.Transcript.Tools}
-	if !a.Board.Items {
-		l.PaneView, l.PaneItems = "board", len(a.Board.Shown(PageBoard))
-	}
 	if u := s.Usage; u != nil && u.Size > 0 {
 		l.HasContext = true
 		// used*100 can overflow 64 bits, so multiply into 128.

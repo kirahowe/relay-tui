@@ -1,4 +1,4 @@
-␛[0;1;36mBoard␛[m␛[0;2m 4␛[m                      ␛[0;36m b ␛[m␛[0;2m workspace 0␛[m
+␛[0;1;36mBoard␛[m␛[0;2m 4␛[m
 ␛[0;36m╭─␛[m ␛[0;1;35mCatch up monthly financials␛[m ␛[0;36m───␛[m ␛[0;2m3 of 8␛[m ␛[0;36m─╮␛[m
 ␛[0;36m│␛[m     ␛[0;2mJUN␛[m ␛[0;2mJUL␛[m ␛[0;1;36mAUG␛[m ␛[0;2mSEP␛[m                     ␛[m ␛[0;36m│␛[m
 ␛[0;36m│␛[m ␛[0;7mBMO ␛[0;7;35m●␛[0;7m   ␛[0;7;35m●␛[0;7m   ␛[0;7m○␛[0;7m   ␛[0;2;7m○␛[0;7m                       ␛[m␛[m ␛[0;36m│␛[m
@@ -19,8 +19,8 @@
 
 
 
+
 ␛[0;2mcell: ␛[mBMO␛[0;2m × ␛[mAug␛[0;2m · ␛[mopen
 ␛[0;36m↑↓←→␛[m␛[0;2m select␛[m␛[0;2m • ␛[m␛[0;36mpgup/pgdn␛[m␛[0;2m scroll␛[m␛[0;2m • ␛[m␛[0;36mx␛[m␛[0;2m mark␛[m␛[0;2m • ␛[m␛[0;36ma␛[m␛[0;2m␛[m
 ␛[0;2mrow␛[m␛[0;2m • ␛[m␛[0;36mA␛[m␛[0;2m column␛[m␛[0;2m • ␛[m␛[0;36me␛[m␛[0;2m rename␛[m␛[0;2m • ␛[m␛[0;36mE␛[m␛[0;2m rename column␛[m␛[0;2m␛[m
-␛[0;2m• ␛[m␛[0;36mX␛[m␛[0;2m archive␛[m␛[0;2m • ␛[m␛[0;36mr␛[m␛[0;2m reload␛[m␛[0;2m • ␛[m␛[0;36mb␛[m␛[0;2m workspace␛[m␛[0;2m • ␛[m␛[0;36mesc␛[m␛[0;2m␛[m
-␛[0;2mback␛[m
+␛[0;2m• ␛[m␛[0;36mX␛[m␛[0;2m archive␛[m␛[0;2m • ␛[m␛[0;36mr␛[m␛[0;2m reload␛[m␛[0;2m • ␛[m␛[0;36mesc␛[m␛[0;2m back␛[m

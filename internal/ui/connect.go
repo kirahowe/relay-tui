@@ -11,19 +11,17 @@ import (
 )
 
 // Input waits until the screen it lands on is known. Until the agent
-// has said what it is, the shell does not know whether it is relay's hub
-// or a plain ACP agent, and the two have different states; and until the
-// saved view has been put back, it does not know which screen a key
-// would act on. So it holds the operator's input (keys and pastes, in
-// order, with their times) and handles none of it, with "connecting…" on
-// the alternate screen, which leaves nothing behind.
+// has said it is relay's hub, and until the saved view has been put back,
+// the shell does not know which screen a key would act on. So it holds
+// the operator's input (keys and pastes, in order, with their times) and
+// handles none of it, with "connecting…" on the alternate screen, which
+// leaves nothing behind.
 //
-// Against a plain agent the screen is known once its session exists
-// (Connected): the shell builds the single state, puts back the saved
-// view, and replays. Against relay's hub it builds the hub's state on
-// HubConnected, and replays once the first roster has come and the saved
-// layout has been put back (or found nothing to put back); a roster that
-// fails releases the input onto the default screen, with a note. The
+// The shell builds the hub's state on HubConnected, and replays once the
+// first roster has come and the saved layout has been put back (or found
+// nothing to put back); a roster that fails releases the input onto the
+// default screen, with a note. An agent that is not relay's hub (NotHub)
+// ends the program, saying so. The
 // card may still come back later, when the board does: a replayed key
 // cancels only that part, as a live one does. Replayed keys go through
 // the normal path, each at the time it was pressed, so every guard a
@@ -57,8 +55,9 @@ func (m Model) connecting(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch e := msg.Event.(type) {
 		case core.HubConnected:
 			return m.known(kindHub, msg)
-		case core.Connected:
-			return m.known(kindSingle, msg)
+		case core.NotHub:
+			m.isNotHub, m.notHub, m.quitting = true, e.Agent, true
+			return m, m.stop()
 		case core.AgentExited:
 			m.died, m.exitWhy, m.quitting = true, e.Err, true
 			return m, m.stop()
@@ -83,22 +82,13 @@ func (m Model) holdOrQuit(msg tea.Msg, at time.Time) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// known builds the state for the agent's kind, puts the saved view to
-// it, and handles the terminal's word and then e, the event that said
-// the kind. Against a plain agent the screen is then known, and what was
-// held is replayed; against the hub it waits for the roster (see
-// settled).
+// known builds the hub's state, puts the saved view to it, and handles
+// the terminal's word and then e, the event that said the agent is the
+// hub. It then waits for the roster (see settled).
 func (m Model) known(kind agentKind, e EventMsg) (tea.Model, tea.Cmd) {
 	m.kind, m.holding = kind, true
-	if kind == kindHub {
-		m.hub = core.RestoreHub(core.NewHub(m.open), m.saved)
-		m.hub.Notice = m.savedNote
-	} else {
-		m.one = core.RestoreSingle(m.one, m.saved)
-		if m.savedNote != "" {
-			m.one.State.Message = core.Message{Text: m.savedNote, At: m.now()}
-		}
-	}
+	m.hub = core.RestoreHub(core.NewHub(m.open), m.saved)
+	m.hub.Notice = m.savedNote
 	var cmds []tea.Cmd
 	for _, msg := range []tea.Msg{m.size, m.caps0, e} {
 		switch msg := msg.(type) {
@@ -124,24 +114,21 @@ func (m Model) known(kind agentKind, e EventMsg) (tea.Model, tea.Cmd) {
 	return next, tea.Batch(append(cmds, cmd)...)
 }
 
-// settled replays what was held once the screen it lands on is known: at
-// once against a plain agent, and against the hub once the first roster
-// has been answered (msg is the message just handled).
+// settled replays what was held once the screen it lands on is known: once
+// the first roster has been answered (msg is the message just handled).
 func (m Model) settled(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !m.holding {
 		return m, nil
 	}
 	failed := ""
-	if m.kind == kindHub {
-		em, _ := msg.(EventMsg)
-		ru, isRoster := em.Event.(core.RosterUpdate)
-		switch {
-		case m.hub.RosterLoaded:
-		case isRoster && ru.Err != "":
-			failed = m.hub.Notice // "no roster: …"
-		default:
-			return m, nil
-		}
+	em, _ := msg.(EventMsg)
+	ru, isRoster := em.Event.(core.RosterUpdate)
+	switch {
+	case m.hub.RosterLoaded:
+	case isRoster && ru.Err != "":
+		failed = m.hub.Notice // "no roster: …"
+	default:
+		return m, nil
 	}
 	m.holding = false
 	m.seen = m.SavedView()
@@ -159,11 +146,7 @@ func (m Model) settled(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// drawn while the screen said "connecting", and the keys stamped it
 	// with the time they were typed. It is armed from now, when it is
 	// first on the screen.
-	if m.kind == kindHub {
-		m.hub = core.RearmHub(m.hub, m.now())
-	} else {
-		m.one = core.RearmSingle(m.one, m.now())
-	}
+	m.hub = core.RearmHub(m.hub, m.now())
 	note := failed
 	if failed != "" && len(held) > 0 {
 		note = failed + "; what you typed went to the list"
@@ -172,11 +155,7 @@ func (m Model) settled(msg tea.Msg) (tea.Model, tea.Cmd) {
 		note = fmt.Sprintf("%d keys typed while connecting were dropped", m.dropped)
 	}
 	if note != "" {
-		if m.kind == kindHub {
-			m.hub.Notice = note
-		} else {
-			m.one.State.Message = core.Message{Text: note, At: m.now()}
-		}
+		m.hub.Notice = note
 	}
 	m.tellView()
 	return m, tea.Batch(cmds...)

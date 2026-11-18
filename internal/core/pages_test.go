@@ -282,21 +282,16 @@ func TestAnOpenPageFollowsItsCardWhenRelayPutsAnotherOnIt(t *testing.T) {
 	}
 }
 
-// A card on a page does not raise the board's count, in the status
-// line's hint or in the pane's head.
+// A card on a page does not raise the board's count.
 func TestAPlacedCardDoesNotRaiseTheBoardCount(t *testing.T) {
 	h := pagesHub(t)
 	if got := len(h.App.Board.Shown(PageBoard)); got != 2 {
 		t.Fatalf("the board holds %d, want 2 (10 and 30; 40 is on Grants)", got)
 	}
-	l := Status(h.App, State{}, t0)
-	if l.PaneView != "board" || l.PaneItems != 2 {
-		t.Fatalf("status says %s %d, want board 2", l.PaneView, l.PaneItems)
-	}
 	// every card on a page: the board is empty, and says so
 	h, _ = apply(t, h, CardsChanged{At: t0, Rev: 103, HasPages: true,
 		Pages: []Page{boardPage(), page("page-41", "Grants", 40), page("page-42", "Trips", 10), page("page-43", "More", 30)}})
-	if l := Status(h.App, State{}, t0); l.PaneItems != 0 {
-		t.Fatalf("status counts %d on an empty board", l.PaneItems)
+	if n := len(h.App.Board.Shown(PageBoard)); n != 0 {
+		t.Fatalf("the board holds %d cards", n)
 	}
 }

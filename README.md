@@ -1,62 +1,52 @@
 # relay-tui
 
-relay-tui is the terminal dashboard for
+relay-tui is the terminal client for
 [relay](https://github.com/kirahowe/relay): the roles and their live
-conversations and the board of cards. It never asks you to approve
-anything. It speaks the
-[Agent Client Protocol](https://agentclientprotocol.com), and pointed at
-any other ACP agent it is a plain chat client: it starts the agent as a
-child process, streams its replies into the terminal's own scrollback, and
-keeps a status line that shows how long the agent has been working and how
-long it has been silent.
+conversations, the pages the roles build for you, and the board of cards.
+It never asks you to approve anything. It is a client of relay's hub and of
+nothing else: it speaks the
+[Agent Client Protocol](https://agentclientprotocol.com) and relay's small
+`_relay/` extensions, which carry data and relay's answers, never relay's
+internals. It presents and navigates only. A key becomes an intent (move,
+go in, back, tick, choose, type, press, send), pure client state applies
+the intent, and the screen is drawn from the result. What a press records,
+what happens to a form after it, who keeps a page and where a message from
+under it goes are relay's to say, so relay-macos and an iOS app can build
+their own screens on the same answers without copying any of it.
 
 ## Using it
 
 ```sh
 make build
-bin/relay-tui -- agentloop acp request.json
+bin/relay-tui -- relay acp
 ```
 
-With relay's hub, `--open ROLE` focuses that role at the start (see
-"Several conversations"). `--state-dir DIR` says where to keep the saved
-view (see "Reopening where you left off").
+Everything after `--` is the agent's command, which must be relay's hub.
+It runs in the current directory. Pointed at any other ACP agent,
+relay-tui says that the agent is not relay's hub, ends, and exits with
+status 1. `--open ROLE` focuses that role at the start, on its
+conversation, with the keys inside it and no typing (see "Several
+conversations"). `--state-dir DIR` says where to keep the saved view (see
+"Reopening where you left off").
 
-Everything after `--` is the agent's command. It runs in the current
-directory, which is also the session's working directory.
-
-When the session starts, relay-tui prints a banner with the agent's name and
-version, and the model if the agent names one in its session options. The
-banner's title is `--title` if given, otherwise the title the agent reports
-about itself, otherwise its name. The input sits in a box at the bottom,
-with a status line under it showing what the agent is doing and for how
-long. A message you send stays in its box, so your turns stand apart from
-the agent's. Tool calls made one after another share one line, a mark and
-one word (`worked`, `working`, `failed`), and the agent's thinking shows as
-one faint line, `∴ thought`. The chat names no tool, and the status line
-shows no context share or cost, until you turn on the detail toggle,
-Ctrl-T: then the transcript names the tools, and the status line also
-names the running tool and, when the agent reports them, how much of its
-context window is in use and what the session has cost.
+The conversation shows your messages in blocks of their own, so your turns
+stand apart from the role's. Tool calls made one after another share one
+line, a mark and one word (`worked`, `working`, `failed`), and the role's
+thinking shows as one faint line, `∴ thought`. The chat names no tool, and
+the status line shows no context share or cost, until you turn on the
+detail toggle, Ctrl-T: then the conversation names the tools, and the
+status line also names the running tool and, when the agent reports them,
+how much of its context window is in use and what the session has cost.
+Ctrl-O shows the thinking in full.
 
 Enter sends. Ctrl-J starts a new line in any terminal; Shift-Enter,
 Ctrl-Enter and Alt-Enter do too where the terminal reports them. Pressing
-Enter while the agent is working queues the text, and everything queued
-goes out as one message when the turn ends. Ctrl-C cancels the turn and
-puts any queued text back in the input. With nothing running and an empty
-input, Ctrl-C or Ctrl-D quits. `?` on an empty input lists the keys; any
-key closes the list. Esc stops typing, and the next section says what
-the keys do then.
-
-Ctrl-T and Ctrl-O open the transcript: the whole session on the
-terminal's alternate screen, with tool calls (Ctrl-T) or thinking
-(Ctrl-O) in full. A call in full shows its arguments and the first lines
-of its output. In the transcript, Ctrl-T or `t` shows or hides tool calls
-and Ctrl-O or `o` thinking. Up and down, `j` and `k`, the page keys, `g`
-and `G`, and the mouse wheel scroll it, and Esc or `q` goes back. It
-works while the agent is busy too. The chat prints into the terminal's
-own scrollback, which cannot be redrawn, so the transcript is where
-blocks open and close. Nothing goes into scrollback while it is open:
-what the agent writes meanwhile is printed when you leave.
+Enter while the role is working queues the text, and everything queued goes
+out as one message when the turn ends. Ctrl-C cancels the turn and puts any
+queued text back in the input. With nothing running and an empty input,
+Ctrl-C or Ctrl-D quits. `?` lists the keys of the box you are in; any key
+closes the list. Esc stops typing, and the next section says what the keys
+do then.
 
 The agent's stderr would garble the screen, so relay-tui keeps the last
 64 KiB and prints them if the agent exits on its own. `--agent-log FILE`
@@ -100,27 +90,42 @@ what it holds, and Esc steps back out. Esc never does more than go back
 one level (cancel what is being edited, leave a box, close what is
 open), and at the top it does nothing. Nothing is reachable only with
 Tab, and Space never scrolls or pages: it ticks a box or chooses an
-option. Ctrl+C stops a running turn.
+option, except that on a control scrolled out of view it brings the
+control into view without acting. Ctrl+C stops a running turn.
 
-Typing is the Chat box entered, and a text field being typed in. While
-typing, every key you press is typed apart from the few below. A card's
-one-line editor (a title, an item's text) is typing too. Only you move
-the keys out of typing: nothing that happens elsewhere does. If the
+Typing is never a surprise. It starts in three ways only: Enter on a
+text field, `i` from anywhere, and the Enter that saves a text field and
+moves on to another text field, which then opens for typing, so a form
+fills in with Enter alone. Landing on a field with j and k, opening a role
+with Enter, starting relay-tui on a role and going to a box with the
+arrows never start it. While typing, every key you press is typed apart
+from the few below, and Esc or Tab leaves it (a send stays in it). You
+can always tell: the box you are typing in has a double border and a
+cursor, and the row at the bottom says `TYPING to Dev` or `TYPING in
+Name`, naming what is typed into. When you are not typing it says
+`MOVING` and the name of the box that has the keys, and the hints that
+follow are that box's (`Pages: jk move • enter open • esc out`). The
+box with the keys has a heavy border and the others a quiet one, so
+it shows in a light or dark terminal and with no colours at all. On a
+page the focused control has a `›` in front of it as well as a bar behind
+it.
+
+A card's one-line editor (a title, an item's text) is typing too. Only you
+move the keys out of typing: nothing that happens elsewhere does. If the
 card you are editing is archived or changed away meanwhile, the editor
 stays open with your text and says so ("card 12 left the board · enter
 does nothing · esc to discard"); if the role you are typing to is
 removed, the input keeps your text, says so, and sends nothing; in both,
-what you go on typing is still typed. The row of keys at the bottom
-starts with TYPING or MOVING. `i` goes to the Chat box from anywhere, and
-Enter on the Chat box types in it.
+what you go on typing is still typed.
 
-Opening a role from the Roles box, or starting relay-tui on one, puts you
-to typing in it. Under an open page the Chat box talks to the role relay
-says keeps the page (a page relay gives no owner has no one to talk to
-under it), and shows a few lines of that role's latest reply above the
-input. Enter on the Chat box with the keys outside it, or pgup, opens the
-whole conversation with that role in the main area. Each role keeps its
-own draft.
+Enter on a role in the Roles box opens its conversation, inside it, and
+you are moving. Enter again, with nothing under a reply chosen, or `i`,
+starts typing to it. Under an open page the Chat box talks to the role
+relay says keeps the page (the board's is the main role; a page relay
+gives no owner has no one to talk to under it), and shows a few lines of
+that role's latest reply above the input. Enter on the Chat box with the
+keys outside it, or pgup, opens the whole conversation with that role in
+the main area. Each role keeps its own draft.
 
 Every table below is the keymap in `internal/core/keymap.go`: the help
 screen, the row of hints, these tables and the classifiers all read it.
@@ -130,7 +135,7 @@ Typing:
 | Key | What it does |
 |---|---|
 | `enter` | send |
-| `shift+enter`, `ctrl+j` | a new line |
+| `shift+enter`, `ctrl+enter`, `alt+enter`, `ctrl+j` | a new line |
 | `esc` | stop typing; what you typed stays |
 | `alt+1` | role 1 (alt+2 for 2, up to 9), still typing |
 | `pgup` | scroll the conversation |
@@ -198,7 +203,7 @@ In the conversation:
 | `G`, `end` | the bottom |
 | `pgup` | a page up |
 | `pgdown` | a page down |
-| `enter` | open the reference chosen |
+| `enter` | open the reference chosen, or start typing |
 | `esc` | out of the box |
 | `tab` | the next box |
 | `shift+tab` | the box before |
@@ -257,22 +262,6 @@ Typing in a field:
 | `esc` | stop typing; the field keeps what it had |
 | `backspace` | delete |
 
-Inline moving:
-
-| Key | What it does |
-|---|---|
-| `h`, `l`, `left`, `right` | conversation, pane |
-| `enter`, `i` | type in the conversation |
-| `ctrl+t` | transcript with tool calls in full |
-| `ctrl+o` | transcript with thinking in full |
-| `ctrl+c` | stop the turn, or quit |
-| `ctrl+d` | quit, from an empty input |
-| `?` | these keys |
-
-Against a single agent that is not relay's hub there are no boxes: the
-conversation is the screen, and the keys in the last table are the ones
-that move.
-
 In the Roles and Pages boxes, j and k move the cursor and stop at the
 ends, Enter opens the row, and 1 to 9 jump to a role from anywhere. Inside
 the conversation, j and k walk the references and displays listed under
@@ -307,8 +296,8 @@ are left as written for now. The label itself is never shown, and
 nothing is held or withheld because of it. relay-tui never sends
 `resource_link` blocks.
 
-Against a relay without `relay/inertText` (see below), or a plain ACP
-agent, relay-tui does this itself, and in such a session it first takes
+Against a relay without `relay/inertText` (see below), relay-tui does
+this itself, and in such a session it first takes
 every hidden character out of what the agent writes: a zero-width space or joiner, a variation
 selector, a filler, a bidi mark, a control. One of those inside `://` or
 `www.` would hide a link from relay-tui and might not hide it from your
@@ -339,7 +328,7 @@ takes links from, because the web showed one to a scout or you called it
 safe. relay-tui asks relay for that set (`_relay/links`). A link whose
 address is in the set, character for character, is drawn underlined, in
 its broken form, as an OSC 8 hyperlink to the address. Any other link is
-plain broken text. Against a plain ACP agent, or a relay without
+plain broken text. Against a relay without
 `_relay/links`, they all are.
 
 On a card and in a ready item relay-tui reads no address out of the
@@ -358,8 +347,8 @@ as escapes, Markdown's link syntax escaped. relay-tui then draws that
 text as relay sent it and leaves out its own breaker and the step that
 takes hidden characters out. A reply's links come from the list relay
 sends beside each chunk of it (`relay/links`), found in the text as on a
-card. Against a relay without `relay/inertText`, or a plain ACP agent,
-relay-tui breaks links itself as described above.
+card. Against a relay without `relay/inertText`, relay-tui breaks links itself
+as described above.
 
 The address travels only as the hyperlink's target, so what a click
 opens does not depend on how your terminal reads text. Terminals find
@@ -422,10 +411,6 @@ it.
 
 Text from outside shows with its URLs defanged.
 
-Against a single agent that is not relay's hub, the workspace pane still
-stands to the right of the chat on a screen 120 columns or wider, or
-opens over it with `l`, as before.
-
 ## Pages
 
 relay arranges the app: when a role keeps something for you to come back
@@ -452,8 +437,7 @@ relay keeps cards: small structured things you work through over days,
 such as a checklist or a tracker of accounts by month. Roles make them.
 The board is the first page in the sidebar (see Pages). The board belongs to the connection, not to
 a conversation: relay-tui asks relay for it with `_relay/cards` once the
-connection is up (against relay's hub, right after `initialize`; against
-a single agent, once its session exists), so the board is there before
+connection is up (right after `initialize`), so the board is there before
 any conversation opens, and the Pages box can open it with no role in
 focus. After that relay sends
 `_relay/cards/changed` whenever a card changes, here, in a terminal or by
@@ -578,8 +562,8 @@ Keys on the board:
   look). In the list, up and down select, Enter keeps a broken link and
   d drops a live one, each after a question that `y` answers, and Esc
   or L goes back to the card.
-- r asks relay for the board again; b goes back to the workspace items. An agent with
-  no board is not asked again.
+- r asks relay for the board again. An agent with no board is not asked
+  again.
 
 Adding and editing use a one-line input at the foot of the page: Enter
 sends, Esc cancels. An edit starts from the current text, unless that text
@@ -704,9 +688,11 @@ smaller one it says so, draws nothing else and takes no key but ctrl+c,
 so nothing it would draw can be acted on unseen.
 
 The whole screen is drawn on the alternate screen, from state, as
-panels, each in a frame with its title in the top border: the roles, then the conversation in focus,
-then, with room, the workspace pane. The panel that has the keys has its
-frame in the accent colour, and the role in focus sits on a tinted bar.
+panels, each in a frame with its title in the top border: the roles and the
+pages, then the page or the conversation in focus with the chat under it.
+The panel that has the keys has a heavy frame in the accent colour (a
+double one while you are typing in it), and the role in focus sits on a
+tinted bar.
 A top row names relay, the role in focus and what the other roles want.
 A bottom row lists the keys for whatever has them, each key in the
 accent colour. Without `--open` relay-tui starts on the list, moving.
@@ -735,7 +721,7 @@ The keys are in "Typing and moving". With the hub:
 - `X`, while moving, ends this conversation. The view asks first; y ends
   it, n keeps it. relay cancels a running turn before it ends.
 - The mouse wheel scrolls too; `ctrl+t` and `ctrl+o` show tool calls and
-  thinking in full, as in the transcript.
+  thinking in full.
 - `ctrl+c` cancels a running turn, including one another device started,
   and otherwise clears the input or quits. Quitting only detaches, and
   the conversations keep running. When relay runs as a service, relay-tui says so as it exits. When it does
@@ -758,8 +744,7 @@ Close relay-tui and open it again against the same agent, and it looks
 the way you left it. It keeps the role in focus, the list of roles and
 its cursor, the page that was open and whether the keys were inside it,
 the selected card and whether it was open (with its line and
-column), and your unsent drafts with their pastes. With a single agent
-it keeps the parts that apply there. It does not keep scroll positions.
+column), and your unsent drafts with their pastes. It does not keep scroll positions.
 It keeps which box had the keys, not the mode: it always reopens
 moving, so a key meant for the dashboard is not typed into an input. A role
 with no conversation yet counts as anywhere else, so the keys of the
@@ -838,12 +823,9 @@ device, or fails to open, and a message that could not be sent comes
 back to it with its pastes. A paste's number is never used again in
 the same draft.
 
-A paste made while a page has the keys, the transcript is open or the
-mode is moving goes nowhere, and the status line says how to type.
+A paste made while a page has the keys or the mode is moving goes
+nowhere, and the status line says how to type.
 
-`go test` also drives a real agentloop binary against a fake Messages API on
-localhost, when one exists at `../agentloop/bin/agentloop` (or the path in
-`-agentloop`); without it those tests skip.
 
 ## How it is built
 
@@ -877,11 +859,10 @@ the client's own state (the focus, the cursor, which box, the draft); and
 
 The client's state comes in two parts. `core.App` is one per
 connection: relay's board, the page open and whether the keys are
-inside it. `core.State` is one per conversation: its transcript and its
-own pane items. The input and its pastes are the draft's (`core.Draft`). Against a single
-agent `core.Single` holds the app and the one conversation, and
-`core.ReduceSingle` applies an event to both. The pane follows the same
-split. `core` holds its state and the board's cards, `wire` reads relay's `_meta`, its
+inside it. `core.State` is one per conversation: its transcript and the items listed
+under its replies. The input and its pastes are the draft's
+(`core.Draft`). `core.Hub` holds the app beside the roster and the
+conversations, and `core.ReduceHub` applies an event to them. `core` holds its state and the board's cards, `wire` reads relay's `_meta`, its
 `_relay/items`, `_relay/resolve`, `_relay/cards` and
 `_relay/cards/op` answers and its `_relay/cards/changed` notifications,
 and `render` draws it all. relay's live links are the connection's too
@@ -900,10 +881,9 @@ words where something came from.
 Tea program. Both are thin code around the core that carries out its
 effects.
 
-The saved view follows the same split. `core.SaveHub` and
-`core.SaveSingle` derive it from state, and `core.RestoreHub` and
-`core.RestoreSingle` hand a loaded one to the reducers, which put it back
-part by part as the roster, the session and the board arrive.
+The saved view follows the same split. `core.SaveHub` derives it from
+state, and `core.RestoreHub` hands a loaded one to the reducers, which put
+it back part by part as the roster, the session and the board arrive.
 `internal/viewfile` encodes it, with a digest of the view, and does the
 file's IO in the background.
 
@@ -977,9 +957,9 @@ second device; see `internal/fakehub` for its commands.
 
 `testdata/agentloop` holds ACP streams recorded from agentloop. The tests
 replay them; nothing imports agentloop. The end-to-end tests run relay-tui
-against `cmd/fakeagent`, which plays the scripts in `testdata/scripts`,
-once in process on an emulated terminal and once as a built binary on a
-real pseudo-terminal.
+against `cmd/fakehub`, once in process on an emulated terminal and once as a
+built binary on a real pseudo-terminal. `cmd/fakeagent` plays a script as a
+plain ACP agent, which relay-tui refuses (`testdata/scripts/simple.jsonl`).
 
 ## License
 

@@ -37,7 +37,21 @@ func threeRoles() fakehub.Config {
 	}}
 }
 
+// startHub starts relay-tui on the fake hub. With open set it also sends
+// i, so the keys that follow type to that role: opening a role does not
+// start typing (startHubOpen), typing starts on i.
 func startHub(t *testing.T, cfg fakehub.Config, w, h int, open string) *hubHarness {
+	t.Helper()
+	hh := startHubOpen(t, cfg, w, h, open)
+	if open != "" {
+		hh.keys("i") // held while connecting, and replayed onto the role's conversation
+	}
+	return hh
+}
+
+// startHubOpen is startHub with no key sent: --open focuses the role and
+// the keys are inside its conversation, moving.
+func startHubOpen(t *testing.T, cfg fakehub.Config, w, h int, open string) *hubHarness {
 	t.Helper()
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "hub.json")
@@ -62,7 +76,7 @@ func startHub(t *testing.T, cfg fakehub.Config, w, h int, open string) *hubHarne
 		t.Fatal(err)
 	}
 	hh.conn = conn
-	hh.p = tea.NewProgram(ui.New(conn, "").Open(open), tea.WithInput(hh.emu.in), tea.WithOutput(hh.emu),
+	hh.p = tea.NewProgram(ui.New(conn).Open(open), tea.WithInput(hh.emu.in), tea.WithOutput(hh.emu),
 		tea.WithWindowSize(w, h), tea.WithoutSignals(), tea.WithColorProfile(colorprofile.TrueColor), tea.WithFilter(ui.KeepWidthMethod))
 	close(started)
 	go func() { _, _ = hh.p.Run(); close(hh.done) }()
@@ -160,11 +174,16 @@ func TestHubListThenOpenReplaysTheConversation(t *testing.T) {
 }
 
 func TestHubOpenFlagAttachesAndPromptsEcho(t *testing.T) {
-	h := startHub(t, threeRoles(), 100, 24, "dev")
+	h := startHubOpen(t, threeRoles(), 100, 24, "dev")
 	h.waitScreen("the replay", contains("hello from dev"))
 	if l := h.waitLog("new dev"); l != "new dev attached=true" {
 		t.Errorf("%q", l)
 	}
+	// Opened on its conversation, moving: a letter is not typed.
+	h.keys("w")
+	h.waitScreen("the note", contains("i to type"))
+	h.keys("i")
+	h.waitScreen("typing", contains("TYPING"))
 	h.keys("what next\r")
 	h.waitScreen("the echo", contains("echo: what next"))
 	h.waitScreen("ready", contains("ready"))
@@ -343,16 +362,6 @@ func TestHubLongDraftIsAllVisibleWithThePaneBeside(t *testing.T) {
 	h.waitScreen("dev", contains("hello from dev"))
 	h.keys(strings.Repeat("z", 100))
 	h.waitScreen("the draft", func(s string) bool { return count(s, "z") == 100 })
-}
-
-func manyTurns() fakehub.Config {
-	cfg := threeRoles()
-	var hist []fakehub.Said
-	for i := 0; i < 30; i++ {
-		hist = append(hist, fakehub.Said{User: "q" + string(rune('a'+i%26)) + string(rune('a'+i/26)), Agent: "reply number " + string(rune('A'+i%26)) + string(rune('a'+i/26))})
-	}
-	cfg.Roles[0].Live = &fakehub.Live{Unread: true, History: hist}
-	return cfg
 }
 
 // --- Independent review

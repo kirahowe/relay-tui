@@ -387,7 +387,7 @@ func TestRestoreHubPutsTheViewBack(t *testing.T) {
 	if h.Focus != "mail" || h.Cursor != "mail" || h.List || !h.App.PaneFocus {
 		t.Fatalf("focus %q cursor %q list %v pane %v", h.Focus, h.Cursor, h.List, h.App.PaneFocus)
 	}
-	if b := h.App.Board; b.SelID != 20 || !b.Detail || b.Line != 1 || b.Col != 1 || b.Items {
+	if b := h.App.Board; b.SelID != 20 || !b.Detail || b.Line != 1 || b.Col != 1 {
 		t.Fatalf("board %+v", b)
 	}
 	got := restoredDrafts(fx)
@@ -416,7 +416,7 @@ func TestRestoreHubRenumbersSavedPastes(t *testing.T) {
 	left, drafts := leftHub(t)
 	v := saveHub(left, drafts)
 	v.Hub = nil
-	h, _ := apply(t, RestoreHub(NewHub("mail"), v), HubConnected{At: t0}, Pasted{At: t0, Text: "new"})
+	h, _ := apply(t, RestoreHub(NewHub("mail"), v), HubConnected{At: t0}, Type{At: t0}, Pasted{At: t0, Text: "new"})
 	h, fx := apply(t, h, RosterUpdate{At: t0, Roles: viewRoster()})
 	got := restoredDrafts(fx)
 	saved := left.DraftOf("mail").Pastes // #1, #2
@@ -492,7 +492,7 @@ func TestSaveKeepsADraftTypedBeforeTheRestore(t *testing.T) {
 	v := saveHub(left, drafts)
 	v.Hub = nil
 	saved := left.DraftOf("mail").Pastes
-	h, _ := apply(t, RestoreHub(NewHub("mail"), v), HubConnected{At: t0}, Pasted{At: t0, Text: "new"})
+	h, _ := apply(t, RestoreHub(NewHub("mail"), v), HubConnected{At: t0}, Type{At: t0}, Pasted{At: t0, Text: "new"})
 	newer := h.DraftOf("mail").Pastes[0]
 	got := saveHub(h, map[string]string{"mail": "n " + newer.Token()})
 	i := slices.IndexFunc(got.Drafts, func(d Draft) bool { return d.Role == "mail" })
@@ -534,7 +534,7 @@ func TestRestoreHubOpensMoving(t *testing.T) {
 // sends the next message and starts one.
 func TestAConversationGoneAfterAKeyKeepsTyping(t *testing.T) {
 	h, _ := apply(t, NewHub("dev"), HubConnected{At: t0}, RosterUpdate{At: t0, Roles: []Role{role("dev", "s1")}},
-		Attached{At: t0, Role: "dev", Session: "s1"}, KeyPressed{At: t0})
+		Attached{At: t0, Role: "dev", Session: "s1"}, KeyPressed{At: t0}, Type{At: t0})
 	h, _ = apply(t, h, RosterUpdate{At: t0, Roles: []Role{role("dev", "")}})
 	if h.Focused() != nil || h.App.Moving {
 		t.Fatalf("conv %v moving %v", h.Focused(), h.App.Moving)

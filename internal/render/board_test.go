@@ -40,8 +40,8 @@ var (
 		Text: "Card 1870: Moves (kanban) [[card:1870]]\nTodo: pack\nDone: book van"}
 )
 
-func boardState(focus bool, cards ...core.Card) core.Single {
-	s := core.Single{App: core.App{Live: true}, State: core.State{Phase: core.Idle, Ready: true}}
+func boardState(focus bool, cards ...core.Card) Single {
+	s := Single{App: core.App{Live: true}, State: core.State{Phase: core.Idle, Ready: true}}
 	s.PaneFocus = focus
 	s.Board = core.Board{Asked: true, Loaded: true, Rev: 1900}.WithCards(cards...)
 	if len(cards) > 0 {
@@ -50,7 +50,7 @@ func boardState(focus bool, cards ...core.Card) core.Single {
 	return s
 }
 
-func detail(s core.Single, id int64, line, col int) core.Single {
+func detail(s Single, id int64, line, col int) Single {
 	s.Board.SelID, s.Board.Detail, s.Board.Line, s.Board.Col = id, true, line, col
 	// A line on a surface card is a box only on the copy the key press
 	// put the cursor on.
@@ -111,11 +111,11 @@ func TestBoardGolden(t *testing.T) {
 	buttons.Labels.Contaminated = true
 	closedButtons := boardState(true, buttons)
 	closedButtons.App.Links = buttonLive
-	openButtons := func(line int) core.Single {
+	openButtons := func(line int) Single {
 		s := detail(closedButtons, buttons.ID, line, 0)
 		return s
 	}
-	cases := map[string]core.Single{
+	cases := map[string]Single{
 		"buttons":         closedButtons,
 		"buttons_box":     openButtons(1),
 		"buttons_button":  openButtons(2),
@@ -152,16 +152,6 @@ func TestBoardGolden(t *testing.T) {
 	}
 }
 
-func TestBoardSideBySide(t *testing.T) {
-	s := detail(boardState(false, cardChecklist), 1851, 0, 0)
-	f := View(s, "› ", "ctrl+j for a new line", t0, 130, 20)
-	plain := ansi.Strip(f.Content)
-	if !strings.Contains(plain, "Board 1") || !strings.Contains(plain, "Make a folder") ||
-		!strings.Contains(plain, "l to focus") {
-		t.Errorf("board not beside the chat:\n%s", plain)
-	}
-}
-
 // A tracker too wide for one line per row puts each row's cells under
 // its name, and every line still fits.
 func TestWideTrackerWraps(t *testing.T) {
@@ -193,7 +183,7 @@ func TestOutsiderTextIsMarked(t *testing.T) {
 		c.Title = core.CardText{Text: text, Outsider: true}
 		c.Items = []core.CardElem{{ID: 1, CardText: core.CardText{Text: text, Outsider: true}}}
 		w := rapid.IntRange(30, 70).Draw(t, "width")
-		for _, s := range []core.Single{boardState(true, c), detail(boardState(true, c), c.ID, 1, 0)} {
+		for _, s := range []Single{boardState(true, c), detail(boardState(true, c), c.ID, 1, 0)} {
 			lines := PaneLines(s.App, s.State, t0, w, 30)
 			plain := ansi.Strip(strings.Join(lines, "\n"))
 			if !strings.Contains(plain, "from outside") {
@@ -286,7 +276,7 @@ func TestAnOutsidersSurfaceIsMarked(t *testing.T) {
 		kids := c.Surface.A2UI.Components["root"].Props["children"].([]any)
 		c.Surface.A2UI.Components["root"].Props["children"] = append(kids, "cap")
 		w := rapid.IntRange(30, 70).Draw(t, "width")
-		for _, s := range []core.Single{boardState(true, c), detail(boardState(true, c), c.ID, 1, 0)} {
+		for _, s := range []Single{boardState(true, c), detail(boardState(true, c), c.ID, 1, 0)} {
 			lines := PaneLines(s.App, s.State, t0, w, 30)
 			plain := ansi.Strip(strings.Join(lines, "\n"))
 			if !strings.Contains(plain, "from outside") {
@@ -376,13 +366,14 @@ func TestBoardNeverEmitsRawControls(t *testing.T) {
 	})
 }
 
-// Every board view's hint names the keys that work there: r and b in the
-// list and in each card, and no r where it would do nothing.
+// Every board view's hint names the keys that work there: r in the list
+// and in each card, and no r where it would do nothing. The board is a page
+// in the sidebar, and no hint names a workspace pane or a key for one.
 func TestBoardHintsNameTheKeys(t *testing.T) {
 	boxed := plainSurface(t, 1892, false, "t", "one", "two")
 	noInputs := plainSurface(t, 1893, false, "t")
 	all := boardState(true, cardTracker, cardChecklist, cardNote, boxed, noInputs)
-	views := map[string]core.Single{
+	views := map[string]Single{
 		"surface":   detail(all, 1892, 1, 0),
 		"no inputs": detail(all, 1893, 0, 0),
 		"list":      all,
@@ -392,7 +383,7 @@ func TestBoardHintsNameTheKeys(t *testing.T) {
 	}
 	for name, s := range views {
 		foot := strings.Join(PaneLines(s.App, s.State, t0, 200, 26), " ")
-		for _, want := range []string{"r reload", "b workspace", "X archive"} {
+		for _, want := range []string{"r reload", "X archive"} {
 			if !strings.Contains(ansi.Strip(foot), want) {
 				t.Errorf("%s: no %q in %q", name, want, ansi.Strip(foot))
 			}
@@ -406,6 +397,11 @@ func TestBoardHintsNameTheKeys(t *testing.T) {
 	}
 	if foot := ansi.Strip(strings.Join(PaneLines(all.App, all.State, t0, 200, 26), " ")); !strings.Contains(foot, "e retitle") {
 		t.Errorf("list: no e retitle in %q", foot)
+	}
+	for name, s := range views {
+		if text := ansi.Strip(strings.Join(PaneLines(s.App, s.State, t0, 200, 26), " ")); strings.Contains(text, "workspace") {
+			t.Errorf("%s: a hint names the workspace pane: %q", name, text)
+		}
 	}
 	none := boardState(true)
 	none.Board.Unavailable, none.Board.Loaded = true, false
@@ -464,7 +460,7 @@ func TestASurfaceCardsFrameNamesItsOwnerAndSaysWhenItIsFromOutside(t *testing.T)
 func TestASurfaceCardsCornerAlwaysNamesItsOwner(t *testing.T) {
 	c := plainSurface(t, 1896, false, "text", "box")
 	c.Owner = "steward"
-	top := func(s core.Single, width int) string {
+	top := func(s Single, width int) string {
 		for _, l := range PaneLines(s.App, s.State, t0, width, 12) {
 			if p := ansi.Strip(l); strings.HasPrefix(p, "╭") {
 				return p
@@ -487,7 +483,7 @@ func TestASurfaceCardsCornerAlwaysNamesItsOwner(t *testing.T) {
 	if got := top(boardState(true, done), 60); !strings.Contains(got, "─ steward ─╮") {
 		t.Errorf("complete: %s", got)
 	}
-	for _, s := range []core.Single{sending, detail(sending, c.ID, 1, 0)} {
+	for _, s := range []Single{sending, detail(sending, c.ID, 1, 0)} {
 		for width := 1; width <= 80; width++ {
 			for _, l := range PaneLines(s.App, s.State, t0, width, 12) {
 				if w := Method.StringWidth(l); w > width {

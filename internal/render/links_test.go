@@ -717,7 +717,7 @@ func TestARolesTitleHasItsLinksBroken(t *testing.T) {
 	for _, live := range []core.Links{{}, core.LinksOf(evil)} {
 		h := hubStep(hubFixture(), core.RosterUpdate{At: t0, Roles: []core.Role{{ID: "dev", Title: evil}, {ID: "helper", Title: "see www.evil.test"}}})
 		h.App.Links = live
-		for _, hub := range []core.Hub{h, hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1})} {
+		for _, hub := range []core.Hub{h, hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft})} {
 			for _, width := range []int{60, 100, 160} {
 				content := HubView(hub, "", "", t0, width, 30).Content
 				plain := ansi.Strip(content)
@@ -767,7 +767,7 @@ func TestRelaysOwnWordsAboutOutsideTextHaveTheirLinksBroken(t *testing.T) {
 	noticed.Notice = "No role called https://evil.test/r is here."
 	// The same notice over the list of roles and over the pane, each
 	// with a narrow screen to itself.
-	listed := hubStep(hubFixture(), core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1})
+	listed := hubStep(hubFixture(), core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft})
 	listed.Notice = noticed.Notice
 	paned := hubFixture()
 	paned.Focus, paned.App.PaneFocus, paned.Notice = "", true, noticed.Notice
@@ -1143,7 +1143,7 @@ func TestNothingFromOutsideIsFollowedButALiveLink(t *testing.T) {
 
 		// The board: in the pane's list, and one card open.
 		card := genOutsideCard(t, 7)
-		for _, s := range []core.Single{boardState(true, card), detail(boardState(true, card), card.ID, rapid.IntRange(0, 3).Draw(t, "line"), 0)} {
+		for _, s := range []Single{boardState(true, card), detail(boardState(true, card), card.ID, rapid.IntRange(0, 3).Draw(t, "line"), 0)} {
 			s.App.Links = live
 			if rapid.Bool().Draw(t, "question") {
 				s.Board.Confirm, s.Board.ConfirmRev = card.ID, card.Rev
@@ -1196,7 +1196,7 @@ func TestNothingFromOutsideIsFollowedButALiveLink(t *testing.T) {
 		// last, since a key clears it: beside a conversation, over the
 		// list of roles, and over the pane when that has a narrow screen
 		// to itself.
-		listed := hubStep(titled, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1})
+		listed := hubStep(titled, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft})
 		paned := titled
 		paned.Focus, paned.List, paned.App.PaneFocus = "", false, true
 		for _, hub := range []core.Hub{titled, listed, paned} {
@@ -1224,8 +1224,6 @@ func TestNothingFromOutsideIsFollowedButALiveLink(t *testing.T) {
 			{Kind: core.Tool, Calls: []core.Call{{ID: "1", Name: "web_fetch", Title: text, Input: `{"url":"` + text + `"}`, Output: text, Status: core.OK}}, Final: true, Defang: true},
 		}}
 		st.Transcript.Tools, st.Transcript.Thinking = rapid.Bool().Draw(t, "tools"), rapid.Bool().Draw(t, "thinking")
-		f := View(core.Single{App: core.App{Live: true, Links: live, Board: core.Board{Items: true}}, State: st}, "", "", t0, w, h)
-		checkFollowed(t, "the conversation", f.Content+"\n"+strings.Join(f.Print, "\n"), live)
 		hub := hubOf(st)
 		hub.App.Links = live
 		checkFollowed(t, "the conversation in the hub", HubView(hub, "", "", t0, w, h).Content, live)

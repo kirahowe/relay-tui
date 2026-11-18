@@ -107,7 +107,7 @@ func TestReadyOpensAndClosesAndOwnsTheKeys(t *testing.T) {
 	// while it is open.
 	before := h
 	h, _ = apply(t, h, PaneKey{At: t0, Action: PaneEnter}, ListMove{At: t0, Delta: 1}, AskEnd{At: t0}, Type{At: t0},
-		Move{At: t0, Delta: 1}, TranscriptKey{At: t0, Action: TranscriptUp})
+		moveBy(t0, 1), TranscriptKey{At: t0, Action: TranscriptUp})
 	if h.List != before.List || h.EndAsk || h.App.Moving != before.App.Moving || h.Focus != before.Focus {
 		t.Errorf("a key reached behind the view: %+v", h)
 	}
@@ -123,7 +123,7 @@ func TestReadyOpensAndClosesAndOwnsTheKeys(t *testing.T) {
 
 func TestReadyIsNotOpenedOverAQuestion(t *testing.T) {
 	h := readyHub(t, msg(4, 1))
-	h, _ = apply(t, h, Move{At: t0, Delta: 1}, ToggleHelp{At: t0})
+	h, _ = apply(t, h, moveBy(t0, 1), ToggleHelp{At: t0})
 	h, _ = apply(t, h, ReadyOpen{At: t0})
 	if h.Ready.Open {
 		t.Errorf("opened over the help")
@@ -310,7 +310,7 @@ func TestReadyInvariantsHoldForAnyRun(t *testing.T) {
 			case 4:
 				e = ReplyDone{At: t0, Message: rapid.Int64Range(1, 8).Draw(t, "m"), Err: rapid.SampledFrom([]string{"", "no"}).Draw(t, "err")}
 			case 5:
-				e = Move{At: t0, Delta: rapid.SampledFrom([]int{-1, 1}).Draw(t, "d")}
+				e = moveBy(t0, rapid.SampledFrom([]int{-1, 1}).Draw(t, "d"))
 			case 6:
 				e = UndoDone{At: t0, Move: rapid.Int64Range(1, 8).Draw(t, "u"), Err: rapid.SampledFrom([]string{"", "no"}).Draw(t, "uerr")}
 			default:

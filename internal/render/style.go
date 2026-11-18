@@ -62,16 +62,14 @@ const (
 func fg(h hue) style { return style(h) << fgShift }
 func bg(h hue) style { return style(h) << bgShift }
 
-func (st style) fg() hue      { return hue(st >> fgShift) }
-func (st style) bg() hue      { return hue(st >> bgShift) }
-func (st style) attrs() style { return st & 0xff }
+func (st style) fg() hue { return hue(st >> fgShift) }
+func (st style) bg() hue { return hue(st >> bgShift) }
 
 // The colours by what they mean.
 var (
 	accent     = fg(hueCyan)   // what has focus, and keys
 	okColour   = fg(hueGreen)  // done, and a call that worked
 	warnColour = fg(hueYellow) // text from outside
-	errColour  = fg(hueRed)    // a failure
 	selBar     = bg(tintSel)
 	chipBg     = bg(tintChip)
 )

@@ -2,7 +2,6 @@ package core
 
 import (
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -59,12 +58,6 @@ type App struct {
 // Events that move between typing and moving, and between the columns:
 // the list of roles (hub mode only), the conversation, and the pane.
 type (
-	// Move goes Delta columns to the right (h is -1, l is +1). It stops
-	// at the edge, and skips a column with nothing in it.
-	Move struct {
-		At    time.Time
-		Delta int
-	}
 	// Type starts typing in the conversation in focus: i, or enter on
 	// the conversation.
 	Type struct{ At time.Time }
@@ -75,7 +68,6 @@ type (
 	Unbound struct{ At time.Time }
 )
 
-func (e Move) at() time.Time       { return e.At }
 func (e Type) at() time.Time       { return e.At }
 func (e StopTyping) at() time.Time { return e.At }
 func (e Unbound) at() time.Time    { return e.At }
@@ -88,92 +80,15 @@ const UnboundNote = "i to type"
 // a paste, which may be anyone's, does not go into it.
 const EditorPasteNote = "this input takes no paste: type the text"
 
-// settleMode keeps the mode true to the column: anywhere but the
-// conversation is moving.
-func settleMode(a *App) {
-	if a.PaneFocus {
-		a.Moving = true
-	}
-}
-
-// Single is the whole client state against one agent that is not relay's
-// hub: the app, and the agent's one conversation. Their fields have no
-// names in common, so each is reached as if it were Single's own.
-type Single struct {
-	App
-	State
-	// Draft is what is being written to the agent: the input's text, as
-	// the shell last wrote it back, and the pastes it names. It is the
-	// operator's, apart from the conversation.
-	Draft Draft
-	// Restore is a saved view still on its way back (see view.go).
-	Restore *Restore
-}
-
-// ReduceSingle applies one event. It never mutates x's slices in place,
-// so a caller may keep the old state. An operator's event that the
-// surface does not take (see SingleSurface) is dropped whole.
-func ReduceSingle(x Single, e Event) (Single, []Effect) {
-	out, fx := reduceSingleTop(x, e)
-	out.App = settleSurface(out.App, SingleSurfaceID(out), e.at())
-	return out, fx
-}
-
-func reduceSingleTop(x Single, e Event) (Single, []Effect) {
-	x.App = noteReveal(x.App, e)
-	surf := SingleSurface(x)
-	id := SingleSurfaceID(x)
-	if !surf.takes(e) {
-		return x, nil
-	}
-	if need := authorityOf(e, surf, x.App); !x.App.mayTake(need, id, e.at()) {
-		x.State.Message = Message{Text: x.App.refusal(need), At: e.at()}
-		return x, nil
-	}
-	switch e := e.(type) {
-	case KeyPressed:
-		x.App.KeyReplayed, x.App.Pressed = e.Replayed, true
-	case Pasted:
-		if x.State.Phase == Exited || e.Text == "" {
-			return x, nil
-		}
-		p := x.Draft.paste(e.Text)
-		return x, []Effect{InsertInput{Text: p.Token()}}
-	case Submit:
-		if strings.TrimSpace(e.Text) != "" {
-			e.Pastes = x.Draft.take(e.Text)
-		}
-		return reduceSingle(x, e, surf, id)
-	}
-	return reduceSingle(x, e, surf, id)
-}
-
-func reduceSingle(x Single, e Event, surf Surface, id string) (Single, []Effect) {
-	if _, ok := e.(Unbound); ok && surf.Kind == SurfaceEditor {
-		x.State.Message = Message{Text: EditorPasteNote, At: e.at()} // only a paste reaches the editor as Unbound
-		return x, nil
-	}
-	rs := pending(x.Restore, e)
-	a, s, fx := reduce(x.App, x.State, e, true)
-	out := Single{App: a, State: s, Draft: x.Draft, Restore: rs}
-	for _, f := range fx {
-		if ri, ok := f.(RestoreInput); ok {
-			out.Draft.giveBack(ri.Pastes) // a message not sent: its pastes are the draft's again
-		}
-	}
-	if rs != nil {
-		out, fx = restoreSingle(out, e.at(), fx)
-	}
-	settleMode(&out.App)
-	if !fromOperator(e) && surf.Typing() && !SingleSurface(out).Typing() && x.App.Pressed {
-		keepTypingSingle(&out, x, surf)
-	}
-	return out, fx
-}
+// ReduceApp applies one event to a conversation and the app around it, as
+// ReduceHub does for the conversation on screen, with no roster. It is for
+// looking at one conversation and the board beside it in tests and tools;
+// the program itself uses ReduceHub.
+func ReduceApp(a App, s State, e Event) (App, State, []Effect) { return reduce(a, s, e, true) }
 
 // Reduce applies one event to a conversation on its own, with no app
 // around it: whatever the event does to the board or the pane is
-// dropped. The shells use ReduceSingle and ReduceHub; this is for looking
+// dropped. The shell uses ReduceHub; this is for looking
 // at a conversation alone.
 func Reduce(s State, e Event) (State, []Effect) {
 	_, s, fx := reduce(App{}, s, e, true)

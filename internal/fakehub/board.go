@@ -366,9 +366,6 @@ func surfaceMessage(c map[string]any) map[string]any {
 	return create
 }
 
-// boundPath says a CheckBox of the createSurface message is bound to path.
-func boundPath(create map[string]any, path string) bool { return inputAt(create, path) != nil }
-
 // inputAt is the CheckBox, TextField or ChoicePicker of the createSurface
 // message whose value is bound to path, or nil.
 func inputAt(create map[string]any, path string) map[string]any {

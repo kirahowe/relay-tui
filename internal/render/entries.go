@@ -48,10 +48,6 @@ func blankBetween(prev, e core.Entry) bool {
 	return e.Kind != core.Note || prev.Kind == core.User || prev.Kind == core.Banner
 }
 
-func entry(e core.Entry, live core.Links, width int, now time.Time) []string {
-	return entryAs(e, expand{}, live, width, now)
-}
-
 func entryAs(e core.Entry, x expand, live core.Links, width int, now time.Time) []string {
 	if e.Defang {
 		// Text from a contaminated session: its links are broken in the

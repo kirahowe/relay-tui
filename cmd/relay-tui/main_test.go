@@ -155,42 +155,19 @@ func script(name string) string {
 	return p
 }
 
-func TestPTYReplyThenCtrlD(t *testing.T) {
+// relay-tui is a client of relay's hub and of nothing else: any other agent
+// is refused, saying so, and the program ends with status 1.
+func TestPTYAnAgentThatIsNotRelayIsRefused(t *testing.T) {
 	s := runPTY(t, "--", fakeAgent, script("simple.jsonl"))
-	s.waitScreen("ready")
-	s.keys("hi\r")
-	s.waitScreen("Hello there.")
-	s.keys("\x04")
-	if code := s.exit(); code != 0 {
-		t.Fatalf("exit %d", code)
+	if code := s.exit(); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
 	}
+	time.Sleep(100 * time.Millisecond) // the last bytes reach the emulator
 	s.mu.Lock()
 	raw := s.raw.String()
 	s.mu.Unlock()
-	// The terminal is put back: modifyOtherKeys reset at the end.
-	if i := strings.LastIndex(raw, "\x1b[>4m"); i < 0 || i < strings.LastIndex(raw, "\x1b[>4;2m") {
-		t.Fatalf("modifyOtherKeys was not reset; output tail %q", raw[max(0, len(raw)-200):])
-	}
-}
-
-// Ctrl-C is a key in raw mode, not a signal: it cancels the turn and
-// relay-tui keeps running.
-func TestPTYCtrlCCancels(t *testing.T) {
-	log := filepath.Join(t.TempDir(), "agent.log")
-	s := runPTY(t, "--", fakeAgent, "-log", log, script("cancel.jsonl"))
-	s.waitScreen("ready")
-	s.keys("go\r")
-	s.waitScreen("working")
-	s.keys("\x03")
-	s.waitScreen("[cancelled]")
-	s.keys("again\r")
-	s.waitScreen("Still here.")
-	if b, _ := os.ReadFile(log); !strings.Contains(string(b), "cancel\n") {
-		t.Fatalf("no cancel in the agent log:\n%s", b)
-	}
-	s.keys("\x03") // idle, empty input: quit
-	if code := s.exit(); code != 0 {
-		t.Fatalf("exit %d", code)
+	if !strings.Contains(raw, "is not relay's hub") || !strings.Contains(raw, "relay-tui -- relay acp") {
+		t.Fatalf("no clear error:\n%q", raw[max(0, len(raw)-400):])
 	}
 }
 
@@ -214,13 +191,18 @@ func TestUsage(t *testing.T) {
 // against the same agent puts it back.
 func TestPTYDraftSurvivesAKill(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
-	agent := []string{fakeAgent, script("simple.jsonl")}
-	s := runPTY(t, append([]string{"--state-dir", dir, "--"}, agent...)...)
-	s.waitScreen("ready")
+	cfg := filepath.Join(t.TempDir(), "hub.json")
+	if err := os.WriteFile(cfg, []byte(`{"roles":[{"id":"dev","title":"Dev"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	agent := []string{fakeHub, cfg}
+	s := runPTY(t, append([]string{"--state-dir", dir, "--open", "dev", "--"}, agent...)...)
+	s.waitScreen("Dev")
+	s.keys("i") // typing starts on i, or on enter in the chat box
 	s.keys("keep these words")
 	deadline := time.Now().Add(8 * time.Second)
 	for {
-		if v, _ := viewfile.Load(dir, agent); len(v.Drafts) == 1 && v.Drafts[0].Text == "keep these words" {
+		if v, _ := viewfile.Load(dir, agent); len(v.Drafts) == 1 && v.Drafts[0].Role == "dev" && v.Drafts[0].Text == "keep these words" {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -238,11 +220,11 @@ func TestPTYDraftSurvivesAKill(t *testing.T) {
 	<-s.done
 	s.done <- nil
 
-	s = runPTY(t, append([]string{"--state-dir", dir, "--"}, agent...)...)
+	s = runPTY(t, append([]string{"--state-dir", dir, "--open", "dev", "--"}, agent...)...)
 	s.waitScreen("keep these words")
 	// Another agent command has a view of its own.
-	other := runPTY(t, "--state-dir", dir, "--", fakeAgent, "-log", filepath.Join(t.TempDir(), "log"), script("simple.jsonl"))
-	other.waitScreen("ready")
+	other := runPTY(t, "--state-dir", dir, "--open", "dev", "--", fakeHub, "-log", filepath.Join(t.TempDir(), "log"), cfg)
+	other.waitScreen("Dev")
 	if strings.Contains(other.screen(), "keep these words") {
 		t.Fatal("another command got the draft")
 	}
@@ -277,8 +259,8 @@ func TestPTYAFailedStartLeavesTheSavedView(t *testing.T) {
 }
 
 // The "connecting…" line is drawn on the alternate screen, so nothing of
-// it is left in the terminal: not after a failed start, not once a plain
-// agent's inline view has taken over, and not after quitting from the
+// it is left in the terminal: not after a failed start, not after an agent that is not
+// relay's hub is refused, and not after quitting from the
 // hub's screen.
 func TestPTYConnectingLeavesNothingBehind(t *testing.T) {
 	left := func(s *session) {
@@ -295,12 +277,10 @@ func TestPTYConnectingLeavesNothingBehind(t *testing.T) {
 	left(s)
 
 	s = runPTY(t, "--", fakeAgent, script("simple.jsonl"))
-	s.waitScreen("ready")
-	left(s)
-	s.keys("\x04")
-	if code := s.exit(); code != 0 {
-		t.Fatalf("exit %d", code)
+	if code := s.exit(); code != 1 {
+		t.Fatalf("an agent that is not relay's hub: exit %d, want 1", code)
 	}
+	left(s)
 
 	cfg := filepath.Join(t.TempDir(), "hub.json")
 	if err := os.WriteFile(cfg, []byte(`{"roles":[{"id":"dev","title":"Dev"}]}`), 0o600); err != nil {

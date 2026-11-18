@@ -19,16 +19,16 @@ func TestHubBoxesByPosition(t *testing.T) {
 	if c, moving := where(h); c != "list" || !moving {
 		t.Fatalf("start: %s moving %v", c, moving)
 	}
-	// The roles list holds the keys, entered; enter opens the role and
-	// types in its chat box.
+	// The roles list holds the keys, entered; enter opens the role's
+	// conversation, inside it, and types nothing (relay#261).
 	h, _ = apply(t, h, ListOpen{At: t0})
-	if p := h.Place(); p != (Place{Box: BoxChat, In: true}) || h.Focus != "dev" {
+	if p := h.Place(); p != (Place{Box: BoxMain, In: true}) || h.Focus != "dev" || !h.App.Moving {
 		t.Fatalf("enter: %+v focus %q", p, h.Focus)
 	}
-	// Esc stops typing, leaving the keys outside the chat box. Up is the
-	// conversation, left the pages box beside the chat (the roles with no
-	// pages), and so on by position.
-	h, _ = apply(t, h, StopTyping{At: t0})
+	// Esc steps out of the conversation, leaving the keys on its box. Up
+	// is the conversation, left the pages box beside the chat (the roles
+	// with no pages), and so on by position.
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentBack})
 	for _, step := range []struct {
 		in   Intent
 		want Place
@@ -57,12 +57,12 @@ func TestHubBoxesByPosition(t *testing.T) {
 // 1 to 9 keep the mode: moving stays moving, typing stays typing, and
 // either way the keys go to the role's conversation.
 func TestHubJumpKeepsTheMode(t *testing.T) {
-	h, _ := apply(t, boardHub(t), ListOpen{At: t0})
+	h, _ := apply(t, boardHub(t), ListOpen{At: t0}, Type{At: t0})
 	h, _ = apply(t, h, FocusIndex{At: t0, Index: 1})
 	if c, moving := where(h); c != "conv" || moving || h.Focus != "mail" {
 		t.Fatalf("typing: %s moving %v focus %q", c, moving, h.Focus)
 	}
-	for _, from := range []Event{StopTyping{At: t0}, Move{At: t0, Delta: 1}, Move{At: t0, Delta: -1}} {
+	for _, from := range []Event{StopTyping{At: t0}, moveBy(t0, 1), moveBy(t0, -1)} {
 		g, _ := apply(t, h, StopTyping{At: t0}, from, FocusIndex{At: t0, Index: 0})
 		if c, moving := where(g); c != "conv" || !moving || g.Focus != "dev" {
 			t.Errorf("moving, from %T: %s moving %v focus %q", from, c, moving, g.Focus)
@@ -94,27 +94,6 @@ func TestUnboundSaysHowToType(t *testing.T) {
 	}
 }
 
-// Against a single agent there is no list: the conversation is the left
-// edge.
-func TestSingleHasTwoColumns(t *testing.T) {
-	x, _ := feedS(Single{}, Connected{At: t0}, CardsLoaded{At: t0, Rev: 1, Cards: viewCards()})
-	if x.App.Moving || x.App.PaneFocus {
-		t.Fatalf("start: moving %v pane %v", x.App.Moving, x.App.PaneFocus)
-	}
-	x, _ = feedS(x, StopTyping{At: t0}, Move{At: t0, Delta: -1})
-	if !x.App.Moving || x.App.PaneFocus {
-		t.Fatalf("h at the edge: moving %v pane %v", x.App.Moving, x.App.PaneFocus)
-	}
-	x, _ = feedS(x, Move{At: t0, Delta: 1}, Move{At: t0, Delta: 1})
-	if !x.App.PaneFocus || !x.App.Moving {
-		t.Fatalf("l: pane %v", x.App.PaneFocus)
-	}
-	x, _ = feedS(x, Type{At: t0})
-	if x.App.PaneFocus || x.App.Moving {
-		t.Fatalf("i from the pane: pane %v moving %v", x.App.PaneFocus, x.App.Moving)
-	}
-}
-
 // The saved view keeps the column; a start always reopens moving, over
 // a conversation too.
 func TestRestoreLandsInTheModeOfTheColumn(t *testing.T) {
@@ -125,18 +104,13 @@ func TestRestoreLandsInTheModeOfTheColumn(t *testing.T) {
 	}{
 		"conversation":        {typing, true},
 		"conversation moving": {func() Hub { h, _ := apply(t, typing, StopTyping{At: t0}); return h }(), true},
-		"pane":                {func() Hub { h, _ := apply(t, typing, StopTyping{At: t0}, Move{At: t0, Delta: 1}); return h }(), true},
-		"list":                {func() Hub { h, _ := apply(t, typing, StopTyping{At: t0}, Move{At: t0, Delta: -1}); return h }(), true},
+		"pane":                {func() Hub { h, _ := apply(t, typing, StopTyping{At: t0}, moveBy(t0, 1)); return h }(), true},
+		"list":                {func() Hub { h, _ := apply(t, typing, StopTyping{At: t0}, moveBy(t0, -1)); return h }(), true},
 	} {
 		g, _ := reopen(t, SaveHub(c.h), []Role{role("dev", "s1"), role("mail", "")}, viewCards())
 		if g.App.Moving != c.moving || g.col() != c.h.col() {
 			t.Errorf("%s: moving %v column %d, want %v %d", name, g.App.Moving, g.col(), c.moving, c.h.col())
 		}
-	}
-	x, _ := feedS(Single{}, Connected{At: t0}, StopTyping{At: t0}, Move{At: t0, Delta: 1})
-	y, _ := feedS(RestoreSingle(Single{}, SaveSingle(x)), Connected{At: t0})
-	if !y.App.PaneFocus || !y.App.Moving {
-		t.Fatalf("single pane: pane %v moving %v", y.App.PaneFocus, y.App.Moving)
 	}
 }
 
@@ -144,7 +118,7 @@ func TestRestoreLandsInTheModeOfTheColumn(t *testing.T) {
 func genNav(t *rapid.T) Event {
 	switch rapid.IntRange(0, 9).Draw(t, "nav") {
 	case 0:
-		return Move{At: t0, Delta: rapid.SampledFrom([]int{-1, 1}).Draw(t, "delta")}
+		return moveBy(t0, rapid.SampledFrom([]int{-1, 1}).Draw(t, "delta"))
 	case 1:
 		return Type{At: t0}
 	case 2:

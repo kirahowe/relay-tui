@@ -42,7 +42,7 @@ func (c readyConn) Reply(m int64, text string) {
 
 func readyModel(asks *int, replies *[]string) Model {
 	now := time.Now()
-	m := New(readyConn{asks: asks, replies: replies}, "").Open("dev")
+	m := New(readyConn{asks: asks, replies: replies}).Open("dev")
 	m.clock = func() time.Time { return now }
 	items := []core.ReadyItem{
 		{ID: "message:4", Kind: core.ReadyMessage, At: now.Format(time.RFC3339), Title: "Concert email is drafted",
@@ -84,7 +84,7 @@ func TestRIsOneKeyAway(t *testing.T) {
 		}
 	}
 	typing := readyModel(&asks, &replies)
-	typing = update(typing, key("R"))
+	typing = update(typing, key("i"), key("R")) // typing starts on i
 	if typing.hub.Ready.Open || typing.input.Value() != "R" {
 		t.Errorf("R while typing: open %v, draft %q", typing.hub.Ready.Open, typing.input.Value())
 	}
@@ -134,20 +134,10 @@ func TestCtrlCInTheViewClosesItAndNeverQuits(t *testing.T) {
 	}
 }
 
-// Against a single agent there is no view: R is an unbound letter.
-func TestRDoesNothingAgainstAPlainAgent(t *testing.T) {
-	var calls []string
-	m := New(recConn{calls: &calls}, "")
-	m = update(m, tea.WindowSizeMsg{Width: 80, Height: 24}, ev(core.Connected{At: time.Now()}), key("esc"), key("R"))
-	if len(calls) != 0 || m.hub.Ready.Open {
-		t.Errorf("%v %+v", calls, m.hub.Ready)
-	}
-}
-
 func TestUOnAMoveAsksRelayToUndoIt(t *testing.T) {
 	asks, replies, undos := 0, []string{}, []int64{}
 	now := time.Now()
-	m := New(readyConn{asks: &asks, replies: &replies, undos: &undos}, "").Open("dev")
+	m := New(readyConn{asks: &asks, replies: &replies, undos: &undos}).Open("dev")
 	m.clock = func() time.Time { return now }
 	items := []core.ReadyItem{
 		{ID: "move:7", Kind: core.ReadyMove, At: now.Format(time.RFC3339), Seq: 7, Title: "statement.pdf",
@@ -176,7 +166,7 @@ func TestUOnAMoveAsksRelayToUndoIt(t *testing.T) {
 func noteModel(acts *[]string) Model {
 	now := time.Now()
 	asks, replies := 0, []string{}
-	m := New(readyConn{asks: &asks, replies: &replies, acts: acts}, "").Open("dev")
+	m := New(readyConn{asks: &asks, replies: &replies, acts: acts}).Open("dev")
 	m.clock = func() time.Time { return now }
 	note := core.ReadyItem{ID: "message:9", Kind: core.ReadyMessage, At: now.Format(time.RFC3339), Title: "Daily note", Message: 9, ReplyTo: 9,
 		Lines: []string{"1. A change", "And 5 more changes like these", "7. A suggestion"},
@@ -240,14 +230,14 @@ func TestReadyHelpRowsAgreeWithTheClassifier(t *testing.T) {
 		}
 		rows = append(rows, render.KeyHelp{Keys: keys, What: r.What})
 	}
-	does := func(name string) bool { a, _ := ClassifyReady(press(t, name)); return a != core.ReadyOther }
+	does := func(name string) bool { a, _ := core.ClassifyReady(name); return a != core.ReadyOther }
 	for _, r := range rows {
 		for _, k := range r.Keys {
 			if k == "R" { // the view's own toggle, taken before the classifier
 				continue
 			}
 			if k == "y" { // the answer to the question about a link, which has its own keys
-				if ClassifyReadyAsk(press(t, k)) != core.ReadyYes {
+				if core.ClassifyReadyAsk(k) != core.ReadyYes {
 					t.Errorf("%q does not answer the question", k)
 				}
 				continue

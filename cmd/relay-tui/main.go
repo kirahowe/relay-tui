@@ -1,13 +1,15 @@
-// Command relay-tui is relay's terminal dashboard, and a chat client for
-// any other ACP agent:
+// Command relay-tui is relay's terminal client:
 //
-//	relay-tui [--title TITLE] [--open ROLE] [--agent-log FILE] [--state-dir DIR] -- COMMAND [ARGS...]
+//	relay-tui [--open ROLE] [--agent-log FILE] [--state-dir DIR] -- COMMAND [ARGS...]
 //
-// It starts COMMAND as the agent, in the current directory, and keeps
-// where the operator was (the saved view) in a file under DIR, by
-// default ~/.local/state/relay-tui, one per COMMAND. Exit status:
-// 0 after a normal quit, 1 when the agent fails to start or exits on its
-// own, 2 for a usage error.
+// It starts COMMAND as the agent, which must be relay's hub (relay acp or
+// relay serve's client), in the current directory, and keeps where the
+// operator was (the saved view) in a file under DIR, by default
+// ~/.local/state/relay-tui, one per COMMAND. It speaks ACP and relay's
+// _relay/ extensions, and presents and navigates only: what relay answers
+// is what it draws. Exit status: 0 after a normal quit, 1 when the agent
+// fails to start, is not relay's hub, or exits on its own, 2 for a usage
+// error.
 package main
 
 import (
@@ -36,11 +38,10 @@ const saveEvery = 500 * time.Millisecond
 func run(args []string) int {
 	fs := flag.NewFlagSet("relay-tui", flag.ContinueOnError)
 	logPath := fs.String("agent-log", "", "also write the agent's stderr to `FILE`")
-	title := fs.String("title", "", "name the session `TITLE` in the banner (default: the agent's title or name)")
-	open := fs.String("open", "", "with relay's hub, focus the role `ROLE` at the start (open or attach to its conversation)")
+	open := fs.String("open", "", "focus the role `ROLE` at the start (open or attach to its conversation)")
 	stateDir := fs.String("state-dir", "", "keep the saved view in `DIR` (default ~/.local/state/relay-tui)")
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: relay-tui [--title TITLE] [--open ROLE] [--agent-log FILE] [--state-dir DIR] -- COMMAND [ARGS...]")
+		fmt.Fprintln(fs.Output(), "usage: relay-tui [--open ROLE] [--agent-log FILE] [--state-dir DIR] -- COMMAND [ARGS...]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -99,7 +100,7 @@ func run(args []string) int {
 	saver := viewfile.NewSaver(viewfile.Path(*stateDir, command), command, saveEvery, func(n string) {
 		fmt.Fprintln(stderr, "relay-tui:", n)
 	})
-	p = tea.NewProgram(ui.New(conn, *title).Open(*open).Restore(view, note).OnView(saver.Save), tea.WithFilter(ui.KeepWidthMethod))
+	p = tea.NewProgram(ui.New(conn).Open(*open).Restore(view, note).OnView(saver.Save), tea.WithFilter(ui.KeepWidthMethod))
 	close(started)
 	final, err := p.Run()
 	if m, ok := final.(ui.Model); ok && m.Known() {
@@ -112,6 +113,14 @@ func run(args []string) int {
 	if err != nil {
 		conn.Shutdown()
 		fmt.Fprintln(os.Stderr, "relay-tui:", err)
+		return 1
+	}
+	if not, who := final.(ui.Model).NotHub(); not {
+		if who == "" {
+			who = command[0]
+		}
+		fmt.Fprintf(os.Stderr, "relay-tui: %s is not relay's hub. relay-tui is a client of relay only: start it with relay acp, as in relay-tui -- relay acp\n", who)
+		conn.Shutdown()
 		return 1
 	}
 	if died, why := final.(ui.Model).Died(); died {

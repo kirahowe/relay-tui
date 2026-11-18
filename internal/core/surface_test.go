@@ -16,7 +16,7 @@ import (
 // genOperator is any event of the operator's, with random fields.
 func genOperator(t *rapid.T, at time.Time) Event {
 	actions := []PaneAction{PaneToggle, PaneUp, PaneDown, PaneTab, PaneBackTab, PagePrev, PageNext, PaneEnter, PaneEsc, PaneYes,
-		PaneBoard, PaneRefresh, PaneLeft, PaneRight, PaneMark, PaneAdd, PaneAddColumn, PaneEdit, PaneEditColumn,
+		PaneRefresh, PaneLeft, PaneRight, PaneMark, PaneAdd, PaneAddColumn, PaneEdit, PaneEditColumn,
 		PaneArchive, PaneChar, PaneBackspace, PaneOther, PaneLinks, PaneLinks, PaneDrop, PaneDrop}
 	// The ready view's keys, but for the one that opens a reply: its
 	// input is not part of these rules.
@@ -40,7 +40,7 @@ func genOperator(t *rapid.T, at time.Time) Event {
 	case 11:
 		return FocusIndex{At: at, Index: rapid.IntRange(0, 2).Draw(t, "index")}
 	case 12, 13:
-		return Move{At: at, Delta: rapid.SampledFrom([]int{-1, 1}).Draw(t, "delta")}
+		return moveBy(at, rapid.SampledFrom([]int{-1, 1}).Draw(t, "delta"))
 	case 14:
 		return Type{At: at}
 	case 15:
@@ -264,7 +264,7 @@ func TestTheArchiveQuestionIsAboutWhatItShowed(t *testing.T) {
 		at := t0
 		x, _ := feedS(Single{}, Connected{At: t0},
 			CardsLoaded{At: t0, Rev: 40, Cards: []Card{checklist(10, 10, false, true), checklist(30, 40, false)}},
-			KeyPressed{At: t0}, StopTyping{At: t0}, Move{At: t0, Delta: 1})
+			KeyPressed{At: t0}, StopTyping{At: t0}, key(t0, PaneToggle))
 		if SingleSurface(x).Kind != SurfacePane {
 			t.Fatalf("not on the pane: %+v", SingleSurface(x))
 		}
@@ -273,7 +273,7 @@ func TestTheArchiveQuestionIsAboutWhatItShowed(t *testing.T) {
 			var e Event
 			switch rapid.IntRange(0, 4).Draw(t, "what") {
 			case 0:
-				e = PaneKey{At: at, Action: rapid.SampledFrom([]PaneAction{PaneUp, PaneDown, PaneArchive, PaneBoard}).Draw(t, "open")}
+				e = PaneKey{At: at, Action: rapid.SampledFrom([]PaneAction{PaneUp, PaneDown, PaneArchive}).Draw(t, "open")}
 			case 1:
 				e = boardEvent(t, at, uint64(step))
 			default:

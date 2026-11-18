@@ -1,13 +1,15 @@
 // Package ui is the Bubble Tea program: a thin shell around the core. Its
-// Update turns a message into at most one core event, runs core.Reduce,
-// and turns the effects into commands. keys.go and print.go are pure.
+// Update turns a message into core events, runs core.ReduceHub, and turns
+// the effects into commands. It is a client of relay's hub and of nothing
+// else, and presents and navigates only: a key becomes an intent (the
+// keymap, core.Classify), the core applies the intent, and render draws
+// the result.
 package ui
 
 import (
 	"fmt"
 	"image/color"
 	"reflect"
-	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/textarea"
@@ -21,7 +23,7 @@ import (
 // except Shutdown.
 type Conn interface {
 	// The methods that take a session name the conversation they are
-	// about; against a plain agent it is "", its only one.
+	// about.
 	Prompt(session, text string)
 	Cancel(session string)
 	// Items and Resolve call relay's extension methods; their answers
@@ -60,26 +62,12 @@ type Conn interface {
 // EventMsg carries a core event from the agent into the program.
 type EventMsg struct{ Event core.Event }
 
-type (
-	tickMsg    time.Time
-	readyMsg   struct{}
-	printedMsg struct{}
-	// backMsg says the inline frame is on screen again after the
-	// transcript view.
-	backMsg struct{}
-)
+type tickMsg time.Time
 
 // tickEvery is how often the status line redraws while the agent works.
 const tickEvery = 100 * time.Millisecond
 
-// readyDelay is how long after the first size message the first frame is
-// taken to be on screen. Bubble Tea #1740: a print before the first flush
-// moves the cursor down a whole screen.
-const readyDelay = 50 * time.Millisecond
-
 type Model struct {
-	// one is the state against a single agent; hub, against relay's hub.
-	one   core.Single
 	input textarea.Model
 	caps  Caps
 	// termBg and termFg are the terminal's own colours, once it says;
@@ -89,25 +77,16 @@ type Model struct {
 	conn           Conn
 	sized          bool
 	ticking        bool
-	// printing is set while lines are on their way to scrollback; more
-	// wait until they land, so they arrive in order.
-	printing bool
-	// pinned is set once a first print has moved the frame to the bottom
-	// row of the screen.
-	pinned bool
 	// quitting is set once the shell begins shutting down, and stopping
-	// once everything has printed and the program is told to stop; Died
-	// says the agent exited before that.
+	// once the program is told to stop; Died says the agent exited before
+	// that, and NotHub that it answered but is not relay's hub.
 	quitting, stopping bool
 	died               bool
-	// alt is set while the transcript view is on the alternate screen,
-	// and back until the inline frame is drawn again after it. Nothing
-	// is printed meanwhile: Bubble Tea would write the lines into the
-	// alternate screen, and they would never reach scrollback.
-	alt, back bool
+	notHub             string
+	isNotHub           bool
 	// kind is kindHub once the agent has said it is relay's hub. The
-	// screen is then the hub's, drawn whole on the alternate screen,
-	// and one is not used. open is the role --open named. Every draft
+	// screen is then the hub's, drawn whole on the alternate screen.
+	// open is the role --open named. Every draft
 	// is the core's (core.Draft); the input box shows the one of
 	// inputRole, and its text goes back to the core through syncDraft.
 	kind agentKind
@@ -158,13 +137,11 @@ type agentKind int
 
 const (
 	kindUnknown agentKind = iota
-	kindSingle
 	kindHub
 )
 
-// New returns the model for a conversation with conn. title names the
-// session in the banner; empty means use the agent's own title or name.
-func New(conn Conn, title string) Model {
+// New returns the model for relay's hub through conn.
+func New(conn Conn) Model {
 	ta := textarea.New()
 	ta.SetStyles(textarea.Styles{})
 	ta.SetVirtualCursor(false)
@@ -182,11 +159,10 @@ func New(conn Conn, title string) Model {
 	ta.MaxContentHeight = 1 << 20 // the box scrolls past MaxHeight, without a cap
 	ta.KeyMap.InsertNewline.SetEnabled(false)
 	ta.Focus()
-	return Model{input: ta, conn: conn, one: core.Single{State: core.State{Title: title}}}
+	return Model{input: ta, conn: conn}
 }
 
-// Open makes the model focus the role at the start, if the agent says it
-// is relay's hub.
+// Open makes the model focus the role at the start.
 func (m Model) Open(role string) Model {
 	m.open = role
 	return m
@@ -216,12 +192,8 @@ func (m Model) SavedView() core.View {
 	if m.kind == kindUnknown || m.holding {
 		return m.saved
 	}
-	if m.kind == kindHub {
-		m.syncDraft()
-		return core.SaveHub(m.hub)
-	}
 	m.syncDraft()
-	return core.SaveSingle(m.one)
+	return core.SaveHub(m.hub)
 }
 
 // tellView tells onView the saved view if it has changed.
@@ -235,9 +207,8 @@ func (m *Model) tellView() {
 	}
 }
 
-// Keeps reports, in hub mode, whether relay said it keeps the
-// conversations when this client goes (known is false when it did not
-// say, or when the agent is not the hub).
+// Keeps reports whether relay said it keeps the conversations when this
+// client goes (known is false when it did not say).
 func (m Model) Keeps() (known, keeps bool) {
 	if m.kind != kindHub {
 		return false, false
@@ -247,14 +218,15 @@ func (m Model) Keeps() (known, keeps bool) {
 
 // Died reports whether the agent exited on its own, and why.
 func (m Model) Died() (bool, string) {
-	switch m.kind {
-	case kindHub:
+	if m.kind == kindHub {
 		return m.died, m.hub.Exit
-	case kindUnknown:
-		return m.died, m.exitWhy
 	}
-	return m.died, m.one.State.Exit
+	return m.died, m.exitWhy
 }
+
+// NotHub reports whether the agent answered but is not relay's hub, and
+// how it named itself.
+func (m Model) NotHub() (bool, string) { return m.isNotHub, m.notHub }
 
 // Known says the screen input lands on is known and the held input has
 // been replayed, so the model has a state of its own and a view to save.
@@ -313,12 +285,7 @@ func (m *Model) tellCardDrawn() {
 		return
 	}
 	now := m.now()
-	e := core.CardDrawn{At: now, Card: m.paneCard(now)}
-	if m.kind == kindHub {
-		m.hub = core.DrawnHub(m.hub, e)
-		return
-	}
-	m.one = core.DrawnSingle(m.one, e)
+	m.hub = core.DrawnHub(m.hub, core.CardDrawn{At: now, Card: m.paneCard(now)})
 }
 
 // updateMsg is update before the core is told what the frame shows.
@@ -331,78 +298,28 @@ func (m Model) updateMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, ok := msg.(tea.PasteMsg); ok && m.tooSmall() {
 		return m, nil
 	}
-	if m.kind == kindHub {
-		next, cmd := m.updateHub(msg)
-		nm := next.(Model)
-		nm.tellView()
-		return nm, cmd
-	}
-	now := m.now()
-	var ev core.Event
-	var evs []core.Event
-	var cmds []tea.Cmd
-	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		m.w, m.h = msg.Width, msg.Height
-		m.input.MaxHeight = max(m.h/2-2, 1) // grow to about half the screen
-		m.input.SetWidth(render.InputWidth(render.MainWidth(m.width())))
-		if !m.sized {
-			m.sized = true
-			cmds = append(cmds, tea.Tick(readyDelay, func(time.Time) tea.Msg { return readyMsg{} }))
-		}
-	case tea.KeyboardEnhancementsMsg:
-		m.caps.Disambiguation = msg.SupportsKeyDisambiguation()
-	case tea.KeyPressMsg:
-		// Every key is the operator's, even one only the input box sees.
-		var cmd tea.Cmd
-		evs, cmd = m.key(msg, now)
-		evs = append([]core.Event{core.KeyPressed{At: now, Replayed: m.replaying}}, evs...)
-		cmds = append(cmds, cmd)
-	case tea.MouseWheelMsg:
-		if m.one.State.Transcript.Open {
-			ev = m.wheel(msg, now)
-		}
-	case tea.PasteMsg:
-		evs = []core.Event{core.KeyPressed{At: now, Replayed: m.replaying}, pasted(core.SingleSurface(m.one), now, msg.Content)}
-	case EventMsg:
-		ev = msg.Event
-		if _, ok := ev.(core.AgentExited); ok && !m.quitting {
-			m.died = true
-		}
-	case tickMsg:
-		m.ticking = false
-		ev = core.Tick{At: time.Time(msg)}
-	case readyMsg:
-		ev = core.TerminalReady{At: now}
-	case printedMsg:
-		m.printing = false
-	case backMsg:
-		m.back = false
-	}
-	if ev != nil {
-		evs = append(evs, ev)
-	}
-	m.syncDraft()
-	for _, e := range evs {
-		if e == nil {
-			continue
-		}
-		var fx []core.Effect
-		m.one, fx = core.ReduceSingle(m.one, e)
-		for _, f := range fx {
-			cmds = append(cmds, m.effect(f, now))
+	// A terminal that sends Esc and the next key close together reports them
+	// as one alt chord. relay-tui binds no alt+letter, so it is the two keys
+	// pressed, one after the other.
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		if keys := EscThenKey(k, m.hub.Typing().Kind); len(keys) > 1 {
+			var cmds []tea.Cmd
+			for _, key := range keys {
+				next, cmd := m.updateMsg(key)
+				m, cmds = next.(Model), append(cmds, cmd)
+			}
+			return m, tea.Batch(cmds...)
 		}
 	}
-	m.syncDraft()
-	cmds = append(cmds, m.screen(), m.print(now), m.tick(now), m.stop())
-	m.tellView()
-	return m, tea.Batch(cmds...)
+	next, cmd := m.updateHub(msg)
+	nm := next.(Model)
+	nm.tellView()
+	return nm, cmd
 }
 
-// stop ends the program once it is quitting and nothing is left to
-// print: lines the transcript view held back would be lost otherwise.
+// stop ends the program once it is quitting.
 func (m *Model) stop() tea.Cmd {
-	if !m.quitting || m.stopping || m.alt || m.back || m.printing {
+	if !m.quitting || m.stopping {
 		return nil
 	}
 	m.stopping = true
@@ -411,39 +328,6 @@ func (m *Model) stop() tea.Cmd {
 		conn.Shutdown()
 		return tea.Quit()
 	}
-}
-
-// screen moves to the alternate screen once the transcript view is open
-// and no print is in flight, and back when it closes. Leaving, it waits
-// readyDelay for the inline frame to be drawn before anything prints.
-func (m *Model) screen() tea.Cmd {
-	surf := core.SingleSurface(m.one)
-	switch open := surf.Under == core.SurfaceTranscript; {
-	case open && !m.alt && !m.printing:
-		m.alt = true
-	case !open && m.alt:
-		m.alt, m.back = false, true
-		return tea.Tick(readyDelay, func(time.Time) tea.Msg { return backMsg{} })
-	}
-	return nil
-}
-
-// wheel scrolls the transcript view three lines at a time.
-func (m *Model) wheel(w tea.MouseWheelMsg, now time.Time) core.Event {
-	a := core.TranscriptPageUp
-	switch w.Button {
-	case tea.MouseWheelUp:
-	case tea.MouseWheelDown:
-		a = core.TranscriptPageDown
-	default:
-		return nil
-	}
-	return core.TranscriptKey{At: now, Action: a, Max: m.transcriptFrame(now).Max, Page: 3}
-}
-
-// key turns a key press into events, or passes it to the input box.
-func (m *Model) key(k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.Cmd) {
-	return m.routeKey(core.SingleSurface(m.one), k, now)
 }
 
 // pasted is the event for a paste: into the input while typing there, into
@@ -458,59 +342,6 @@ func pasted(surf core.Surface, now time.Time, text string) core.Event {
 		return core.PaneKey{At: now, Action: core.PaneChar, Text: text}
 	}
 	return core.Unbound{At: now}
-}
-
-// transcriptKey is the event for a key pressed in the transcript view.
-// Ctrl-C stops a running turn and, otherwise, leaves the view; Ctrl-D
-// quits only from an empty input.
-func (m *Model) transcriptKey(k tea.KeyPressMsg, empty bool, now time.Time) core.Event {
-	a, move := ClassifyTranscript(k, empty)
-	switch a {
-	case Move:
-		tf := m.transcriptFrame(now)
-		return core.TranscriptKey{At: now, Action: move, Max: tf.Max, Page: tf.Page}
-	case ShowTools:
-		return core.ShowTools{At: now}
-	case ShowThinking:
-		return core.ShowThinking{At: now}
-	case Help:
-		return core.ToggleHelp{At: now}
-	case Interrupt:
-		if m.one.State.Phase == core.Busy {
-			return core.Interrupt{At: now, InputEmpty: true}
-		}
-		return core.TranscriptKey{At: now, Action: core.TranscriptClose}
-	case EOF:
-		return core.EOF{At: now}
-	}
-	return nil
-}
-
-// paneEvent is the event for one of the pane's own keys, pressed while
-// it has the keys. The input box never sees it.
-func paneEvent(a core.App, st core.State, k tea.KeyPressMsg, now time.Time, detailMax func() int, askShown func() bool, card func() core.CardScroll) core.PaneKey {
-	if b := a.Board; !b.Items {
-		if b.Input != nil {
-			a, text := ClassifyBoardInput(k)
-			return core.PaneKey{At: now, Action: a, Text: text}
-		}
-		e := core.PaneKey{At: now, Action: ClassifyBoard(k)}
-		if b.Detail {
-			c := card()
-			e.Card = &c
-		}
-		// A yes to a link's question counts only when the frame on
-		// screen shows the link's whole host.
-		if e.Action == core.PaneYes && b.Links != nil && b.Links.Ask != nil {
-			e.Hidden = !askShown()
-		}
-		return e
-	}
-	e := core.PaneKey{At: now, Action: ClassifyPane(k)}
-	if st.Pane.Detail {
-		e.Max = detailMax()
-	}
-	return e
 }
 
 // effect carries out one effect of Reduce.
@@ -543,11 +374,8 @@ func (m *Model) effect(f core.Effect, now time.Time) tea.Cmd {
 // of the role it shows: the one path by which typed text reaches it.
 func (m *Model) syncDraft() {
 	text := m.input.Value()
-	switch {
-	case m.kind == kindHub && m.inputRole != "" && m.hub.DraftOf(m.inputRole).Text != text:
+	if m.kind == kindHub && m.inputRole != "" && m.hub.DraftOf(m.inputRole).Text != text {
 		m.hub = core.SetDraftText(m.hub, m.inputRole, text)
-	case m.kind == kindSingle:
-		m.one.Draft.Text = text
 	}
 }
 
@@ -555,7 +383,7 @@ func (m *Model) syncDraft() {
 // input box when it shows that draft (by box, at the cursor, if given;
 // else by edit on the whole text), and in the core otherwise.
 func (m *Model) editDraft(role string, edit func(string) string, box func()) {
-	if m.kind != kindHub || role == m.inputRole {
+	if role == m.inputRole {
 		if box != nil {
 			box()
 		} else {
@@ -576,7 +404,7 @@ func ahead(text, typed string) string {
 }
 
 // sessionEffect carries out an effect that is about one conversation, and
-// says whether it was one. session is "" against a plain agent.
+// says whether it was one.
 func (m *Model) sessionEffect(session string, f core.Effect) bool {
 	switch f := f.(type) {
 	case core.SendPrompt:
@@ -593,52 +421,6 @@ func (m *Model) sessionEffect(session string, f core.Effect) bool {
 	return true
 }
 
-// print puts the lines that have scrolled off the top of the frame into
-// scrollback. The frame fills all but the last row of the screen, so
-// each line is its own tea.Println (see PrintChunks). The core moves its
-// cursor at once: the frame no longer shows those lines either way.
-// Nothing is printed before the first frame is on screen. The first
-// print starts with a blank line: on a cleared screen the frame starts at
-// the top row and ends one row short of the bottom, and a print scrolls
-// it down there.
-func (m *Model) print(now time.Time) tea.Cmd {
-	if !m.one.State.Ready || m.printing || m.alt || m.back || m.one.State.Transcript.Open {
-		return nil
-	}
-	f := m.frame(now)
-	lines := f.Print
-	if len(lines) > 0 {
-		m.one, _ = core.ReduceSingle(m.one, core.Printed{At: now, Upto: f.PrintTo})
-		if m.one.State.Printed != f.PrintTo {
-			lines = nil // the core refused it; printing would duplicate lines
-		}
-	}
-	if !m.pinned {
-		m.pinned = true
-		lines = append([]string{""}, lines...)
-	}
-	if len(lines) == 0 {
-		return nil
-	}
-	m.printing = true
-	var cmds []tea.Cmd
-	for _, chunk := range PrintChunks(lines, m.h-strings.Count(f.Content, "\n")-1) {
-		cmds = append(cmds, tea.Println(chunk))
-	}
-	cmds = append(cmds, func() tea.Msg { return printedMsg{} })
-	return tea.Sequence(cmds...)
-}
-
-// tick keeps the status line moving while the agent works, and stops when
-// it is idle, so an idle screen is never redrawn.
-func (m *Model) tick(now time.Time) tea.Cmd {
-	if m.ticking || (m.one.State.Phase != core.Busy && m.one.State.Phase != core.Starting) {
-		return nil
-	}
-	m.ticking = true
-	return tea.Tick(tickEvery, func(t time.Time) tea.Msg { return tickMsg(t) })
-}
-
 // MinWidth and MinHeight are the smallest terminal relay-tui draws in,
 // the classic default terminal. On a smaller one it says so, draws
 // nothing else and takes no key but ctrl+c, rather than draw part of a
@@ -648,13 +430,13 @@ const MinWidth, MinHeight = 80, 24
 // tooSmall says the terminal is smaller than relay-tui draws in.
 func (m Model) tooSmall() bool { return m.sized && (m.w < MinWidth || m.h < MinHeight) }
 
-// frameDrawn says View draws the screen's frame: not the connecting line,
-// not the too-small message, and not the transcript view over the pane.
+// frameDrawn says View draws the screen's frame: not the connecting line
+// and not the too-small message.
 // What the core is told of the frame (tellCardDrawn, paneCard) is decided
 // here too, so it cannot say a card is shown when View draws something
 // else.
 func (m Model) frameDrawn() bool {
-	return !m.waiting() && !m.tooSmall() && !m.alt
+	return !m.waiting() && !m.tooSmall()
 }
 
 // waiting says View draws the connecting line: the screen is not known
@@ -666,19 +448,10 @@ func (m Model) waiting() bool { return m.kind == kindUnknown || m.holding }
 // Tea #1802), and printed boxes line up with the input box.
 func (m Model) width() int { return max(m.w-1, 1) }
 
-func (m Model) frame(now time.Time) render.Frame {
-	return render.View(m.one, m.input.View(), NewlineHint(m.caps), now, m.width(), max(m.h, 2))
-}
-
-func (m Model) transcriptFrame(now time.Time) render.TranscriptFrame {
-	return render.TranscriptView(m.one.State, m.one.App.Links, now, m.width(), max(m.h, 2))
-}
-
 func (m Model) View() tea.View {
 	if m.waiting() {
 		// On the alternate screen, so it leaves nothing behind: the hub's
-		// screen replaces it, and against a plain agent leaving it gives
-		// the inline view the terminal as it was.
+		// screen replaces it.
 		v := tea.NewView(connectingLine(len(m.held), m.width()))
 		v.AltScreen = true
 		return v
@@ -688,21 +461,5 @@ func (m Model) View() tea.View {
 		v.AltScreen = true
 		return v
 	}
-	if m.kind == kindHub {
-		return m.hubView(time.Now())
-	}
-	if m.alt {
-		v := tea.NewView(m.transcriptFrame(time.Now()).Content)
-		v.AltScreen = true
-		v.MouseMode = tea.MouseModeCellMotion
-		return v
-	}
-	f := m.frame(time.Now())
-	v := tea.NewView(f.Content)
-	if c := m.input.Cursor(); c != nil && core.SingleSurface(m.one).Kind == core.SurfaceInput {
-		c.Position.X += f.InputX
-		c.Position.Y += f.InputY
-		v.Cursor = c
-	}
-	return v
+	return m.hubView(time.Now())
 }

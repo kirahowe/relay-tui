@@ -9,10 +9,13 @@ import (
 	"github.com/kirahowe/relay-tui/internal/render"
 )
 
-// Hub mode: the agent is relay's hub, and the program is the hub's whole
-// screen. This file is the shell for it. As in the single-session mode,
-// Update turns a message into core events, runs core.ReduceHub, and turns
-// the effects into commands; everything drawn comes from render.HubView.
+// The agent is relay's hub, and the program is the hub's whole screen.
+// This file is the shell for it: Update turns a message into core events,
+// runs core.ReduceHub, and turns the effects into commands; everything
+// drawn comes from render.HubView. Every key becomes a command in
+// core.Classify (the keymap) or one of the classifiers beside it, and the
+// shell turns the command into the event for it; nothing here decides
+// what a key means.
 
 func (m Model) updateHub(msg tea.Msg) (tea.Model, tea.Cmd) {
 	now := m.now()
@@ -114,60 +117,50 @@ func (m *Model) hubKey(k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.Cmd)
 }
 
 // routeKey turns a key press into events for the surface that has the
-// keys, in either mode, classifying it against that surface's keys and
-// no other. The core decides the surface (core.HubSurface,
-// core.SingleSurface), and drops whatever event it does not take, so a
-// key can only act where it is drawn to.
+// keys, classifying it against that surface's keys and no other. The core
+// decides the surface (core.HubSurface), and drops whatever event it does
+// not take, so a key can only act where it is drawn to.
 func (m *Model) routeKey(surf core.Surface, k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.Cmd) {
 	m.keysTo = surf
 	one := func(e core.Event) ([]core.Event, tea.Cmd) { return []core.Event{e}, nil }
-	a, index := ClassifyMoving(k)
 	switch surf.Kind {
 	case core.SurfaceHelp:
 		// Any key closes the list of keys, and does only that: the list
 		// covers what the key would act on.
 		return one(core.ToggleHelp{At: now})
 	case core.SurfaceEnd:
-		if answered, yes := ClassifyEnd(k); answered {
+		if answered, yes := core.ClassifyEnd(k.String()); answered {
 			return one(core.ConfirmEnd{At: now, Yes: yes})
 		}
 		return nil, nil
-	case core.SurfaceTranscript:
-		return one(m.transcriptKey(k, m.input.Value() == "", now))
 	case core.SurfaceArchive, core.SurfaceLinkAsk:
 		// The pane's two questions answer alike: y is yes.
 		return one(m.archiveKey(k, now))
 	case core.SurfaceReadyLinkAsk:
-		a := ClassifyReadyAsk(k)
+		a := core.ClassifyReadyAsk(k.String())
 		return one(core.ReadyKey{At: now, Action: a, Hidden: a == core.ReadyYes && !m.hubFrame(now).AskShown})
 	case core.SurfaceReady:
 		if k.String() == "R" && !m.hub.Ready.Help {
 			return one(core.ReadyOpen{At: now})
 		}
-		a, text := ClassifyReady(k)
+		a, text := core.ClassifyReady(k.String())
 		f := m.hubFrame(now)
 		return one(core.ReadyKey{At: now, Action: a, Text: text, Top: f.Top, Max: f.Max, Page: f.Page})
 	case core.SurfaceReadyInput:
-		a, text := ClassifyReadyInput(k)
+		a, text := core.ClassifyReadyInput(k.String(), typedText(k))
 		return one(core.ReadyKey{At: now, Action: a, Text: text})
 	case core.SurfaceInput:
 		return m.typingKey(k, now)
 	case core.SurfaceEditor:
 		return one(m.editorKey(k, now))
 	case core.SurfacePane:
-		if m.kind == kindHub {
-			return m.pageKey(k, now)
-		}
-		return m.paneMoving(k, a, index, now)
+		return m.pageKey(k, now)
 	case core.SurfaceList:
 		return one(m.boxKey(core.KeysList, k, now))
 	case core.SurfaceOuter:
 		return one(m.boxKey(core.KeysOuter, k, now))
 	}
-	if m.kind == kindHub {
-		return one(m.boxKey(core.KeysConversation, k, now))
-	}
-	return one(m.singleConvKey(k, a, now))
+	return one(m.boxKey(core.KeysConversation, k, now))
 }
 
 // archiveKey is the event for a key pressed while the pane asks whether
@@ -178,11 +171,7 @@ func (m *Model) archiveKey(k tea.KeyPressMsg, now time.Time) core.Event {
 	case "y", "Y":
 		// A yes to a link's question counts only when the frame on screen
 		// shows the link's whole host.
-		kind := core.HubSurface(m.hub).Kind
-		if m.kind != kindHub {
-			kind = core.SingleSurface(m.one).Kind
-		}
-		hidden := kind == core.SurfaceLinkAsk && !m.paneAskShown(now)
+		hidden := core.HubSurface(m.hub).Kind == core.SurfaceLinkAsk && !m.paneAskShown(now)
 		return core.PaneKey{At: now, Action: core.PaneYes, Hidden: hidden}
 	case "ctrl+c":
 		return m.paneCtrlC(now)
@@ -313,38 +302,6 @@ func (m *Model) pageKey(k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.Cmd
 	return one(e)
 }
 
-// singleConvKey is the event for a key pressed while moving in the
-// conversation against a single agent. The conversation is printed into
-// the terminal's scrollback, so the terminal scrolls it, and ctrl+t or
-// ctrl+o opens the transcript.
-func (m *Model) singleConvKey(k tea.KeyPressMsg, a MoveAction, now time.Time) core.Event {
-	switch a {
-	case MoveLeft:
-		return core.Move{At: now, Delta: -1} // the edge: nothing
-	case MoveRight:
-		return core.Move{At: now, Delta: 1}
-	case MoveEnter, MoveType:
-		return core.Type{At: now}
-	case MoveTools:
-		return core.ShowTools{At: now}
-	case MoveThinking:
-		return core.ShowThinking{At: now}
-	case MoveHelp:
-		return core.ToggleHelp{At: now}
-	case MoveInterrupt:
-		return core.Interrupt{At: now, InputEmpty: true}
-	case MoveEOF:
-		if m.input.Value() == "" {
-			return core.EOF{At: now}
-		}
-	default:
-		if printable(k) {
-			return core.Unbound{At: now}
-		}
-	}
-	return nil
-}
-
 // editorKey is the event for a key pressed while the board's one-line
 // editor is open: it types, deletes, sends or cancels, and nothing else.
 // Ctrl-C stops a running turn, and otherwise cancels the editor.
@@ -352,7 +309,7 @@ func (m *Model) editorKey(k tea.KeyPressMsg, now time.Time) core.Event {
 	if k.String() == "ctrl+c" {
 		return m.paneCtrlC(now)
 	}
-	a, text := ClassifyBoardInput(k)
+	a, text := core.ClassifyEditor(k.String(), typedText(k))
 	return core.PaneKey{At: now, Action: a, Text: text}
 }
 
@@ -367,163 +324,93 @@ func (m *Model) paneCtrlC(now time.Time) core.Event {
 
 // paneState is the conversation the pane is drawn with: the one on
 // screen, or none.
-func (m Model) paneState() core.State {
-	if m.kind == kindHub {
-		return m.focusedState()
-	}
-	return m.one.State
-}
+func (m Model) paneState() core.State { return m.focusedState() }
 
-// hubScroll is the event for a page key, which scrolls the conversation
-// whatever has the keys in it, or nil for any other key.
-func (m *Model) hubScroll(k tea.KeyPressMsg, now time.Time) core.Event {
-	switch k.String() {
-	case "pgup":
-		if m.hub.App.Board.OpenPage() != nil {
-			return core.OpenConversation{At: now}
-		}
-		return m.scroll(core.TranscriptPageUp, now)
-	case "pgdown":
-		return m.scroll(core.TranscriptPageDown, now)
-	}
-	return nil
-}
-
-// typingKey turns a key pressed while typing into events, or gives it to
-// the input box. It serves both modes: against a single agent there is
-// no role to jump to and no conversation to start.
+// typingKey turns a key pressed while typing in the chat box into events,
+// or gives it to the input box. Only the keys the keymap names are taken
+// from it: everything else is typed.
 func (m *Model) typingKey(k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.Cmd) {
 	one := func(e core.Event) ([]core.Event, tea.Cmd) { return []core.Event{e}, nil }
 	empty := m.input.Value() == ""
-	a, index := Classify(k, empty)
-	switch a {
-	case Send:
+	cmd, index := core.Classify(core.KeysTyping, k.String())
+	switch cmd {
+	case core.CmdSend:
 		text := m.input.Value()
 		if isBlank(text) {
-			if m.kind == kindHub && m.hub.ChatRole() != "" && m.hub.ConvOf(m.hub.ChatRole()) == nil {
+			if m.hub.ChatRole() != "" && m.hub.ConvOf(m.hub.ChatRole()) == nil {
 				return one(core.StartConversation{At: now})
 			}
 			return nil, nil
 		}
 		m.input.Reset()
 		return one(core.Submit{At: now, Text: text})
-	case Newline:
+	case core.CmdNewline:
 		m.input.InsertString("\n")
 		return nil, nil
-	case Interrupt:
-		idle := m.one.State.Phase == core.Idle
-		if m.kind == kindHub {
-			c := m.hub.ConvOf(m.hub.ChatRole())
-			idle = c == nil || c.State.Phase == core.Idle
-		}
-		if idle && !empty {
+	case core.CmdInterrupt:
+		c := m.hub.ConvOf(m.hub.ChatRole())
+		if (c == nil || c.State.Phase == core.Idle) && !empty {
 			m.input.Reset() // like a shell: Ctrl-C clears the line
 		}
 		return one(core.Interrupt{At: now, InputEmpty: empty})
-	case EOF:
-		return one(core.EOF{At: now})
-	case ShowTools:
+	case core.CmdEOF:
+		if empty {
+			return one(core.EOF{At: now})
+		}
+	case core.CmdTools:
 		return one(core.ShowTools{At: now})
-	case ShowThinking:
+	case core.CmdThinking:
 		return one(core.ShowThinking{At: now})
-	case Help:
-		return one(core.ToggleHelp{At: now})
-	case StopTyping:
-		return one(core.StopTyping{At: now})
-	case Jump:
-		if m.kind == kindHub {
-			return one(core.FocusIndex{At: now, Index: index})
-		}
-		return nil, nil
-	}
-	if m.kind == kindHub {
-		if e := m.hubScroll(k, now); e != nil {
-			return one(e)
-		}
-	}
-	var cmd tea.Cmd
-	m.input, cmd = m.input.Update(k)
-	return nil, cmd
-}
-
-// paneMoving turns a key pressed while moving in the pane into events:
-// the keys that move between columns and roles, then the pane's own. Its
-// editor and its question are surfaces of their own (editorKey,
-// archiveKey).
-func (m *Model) paneMoving(k tea.KeyPressMsg, a MoveAction, index int, now time.Time) ([]core.Event, tea.Cmd) {
-	one := func(e core.Event) ([]core.Event, tea.Cmd) { return []core.Event{e}, nil }
-	app := m.app()
-	if a.Global() && !((a == MoveLeft || a == MoveRight) && core.PaneSideKeys(app)) {
-		switch a {
-		case MoveLeft:
-			return one(core.Move{At: now, Delta: -1})
-		case MoveRight:
-			return one(core.Move{At: now, Delta: 1})
-		case MoveType:
-			return one(core.Type{At: now})
-		case MoveJump:
-			if m.kind == kindHub {
-				return one(core.FocusIndex{At: now, Index: index})
-			}
-			return nil, nil
-		case MoveHelp:
+	case core.CmdHelp:
+		if empty {
 			return one(core.ToggleHelp{At: now})
-		case MoveReady:
-			if m.kind == kindHub {
-				return one(core.ReadyOpen{At: now})
-			}
-			return nil, nil
-		case MoveInterrupt:
-			return one(core.Interrupt{At: now, InputEmpty: true})
-		case MoveEOF:
-			if m.input.Value() == "" {
-				return one(core.EOF{At: now})
-			}
-			return nil, nil
 		}
+	case core.CmdBack:
+		return one(core.StopTyping{At: now})
+	case core.CmdJump:
+		return one(core.FocusIndex{At: now, Index: index})
+	case core.CmdPageUp, core.CmdPageDown:
+		return one(m.pageScroll(cmd, now))
 	}
-	e := paneEvent(app, m.paneState(), k, now, func() int { return m.paneDetailMax(now) }, func() bool { return m.paneAskShown(now) }, func() core.CardScroll { return m.paneCard(now) })
-	if e.Action == core.PaneOther && printable(k) {
-		return []core.Event{e, core.Unbound{At: now}}, nil
-	}
-	return one(e)
+	var tcmd tea.Cmd
+	m.input, tcmd = m.input.Update(k)
+	return nil, tcmd
 }
 
-// app is the connection's state, in either mode.
-func (m Model) app() core.App {
-	if m.kind == kindHub {
-		return m.hub.App
+// pageScroll is the event for pgup or pgdown while typing, which scroll
+// the conversation: under an open page, pgup opens the whole conversation.
+func (m *Model) pageScroll(cmd core.Cmd, now time.Time) core.Event {
+	if cmd == core.CmdPageUp {
+		if m.hub.App.Board.OpenPage() != nil {
+			return core.OpenConversation{At: now}
+		}
+		return m.scroll(core.TranscriptPageUp, now)
 	}
-	return m.one.App
+	return m.scroll(core.TranscriptPageDown, now)
 }
 
-// paneDetailMax is how far the pane's detail view scrolls, as drawn.
+// typedText is the text a key types, or "" for one that types nothing.
+func typedText(k tea.KeyPressMsg) string {
+	if printable(k) {
+		return k.Text
+	}
+	return ""
+}
+
+// app is the connection's state.
+func (m Model) app() core.App { return m.hub.App }
+
 // paneCard is the open card in the pane as drawn.
 func (m Model) paneCard(now time.Time) core.CardScroll {
 	if !m.frameDrawn() {
 		return core.CardScroll{} // nothing of the card is on the screen
 	}
-	if m.kind == kindHub {
-		return m.hubFrame(now).Card
-	}
-	return m.frame(now).Card
+	return m.hubFrame(now).Card
 }
 
 // paneAskShown says the frame on screen shows the whole host of the link
 // the board's question is about.
-func (m Model) paneAskShown(now time.Time) bool {
-	if m.kind == kindHub {
-		return m.hubFrame(now).AskShown
-	}
-	return m.frame(now).AskShown
-}
-
-func (m Model) paneDetailMax(now time.Time) int {
-	if m.kind == kindHub {
-		return m.hubFrame(now).DetailMax
-	}
-	return m.frame(now).DetailMax
-}
+func (m Model) paneAskShown(now time.Time) bool { return m.hubFrame(now).AskShown }
 
 func isBlank(s string) bool {
 	for _, r := range s {

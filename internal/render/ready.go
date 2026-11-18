@@ -229,13 +229,6 @@ func readyRows(r core.Ready, live core.Links, now time.Time, width int) (rows []
 	return rows, first, last
 }
 
-// readyWindow is the rows to show in room rows with the selected item in
-// view: as much of what is above it as fits.
-func readyWindow(rows []string, first, last []int, sel, room int) []string {
-	out, _ := readyWindowAt(rows, first, last, sel, room)
-	return out
-}
-
 // readyWindowAt is readyWindow and the index of the first row it shows.
 func readyWindowAt(rows []string, first, last []int, sel, room int) ([]string, int) {
 	if len(rows) == 0 || room <= 0 {
@@ -515,7 +508,7 @@ func readyScreen(h core.Hub, now time.Time, width, height int) HubFrame {
 	}
 	rows = append(rows, status...)
 	typing := r.Input != nil
-	rows = append(rows, modeRow(!typing, readyHint(r, live), width))
+	rows = append(rows, readyModeRow(typing, readyHint(r, live), width))
 	for i := range rows {
 		rows[i] = truncate(rows[i], width)
 	}
@@ -569,4 +562,17 @@ func btoi(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// readyModeRow is the row of keys along the bottom of the ready view, led by
+// the mode: moving through the list, or typing a reply.
+func readyModeRow(typing bool, keys string, width int) string {
+	tag := " " + styled(bold, Mode(!typing)) + " "
+	if typing {
+		tag += styled(bold, "a reply") + styled(faint, ":") + " "
+	}
+	if keys == "" {
+		return truncate(tag, width)
+	}
+	return tag + hintRow(keys, max(width-Method.StringWidth(tag), 1))
 }

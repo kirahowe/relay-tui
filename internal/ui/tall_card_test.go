@@ -38,13 +38,13 @@ func tallHub(t tb, ops *[]core.CardOp, width, height int, cards ...core.Card) Mo
 	t.Helper()
 	now := time.Now()
 	roles := []core.Role{{ID: "dev", Title: "Dev", Conv: &core.RosterConv{Session: "s1", Turn: core.TurnIdle}}}
-	m := update(New(opConn{ops: ops}, "").Open("dev"), tea.WindowSizeMsg{Width: width, Height: height},
+	m := update(New(opConn{ops: ops}).Open("dev"), tea.WindowSizeMsg{Width: width, Height: height},
 		ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: roles}),
 		ev(core.Attached{At: now, Role: "dev", Session: "s1"}),
 		ev(core.CardsLoaded{At: now, Rev: 9, Cards: cards, Pages: boardOnly(cards)}),
-		// esc stops typing, h goes to the pages box, enter goes in, enter
-		// opens the board, and enter opens its first card.
-		tea.KeyPressMsg{Code: tea.KeyEscape}, letter('h'), tea.KeyPressMsg{Code: tea.KeyEnter},
+		// i types, esc stops typing, h goes to the pages box, enter goes
+		// in, enter opens the board, and enter opens its first card.
+		letter('i'), tea.KeyPressMsg{Code: tea.KeyEscape}, letter('h'), tea.KeyPressMsg{Code: tea.KeyEnter},
 		tea.KeyPressMsg{Code: tea.KeyEnter}, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !m.hub.App.PaneFocus || !m.hub.App.Board.Detail {
 		t.Fatalf("no open card: pane %v detail %v", m.hub.App.PaneFocus, m.hub.App.Board.Detail)
@@ -61,25 +61,9 @@ func boardOnly(cards []core.Card) []core.Page {
 	return []core.Page{{ID: "board", Kind: core.PageBoard, Title: core.CardText{Text: "Board"}, Cards: ids}}
 }
 
-// tallSingle is tallHub against a single agent.
-func tallSingle(t tb, ops *[]core.CardOp, width, height int, cards ...core.Card) Model {
-	t.Helper()
-	now := time.Now()
-	m := update(New(opConn{ops: ops}, ""), tea.WindowSizeMsg{Width: width, Height: height}, ev(core.Connected{At: now}),
-		ev(core.CardsLoaded{At: now, Rev: 9, Cards: cards}),
-		tea.KeyPressMsg{Code: tea.KeyEscape}, letter('l'), tea.KeyPressMsg{Code: tea.KeyEnter})
-	if !m.one.App.PaneFocus || !m.one.App.Board.Detail {
-		t.Fatalf("no open card: pane %v detail %v", m.one.App.PaneFocus, m.one.App.Board.Detail)
-	}
-	return m
-}
-
 // screen is what the model draws, as plain text.
 func screen(m Model) string {
-	if m.kind == kindHub {
-		return ansi.Strip(m.hubFrame(m.now()).Content)
-	}
-	return ansi.Strip(m.frame(m.now()).Content)
+	return ansi.Strip(m.hubFrame(m.now()).Content)
 }
 
 // tallNote is a note of n numbered lines.
@@ -137,7 +121,7 @@ func tallSurface(t tb, id int64, gaps []int, tail int) core.Card {
 // last line with the keys. Before relay#110 down stayed on the title and
 // the window never moved.
 func TestATallNoteCanBeReadToItsLastLine(t *testing.T) {
-	for _, mode := range []string{"hub", "narrow hub", "single", "narrow single"} {
+	for _, mode := range []string{"hub", "narrow hub"} {
 		t.Run(mode, func(t *testing.T) { readTallNote(t, mode) })
 	}
 }
@@ -152,7 +136,7 @@ func readTallNote(t *testing.T, mode string) {
 	if strings.HasSuffix(mode, "hub") {
 		m = tallHub(t, &ops, width, 24, tallNote(1, 60))
 	} else {
-		m = tallSingle(t, &ops, width, 24, tallNote(1, 60))
+		m = tallHub(t, &ops, width, 24, tallNote(1, 60))
 	}
 	if strings.Contains(screen(m), "line 060") {
 		t.Fatal("the test needs a note taller than the pane")
@@ -325,7 +309,7 @@ func TestXOnABoxScrolledAwayBringsItBack(t *testing.T) {
 // second x ticks it.
 func TestXBringsABoxBackOnAShortPane(t *testing.T) {
 	var ops []core.CardOp
-	m := tallSingle(t, &ops, 80, 24, tallSurface(t, 1, []int{0}, 60))
+	m := tallHub(t, &ops, 80, 24, tallSurface(t, 1, []int{0}, 60))
 	m = update(m, tea.KeyPressMsg{Code: tea.KeyTab}, tea.KeyPressMsg{Code: tea.KeyPgDown}, tea.KeyPressMsg{Code: tea.KeyPgDown})
 	if strings.Contains(screen(m), "box 00") {
 		t.Fatal("the test needs the box off the screen")
@@ -343,7 +327,7 @@ func TestTabMovesThroughTheLinks(t *testing.T) {
 	c.Note.Text, c.Note.Outsider = "see hxxps://two[.]example/ and hxxps://three[.]example/", true
 	c.Links = []core.Link{{Address: "https://two.example/", Shown: "hxxps://two[.]example/"}, {Address: "https://three.example/", Shown: "hxxps://three[.]example/"}}
 	var ops []core.CardOp
-	m := tallSingle(t, &ops, 100, 30, c)
+	m := tallHub(t, &ops, 100, 30, c)
 	m = update(m, tea.KeyPressMsg{Code: 'L', Text: "L", Mod: tea.ModShift})
 	if m.app().Board.Links == nil {
 		t.Fatalf("no list of links:\n%s", screen(m))
@@ -367,7 +351,7 @@ func TestACellBelowTheWindowIsNotMarked(t *testing.T) {
 		c.Columns = append(c.Columns, core.CardElem{ID: i + 1, CardText: core.CardText{Text: fmt.Sprintf("Week%02d", i+1), Rev: 1}})
 	}
 	var ops []core.CardOp
-	m := tallSingle(t, &ops, 80, 24, c)
+	m := tallHub(t, &ops, 80, 24, c)
 	m = update(m, tea.KeyPressMsg{Code: tea.KeyDown}, tea.KeyPressMsg{Code: tea.KeyRight})
 	before := screen(m)
 	if strings.Contains(before, "Week02") {
@@ -383,12 +367,9 @@ func TestACellBelowTheWindowIsNotMarked(t *testing.T) {
 // of relay#110 found the hub cutting a pane at 170 by 2 after the pane
 // had drawn a box, which x then ticked.
 func TestATerminalTooSmallTakesNoKeys(t *testing.T) {
-	for _, mode := range []string{"hub", "single"} {
+	for _, mode := range []string{"hub"} {
 		var ops []core.CardOp
 		build := tallHub
-		if mode == "single" {
-			build = tallSingle
-		}
 		m := build(t, &ops, 170, 30, tallSurface(t, 1, []int{0}, 0))
 		m = update(m, tea.KeyPressMsg{Code: tea.KeyTab})
 		for _, size := range [][2]int{{170, 2}, {79, 30}, {170, 23}} {
@@ -564,7 +545,7 @@ func TestAButtonIsNotShownWhileTheTerminalIsTooSmall(t *testing.T) {
 			card := tallButtons(t, 1, 2, 0)
 			m := tallHub(t, &ops, 170, 40, card)
 			if mode == "single" {
-				m = tallSingle(t, &ops, 170, 40, card)
+				m = tallHub(t, &ops, 170, 40, card)
 			}
 			m = update(m, tea.KeyPressMsg{Code: tea.KeyTab})
 			time.Sleep(core.ArmDelay + 100*time.Millisecond)

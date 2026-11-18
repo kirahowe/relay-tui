@@ -14,11 +14,58 @@ import (
 // on each side.
 func framed(width int) int { return max(width-4, 1) }
 
+// focusKind is how a box is drawn by what the keys do in it. The border
+// carries it by shape as well as by colour, so it shows on a terminal with
+// no colours, in a light or a dark theme: a quiet rounded frame when the
+// keys are elsewhere, a heavy frame when they are in the box moving, and a
+// double frame when they are typing in it.
+type focusKind int
+
+const (
+	focusNone focusKind = iota
+	focusMoving
+	focusTyping
+)
+
+// frameGlyphs are the characters of a frame: its corners, and the rules
+// and bars of its sides.
+type frameGlyphs struct{ tl, tr, bl, br, h, v string }
+
+func glyphsOf(k focusKind) frameGlyphs {
+	switch k {
+	case focusMoving:
+		return frameGlyphs{"┏", "┓", "┗", "┛", "━", "┃"}
+	case focusTyping:
+		return frameGlyphs{"╔", "╗", "╚", "╝", "═", "║"}
+	}
+	return frameGlyphs{"╭", "╮", "╰", "╯", "─", "│"}
+}
+
 // panel draws lines in a frame exactly width wide and height tall. title
 // and right sit in the top border, foot in the bottom one; all three are
 // styled already. Lines are cut or padded to the inside width, and there
-// are always height-2 of them, blank at the end.
+// are always height-2 of them, blank at the end. focus draws the frame in
+// the accent colour; the boxes of the screen use panelAs, which also
+// changes its shape.
 func panel(title, right, foot string, lines []string, width, height int, focus bool) []string {
+	bc := faint
+	if focus {
+		bc = accent
+	}
+	return framed2(title, right, foot, lines, width, height, bc, glyphsOf(focusNone))
+}
+
+// panelAs is panel for a box of the screen: its frame says, by colour and
+// by shape, whether the keys are outside it, in it moving, or typing in it.
+func panelAs(title, right, foot string, lines []string, width, height int, kind focusKind) []string {
+	bc := faint
+	if kind != focusNone {
+		bc = accent | bold
+	}
+	return framed2(title, right, foot, lines, width, height, bc, glyphsOf(kind))
+}
+
+func framed2(title, right, foot string, lines []string, width, height int, bc style, g frameGlyphs) []string {
 	if !boxed(width) || height < 2 {
 		out := make([]string, 0, height)
 		for i := 0; i < height; i++ {
@@ -30,23 +77,19 @@ func panel(title, right, foot string, lines []string, width, height int, focus b
 		}
 		return out
 	}
-	bc := faint
-	if focus {
-		bc = accent
-	}
 	inner := framed(width)
-	top := styled(bc, "╭─")
+	top := styled(bc, g.tl+g.h)
 	if title != "" {
 		top += " " + truncate(title, max(width-6, 1)) + " "
 	}
-	end := styled(bc, "╮")
+	end := styled(bc, g.tr)
 	if right != "" {
 		r := truncate(right, max(width-Method.StringWidth(top)-6, 0))
 		if r != "" {
-			end = " " + r + " " + styled(bc, "─╮")
+			end = " " + r + " " + styled(bc, g.h+g.tr)
 		}
 	}
-	out := []string{edge(top, end, bc, width)}
+	out := []string{edge(top, end, bc, g.h, width)}
 	for i := 0; i < height-2; i++ {
 		l := ""
 		if i < len(lines) {
@@ -54,19 +97,20 @@ func panel(title, right, foot string, lines []string, width, height int, focus b
 		}
 		l = truncate(l, inner)
 		l += strings.Repeat(" ", max(inner-Method.StringWidth(l), 0))
-		out = append(out, styled(bc, "│")+" "+l+sgr(0)+" "+styled(bc, "│"))
+		out = append(out, styled(bc, g.v)+" "+l+sgr(0)+" "+styled(bc, g.v))
 	}
-	bottom := styled(bc, "╰")
+	bottom := styled(bc, g.bl)
 	if foot != "" {
-		bottom = styled(bc, "╰─") + " " + truncate(foot, max(width-6, 1)) + " "
+		bottom = styled(bc, g.bl+g.h) + " " + truncate(foot, max(width-6, 1)) + " "
 	}
-	return append(out, edge(bottom, styled(bc, "╯"), bc, width))
+	return append(out, edge(bottom, styled(bc, g.br), bc, g.h, width))
 }
 
-// edge fills a border row between left and right with ─ in style bc.
-func edge(left, right string, bc style, width int) string {
+// edge fills a border row between left and right with the rule h in
+// style bc.
+func edge(left, right string, bc style, h string, width int) string {
 	n := width - Method.StringWidth(left) - Method.StringWidth(right)
-	return left + styled(bc, strings.Repeat("─", max(n, 0))) + right
+	return left + styled(bc, strings.Repeat(h, max(n, 0))) + right
 }
 
 // barRow is a row of a panel tinted edge to edge, as a selection is: line
@@ -116,12 +160,6 @@ func block(lines []string, width int) []string {
 		out = append(out, pad(l))
 	}
 	return append(out, pad(""))
-}
-
-// chip is a key as a hint shows it on its own: the key in the accent
-// colour on a tint, then what it does.
-func chip(key, what string) string {
-	return styled(accent|chipBg, " "+key+" ") + styled(faint, " "+what)
 }
 
 // styleKeys styles a hint written "key what · key what": each key in the

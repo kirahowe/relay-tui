@@ -36,7 +36,7 @@ func replay(t *testing.T, name string, check func(line int, s core.State)) core.
 		}
 		s, _ = core.Reduce(s, core.Printed{At: t0, Upto: core.Cursor{Entry: n}})
 	}
-	feed(core.Connected{At: t0, Agent: "agentloop"})
+	feed(core.ConvAttached{At: t0})
 	feed(core.TerminalReady{At: t0})
 	feed(core.Submit{At: t0, Text: "hi"})
 	for i, e := range events {
@@ -49,7 +49,6 @@ func replay(t *testing.T, name string, check func(line int, s core.State)) core.
 }
 
 func TestAgentloopFixtures(t *testing.T) {
-	banner := core.Entry{Kind: core.Banner, Title: "agentloop", Text: "agentloop", Final: true}
 	user := core.Entry{Kind: core.User, Text: "hi", Final: true}
 	agent := func(id, text string) core.Entry {
 		return core.Entry{Kind: core.Agent, ID: id, Text: text, Final: true}
@@ -60,18 +59,18 @@ func TestAgentloopFixtures(t *testing.T) {
 			ID: "call_1", Name: "echo", Title: `echo {"text":"hi"}`, Status: st, Input: `{"text":"hi"}`, Output: output}}}
 	}
 	cases := map[string][]core.Entry{
-		"simple_reply":       {banner, user, {Kind: core.Thought, ID: "a3", Text: "The user said hi.", Final: true}, agent("a3", "Hello there.")},
-		"tool_loop":          {banner, user, agent("a3", "Let me echo that."), echo(core.OK, "echo: hi"), agent("a7", "It said hi.")},
-		"retry_then_success": {banner, user, agent("a4", "Sorry for the wait.")},
-		"model_error": {banner, user,
+		"simple_reply":       {user, {Kind: core.Thought, ID: "a3", Text: "The user said hi.", Final: true}, agent("a3", "Hello there.")},
+		"tool_loop":          {user, agent("a3", "Let me echo that."), echo(core.OK, "echo: hi"), agent("a7", "It said hi.")},
+		"retry_then_success": {user, agent("a4", "Sorry for the wait.")},
+		"model_error": {user,
 			{Kind: core.Note, Text: "! The model call failed: unauthorized", Detail: "invalid x-api-key", Final: true},
 			note("error: unauthorized (401): invalid x-api-key")},
-		"cancelled_call": {banner, user, agent("a3", "Running it."),
+		"cancelled_call": {user, agent("a3", "Running it."),
 			echo(core.Failed, "The run stopped while this call was running, so it may or may not have taken effect. It was not run again."),
 			note("[cancelled]")},
-		"refusal": {banner, user, agent("a3", "I can't help with that.\n\n"),
+		"refusal": {user, agent("a3", "I can't help with that.\n\n"),
 			agent("a3", "The request was declined by the safety system."), note("[refusal]")},
-		"turn_limit": {banner, user, echo(core.OK, "echo: hi"), note("[max turn requests]")},
+		"turn_limit": {user, echo(core.OK, "echo: hi"), note("[max turn requests]")},
 	}
 	files, _ := filepath.Glob(filepath.Join("..", "..", "testdata", "agentloop", "*.jsonl"))
 	if len(files) != len(cases) {
@@ -118,7 +117,7 @@ func TestReplayLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, _ := core.Reduce(core.State{}, core.Connected{At: t0})
+	s, _ := core.Reduce(core.State{}, core.ConvAttached{At: t0})
 	s, _ = core.Reduce(s, core.Submit{At: t0, Text: "go"})
 	var seen []core.Labels
 	for _, e := range events {

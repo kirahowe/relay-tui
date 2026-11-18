@@ -45,6 +45,9 @@ func TestSharedTableThroughTheConnection(t *testing.T) {
 	a := &Agent{emit: func(e core.Event) {
 		mu.Lock()
 		defer mu.Unlock()
+		if r, ok := e.(core.Routed); ok {
+			e = r.Event // a session's events are wrapped with its id
+		}
 		events = append(events, e)
 		if c, ok := e.(core.TextChunk); ok && c.Text == "end" {
 			close(end)

@@ -24,16 +24,16 @@ import (
 // before its process tree is killed.
 const ShutdownGrace = 3 * time.Second
 
-// Agent is one agent process. Against a plain agent it has one session.
-// Against relay's hub (initialize carries _meta["relay/hub"]) it has as
-// many as the client attaches to, and every event it emits for one is
-// wrapped in core.Routed with its session id.
+// Agent is one agent process, relay's hub (initialize carries
+// _meta["relay/hub"]). It has as many sessions as the client attaches to,
+// and every event it emits for one is wrapped in core.Routed with its
+// session id. Any other agent is refused at the handshake (core.NotHub):
+// relay-tui is a client of relay's hub and of nothing else.
 type Agent struct {
-	proc    *stdio.ClientProcess
-	emit    func(core.Event)
-	dir     string
-	session acp.SessionId // set before Connected is emitted; unused in hub mode
-	hub     bool          // set before HubConnected is emitted
+	proc *stdio.ClientProcess
+	emit func(core.Event)
+	dir  string
+	hub  bool // set before HubConnected is emitted
 
 	mu sync.Mutex
 
@@ -45,10 +45,10 @@ type Agent struct {
 
 // Start launches command in dir and begins the handshake in the
 // background. emit receives every event, from any goroutine, in order for
-// each source; it may block (it does: Bubble Tea's Send). Against a
-// plain agent Connected follows the session; against relay's hub
-// HubConnected follows initialize's answer. AgentExited follows a failed
-// handshake or the process ending.
+// each source; it may block (it does: Bubble Tea's Send). Against relay's
+// hub HubConnected follows initialize's answer; against any other agent,
+// NotHub does. AgentExited follows a failed handshake or the process
+// ending.
 func Start(command []string, dir string, stderr io.Writer, emit func(core.Event)) (*Agent, error) {
 	if len(command) == 0 {
 		return nil, errors.New("no agent command")
@@ -87,7 +87,7 @@ func Start(command []string, dir string, stderr io.Writer, emit func(core.Event)
 		})
 	}
 	go func() {
-		if err := a.handshake(dir); err != nil {
+		if err := a.handshake(); err != nil {
 			exited(fmt.Errorf("handshake: %w", err))
 			_ = proc.Close()
 		}
@@ -96,7 +96,7 @@ func Start(command []string, dir string, stderr io.Writer, emit func(core.Event)
 	return a, nil
 }
 
-func (a *Agent) handshake(dir string) error {
+func (a *Agent) handshake() error {
 	ctx := context.Background()
 	init, err := a.proc.Connection.Initialize(ctx, acp.InitializeRequest{
 		ProtocolVersion:    acp.ProtocolVersion(acp.ProtocolVersionNumber),
@@ -106,19 +106,14 @@ func (a *Agent) handshake(dir string) error {
 	if err != nil {
 		return err
 	}
-	if wire.IsHub(init) {
-		a.hub = true
-		a.emit(wire.HubConnected(init, time.Now()))
-		raw, err := a.call(wire.MethodRoles, struct{}{})
-		a.emit(wire.Roster(raw, err, time.Now()))
+	if !wire.IsHub(init) {
+		a.emit(wire.NotHub(init, time.Now()))
 		return nil
 	}
-	sess, err := a.proc.Connection.NewSession(ctx, acp.NewSessionRequest{Cwd: dir, McpServers: []acp.McpServer{}})
-	if err != nil {
-		return err
-	}
-	a.session = sess.SessionId
-	a.emit(wire.Connected(init, sess, time.Now()))
+	a.hub = true
+	a.emit(wire.HubConnected(init, time.Now()))
+	raw, err := a.call(wire.MethodRoles, struct{}{})
+	a.emit(wire.Roster(raw, err, time.Now()))
 	return nil
 }
 
@@ -135,21 +130,11 @@ func (a *Agent) Prompt(session, text string) {
 	}()
 }
 
-// sid is the session a call is about: the one named, or, in single-session
-// mode, where the name is "", the agent's only one.
-func (a *Agent) sid(session string) acp.SessionId {
-	if session == "" {
-		return a.session
-	}
-	return acp.SessionId(session)
-}
+// sid is the session a call is about.
+func (a *Agent) sid(session string) acp.SessionId { return acp.SessionId(session) }
 
-// route marks an event as belonging to a session, in hub mode. A plain
-// agent has one session, so its events go unwrapped.
+// route marks an event as belonging to a session.
 func (a *Agent) route(id acp.SessionId, e core.Event) core.Event {
-	if !a.hub {
-		return e
-	}
 	return core.Routed{Session: string(id), Event: e}
 }
 

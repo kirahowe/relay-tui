@@ -123,35 +123,12 @@ func HubSurface(h Hub) Surface {
 	return s
 }
 
-// SingleSurface is what has the keys against a single agent: there is
-// no list, and the transcript is an overlay.
-func SingleSurface(x Single) Surface {
-	col := ColumnConversation
-	under := SurfaceConversation
-	switch {
-	case x.State.Transcript.Open && !x.State.Shared:
-		under = SurfaceTranscript
-	case x.App.PaneFocus:
-		col = ColumnPane
-		under = paneSurface(x.App)
-	case !x.App.Moving:
-		under = SurfaceInput
-	}
-	s := Surface{Kind: under, Under: under, Column: col}
-	if x.State.Help {
-		s.Kind = SurfaceHelp
-	}
-	return s
-}
-
 // paneSurface is what has the keys in the pane: its editor, the archive
 // question, the question about a link, or the pane itself, in the order
 // the pane takes a key (see paneKey and boardKey).
 func paneSurface(a App) SurfaceKind {
 	b := a.Board
 	switch {
-	case b.Items:
-		return SurfacePane
 	case b.Input != nil:
 		return SurfaceEditor
 	case b.Confirm != 0:
@@ -190,13 +167,6 @@ func (s Surface) takes(e Event) bool {
 	case Submit, Pasted, StartConversation, StopTyping:
 		return k == SurfaceInput
 	case PaneKey:
-		if e.Action == PaneToggle {
-			// Into or out of the pane, as a column: the shell sends Move,
-			// which is this from the conversation. It types nothing and
-			// answers nothing, and the question or editor in the pane
-			// keeps the keys.
-			return in(SurfaceConversation, SurfaceInput, SurfaceList, SurfacePane)
-		}
 		// The archive question answers y, and cancels on any other key.
 		// So does the question about a link.
 		return in(SurfacePane, SurfaceEditor, SurfaceArchive, SurfaceLinkAsk)
@@ -210,8 +180,6 @@ func (s Surface) takes(e Event) bool {
 		return in(SurfaceConversation, SurfaceList, SurfacePane, SurfaceReady, SurfaceOuter)
 	case ReadyKey:
 		return in(SurfaceReady, SurfaceReadyInput, SurfaceReadyLinkAsk)
-	case Move:
-		return in(SurfaceConversation, SurfaceList, SurfacePane, SurfaceOuter)
 	case Type:
 		return in(SurfaceConversation, SurfaceList, SurfacePane, SurfaceOuter)
 	case FocusIndex:

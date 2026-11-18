@@ -1,9 +1,7 @@
 package render
 
 import (
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,7 +10,6 @@ import (
 	"github.com/charmbracelet/x/exp/golden"
 
 	"github.com/kirahowe/relay-tui/internal/core"
-	"github.com/kirahowe/relay-tui/internal/wire"
 )
 
 var t0 = time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)
@@ -125,123 +122,6 @@ func TestToolLinesGolden(t *testing.T) {
 	full := run(call(core.OK, "roles", "", ""), failed, ok, call(core.Stopped, "echo", "not json", ""))
 	out = append(append(out, ""), entriesAs(nil, []core.Entry{full}, expand{tools: true}, core.Links{}, 60, t0)...)
 	requireGolden(t, strings.Join(out, "\n"))
-}
-
-func TestViewGolden(t *testing.T) {
-	ready, _ := core.Reduce(core.State{}, core.Connected{At: t0})
-	busy, _ := core.Reduce(ready, core.Submit{At: t0, Text: "how big is the repo?"})
-	busy, _ = core.Reduce(busy, core.TextChunk{At: t0, MessageID: "a1", Text: "Let me check. It has **three** packages"})
-	queued, _ := core.Reduce(busy, core.Submit{At: t0, Text: "and the tests?\nall of them"})
-	queued, _ = core.Reduce(queued, core.Submit{At: t0, Text: "thanks"})
-	long, _ := core.Reduce(busy, core.TextChunk{At: t0, MessageID: "a1", Text: "\n\n```\n" + strings.Repeat("line\n", 30)})
-	input := "› " + "\x1b[7m \x1b[m"
-	now := t0.Add(14 * time.Second)
-	cases := map[string]core.State{"idle": ready, "busy": busy, "queued": queued, "long_block": long}
-	for name, s := range cases {
-		t.Run(name, func(t *testing.T) {
-			for _, w := range []int{60, 40} {
-				f := View(core.Single{State: s}, input, "ctrl+j for a new line", now, w, 16)
-				t.Run(strconv.Itoa(w), func(t *testing.T) { requireGolden(t, f.Content) })
-			}
-		})
-	}
-}
-
-// Each agentloop fixture, as it would reach scrollback at 80 columns,
-// then the live view after it.
-func TestAgentloopGolden(t *testing.T) {
-	files, _ := filepath.Glob(filepath.Join("..", "..", "testdata", "agentloop", "*.jsonl"))
-	if len(files) == 0 {
-		t.Fatal("no fixtures")
-	}
-	for _, f := range files {
-		name := strings.TrimSuffix(filepath.Base(f), ".jsonl")
-		t.Run(name, func(t *testing.T) {
-			b, err := os.ReadFile(f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			events, err := wire.Replay(b, t0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			requireGolden(t, scrollback(append([]core.Event{
-				core.Connected{At: t0}, core.TerminalReady{At: t0}, core.Submit{At: t0, Text: "hi"},
-			}, events...), 80))
-		})
-	}
-}
-
-// scrollback runs events through core and lays out a 24-row screen after
-// each, as the shell does, and returns what scrolled into scrollback, a
-// rule, and the final frame.
-func scrollback(events []core.Event, width int) string {
-	var s core.State
-	var out []string
-	for _, e := range events {
-		s, _ = core.Reduce(s, e)
-		f := View(core.Single{State: s}, "› ", "", t0, width, 24)
-		out = append(out, f.Print...)
-		s, _ = core.Reduce(s, core.Printed{At: t0, Upto: f.PrintTo})
-	}
-	return strings.Join(out, "\n") + "\n" + strings.Repeat("~", 20) + "\n" + View(core.Single{State: s}, "› ", "", t0, width, 24).Content
-}
-
-func TestBannerGolden(t *testing.T) {
-	banner := func(title, text string) core.Entry {
-		return core.Entry{Kind: core.Banner, Title: title, Text: text, Final: true}
-	}
-	es := []core.Entry{
-		banner("relay · hub", "agentloop 0.3 · claude-opus-5-5"),
-		banner("", ""),
-		banner("a title much too long to fit in the border of a narrow box", "agentloop 0.3 · a model name that is long"),
-	}
-	var out []string
-	for _, w := range []int{80, 40, 12, 7} {
-		out = append(out, "width "+strconv.Itoa(w)+":")
-		for _, e := range es {
-			out = append(out, Entries(nil, []core.Entry{e}, w, t0)...)
-		}
-	}
-	requireGolden(t, strings.Join(out, "\n"))
-}
-
-// The transcript view of one turn: collapsed, with each kind in full,
-// scrolled, and with the list of keys over it.
-func TestTranscriptGolden(t *testing.T) {
-	ok := core.OK
-	s, _ := core.Reduce(core.State{}, core.Connected{At: t0, Agent: "agentloop"})
-	for _, e := range []core.Event{
-		core.Submit{At: t0, Text: "fix the parser"},
-		core.ThoughtChunk{At: t0, MessageID: "m1", Text: "The lookahead reads one past the end on empty input.\nCheck the tests first."},
-		core.ToolStarted{At: t0, ID: "c1", Name: "read", Input: `{"path":"parser.go"}`, Status: core.Running},
-		core.ToolUpdated{At: t0, ID: "c1", Status: &ok, Output: ptr("package parser\n\nfunc Next() {}")},
-		core.TextChunk{At: t0, MessageID: "m1", Text: "Fixed the off-by-one."},
-		core.PromptDone{At: t0, Stop: core.EndTurn},
-	} {
-		s, _ = core.Reduce(s, e)
-	}
-	cases := []struct {
-		name string
-		tr   core.Transcript
-		help bool
-	}{
-		{"collapsed", core.Transcript{Open: true}, false},
-		{"tools", core.Transcript{Open: true, Tools: true}, false},
-		{"thinking", core.Transcript{Open: true, Thinking: true}, false},
-		{"scrolled", core.Transcript{Open: true, Tools: true, Thinking: true, Scroll: 3}, false},
-		{"help", core.Transcript{Open: true}, true},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			s.Transcript, s.Help = c.tr, c.help
-			requireGolden(t, TranscriptView(s, core.Links{}, t0, 60, 16).Content)
-		})
-	}
-	t.Run("inline_help", func(t *testing.T) {
-		s.Transcript, s.Help = core.Transcript{}, true
-		requireGolden(t, View(core.Single{State: s}, "› ", "ctrl+j for a new line", t0, 60, 18).Content)
-	})
 }
 
 func ptr[T any](v T) *T { return &v }
