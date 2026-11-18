@@ -94,12 +94,13 @@ option, except that on a control scrolled out of view it brings the
 control into view without acting. Ctrl+C stops a running turn.
 
 Typing is never a surprise. It starts in three ways only: Enter on a
-text field (or on a card's title line, which retitles it), `i` from
-anywhere, and the Enter that saves a text field and moves on to another
-text field, which then opens for typing, so a form fills in with Enter
-alone. No letter ever opens an editor: on the board `a`, `A`, `e` and `E`
-only get one ready ("Ready to type new item: enter to type it"), and the
-Enter after them opens it; any other key drops it. Landing on a field with
+text field or on a line of a card that is text you may write (a title, a
+checklist item, a tracker row or column, which Enter edits, and a
+"+ add item", "+ add row" or "+ add column" line, which opens the editor
+for a new one), `i` from anywhere, and the Enter that saves a text field
+and moves on to another text field, which then opens for typing, so a form
+fills in with Enter alone. No letter ever opens an editor, or gets one
+ready: the board's old `a`, `A`, `e` and `E` are gone. Landing on a field with
 j and k, opening a role with Enter, starting relay-tui on a role and going
 to a box with the arrows never start it. j and k at the first or last
 line of a box stop there: they never carry the keys to another box, and
@@ -232,8 +233,8 @@ On a page:
 | `G`, `end` | the last line |
 | `pgup` | scroll a page up |
 | `pgdown` | scroll a page down |
-| `enter` | tick, choose, press, retitle on the title line, or type in the field |
-| `space` | tick, choose, or press |
+| `enter` | edit the title, an item, a row or a column, add on a + add line, or tick, choose, press and type on a control |
+| `space` | tick a box or item, mark a cell, choose, or press |
 | `tab` | the next control |
 | `shift+tab` | the control before |
 | `esc` | out of the page |
@@ -241,10 +242,6 @@ On a page:
 | `1`, `alt+1` | role 1 (2 for 2, up to 9) |
 | `R` | what is ready for you |
 | `r` | load the board again |
-| `a` | get ready to add an item or a row (board); enter then types it |
-| `A` | get ready to add a column (board); enter then types it |
-| `e` | get ready to edit the line (board); enter then types it |
-| `E` | get ready to rename the column (board); enter then types it |
 | `L` | the links in the card |
 | `d` | drop the link (in the links list) |
 | `X` | archive the card, after asking |
@@ -488,11 +485,20 @@ button's id and the rev you saw, and nothing else, and then shows the card
 relay answers with. relay-tui never does what a button says itself: relay
 either sets the box the button names or tells the role that owns the card,
 which costs it a model turn. A press is therefore taken like a yes to an
-archive question: only from a key you pressed live, at least
-`core.ArmDelay` after the focus came to that button on that copy of the
-card, and never from a key held while connecting. Until then the focused
-button reads "ready in a moment" and its frame is faint; once a press is
-taken the frame is lit. A key that comes sooner says so and does nothing:
+archive question: only from a key you pressed live, and only once every
+frame has shown the button whole for `core.ArmDelay` (`Board.WholeSince`,
+kept per button from what the shell reports of each finished frame), and
+never from a key held while connecting. A frame that draws nothing (a
+terminal too small, the connecting line, a card not on the screen) shows no
+button, so it clears the wait of all of them. The wait follows only a role's
+change to the card (relay sends each card `roleRev` next to `rev`, and only
+a role's change moves it, giving the button a new id), so your own saves,
+which move the focus to the next control, and the clearing after a press
+never start it: save the last field and press Enter again at once, and the
+button is pressed. Moving the focus to a button does not start it either,
+and a button that comes back on screen after being scrolled away does. Until the wait is over the
+focused button reads "ready in a moment" and its frame is faint; once a
+press is taken the frame is lit. A key that comes sooner says so and does nothing:
 the word stays on the button. relay answers every press with its state,
 which the page draws beside the button that was pressed, in relay's words
 and never worked out from the keys sent: `Sent to Steward` while the role
@@ -561,16 +567,18 @@ Keys on the board:
   tracker's column in an open tracker card (and do nothing on a page of controls). When a change arrives, the cursor stays on the item,
   row or column it was on. If that one is gone, the cursor stays where it
   was and a note says so.
-- space or enter ticks or unticks the selected item. On a tracker it moves
+- space ticks or unticks the selected item. On a tracker it moves
   the selected cell from open to done to skipped and back to open. On a
   surface card it sends relay the opposite of the selected checkbox's
   value, with the path it is bound to and the rev you saw, or presses
   the selected button (see above; a button's press is armed).
-- In an open card, a adds an item to a checklist or a row to a tracker,
-  and A adds a column.
-- e edits the selected line's text: the title, an item or a row's name.
-  In the list it retitles the selected card. In an open tracker, E
-  renames the selected column. A note's text cannot be edited here.
+- enter on the title, an item or a row edits its text: the title, an item or
+  a row's name. In a tracker each column is a line after the rows, and
+  enter renames it. A checklist ends with a "+ add item" line, and a
+  tracker has "+ add row" after its rows and "+ add column" after its
+  columns: enter on one opens the editor for a new one. Enter on an item
+  edits it and space ticks it, so a stray Enter never ticks. No letter
+  opens an editor. A note's text cannot be edited here.
 - X asks whether to archive the selected card: "Archive “title”?" with
   `y archive · any other key keeps it` in the foot. The question is
   about the card as you saw it: if it changes meanwhile (another device
@@ -893,7 +901,8 @@ time and in order.
 The two questions live in `core/authority.go`. `core.authorityOf` says
 which events need a yes that is live and armed, `App.mayTake` decides
 whether one is taken (a key that was not replayed, on a question that has
-been the surface for `core.ArmDelay`), and `core.Provenance` says in plain
+been the surface for `core.ArmDelay`, or on a button that frames have shown
+whole for that long), and `core.Provenance` says in plain
 words where something came from.
 
 `internal/agent` runs the agent process, and `internal/ui` is the Bubble

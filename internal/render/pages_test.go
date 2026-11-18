@@ -265,7 +265,7 @@ func TestATrackersColumnNamesShowWholeWhenThereIsRoom(t *testing.T) {
 	cols := []string{"Eligibility", "Drafting", "Submitted", "Decision"}
 	c := trackerOf([]string{"Harbor Fund"}, cols)
 	for _, w := range []int{70, 100, 150} {
-		lines, _, _, _ := cardLinesFor(core.Board{}.WithCards(c), c, core.Links{}, w, true, false)
+		lines, _, _, _, _ := cardLinesFor(core.Board{}.WithCards(c), c, core.Links{}, w, true, false)
 		plain := ansi.Strip(strings.Join(lines, "\n"))
 		for _, k := range cols {
 			if !strings.Contains(plain, strings.ToUpper(k)) {
@@ -275,7 +275,7 @@ func TestATrackersColumnNamesShowWholeWhenThereIsRoom(t *testing.T) {
 	}
 	// Too narrow for a grid of whole names, the grid keeps its short names
 	// and nothing is lost: the columns are listed beside each row.
-	lines, _, _, _ := cardLinesFor(core.Board{}.WithCards(c), c, core.Links{}, 30, true, false)
+	lines, _, _, _, _ := cardLinesFor(core.Board{}.WithCards(c), c, core.Links{}, 30, true, false)
 	for _, l := range lines {
 		if Width(l) > 30 {
 			t.Errorf("row %q is wider than 30", ansi.Strip(l))
@@ -287,14 +287,14 @@ func TestATrackerWithColumnsAndNoRowsShowsItsColumns(t *testing.T) {
 	cols := []string{"Eligibility", "Drafting", "Submitted", "Decision"}
 	c := trackerOf(nil, cols)
 	for _, w := range []int{20, 40, 100} {
-		lines, _, _, _ := cardLinesFor(core.Board{}.WithCards(c), c, core.Links{}, w, true, false)
+		lines, _, _, _, _ := cardLinesFor(core.Board{}.WithCards(c), c, core.Links{}, w, true, false)
 		plain := ansi.Strip(strings.Join(lines, "\n"))
 		if strings.Contains(plain, "no rows or columns yet") || !strings.Contains(strings.ToUpper(plain), "ELIGIBILIT") || !strings.Contains(plain, "no rows yet") {
 			t.Errorf("width %d:\n%s", w, plain)
 		}
 	}
 	c = trackerOf(nil, nil)
-	lines, _, _, _ := cardLinesFor(core.Board{}.WithCards(c), c, core.Links{}, 40, true, false)
+	lines, _, _, _, _ := cardLinesFor(core.Board{}.WithCards(c), c, core.Links{}, 40, true, false)
 	if plain := ansi.Strip(strings.Join(lines, "\n")); !strings.Contains(plain, "no rows or columns yet") {
 		t.Errorf("a tracker with neither:\n%s", plain)
 	}

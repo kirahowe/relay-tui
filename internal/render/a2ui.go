@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/kirahowe/relay-tui/internal/a2ui"
 	"github.com/kirahowe/relay-tui/internal/core"
@@ -51,14 +52,6 @@ func surfaceRows(s a2ui.Surface, outsider bool, live core.Links, width int, focu
 	return rows, selA, selB
 }
 
-// surfaceRowsNoted is surfaceRows with a note drawn after each Button, by its
-// component id: relay's word on the press of that button. The notes are text
-// already made safe and styled.
-func surfaceRowsNoted(s a2ui.Surface, outsider bool, live core.Links, width int, focus *a2ui.Focus, notes map[string]string) (rows []string, selA, selB int) {
-	rows, selA, selB, _ = drawSurfaceNoted(s, outsider, live, width, focus, notes)
-	return rows, selA, selB
-}
-
 // surfaceDrawing is surfaceRows and the number of placeholder lines the
 // drawing holds.
 func surfaceDrawing(s a2ui.Surface, outsider bool, live core.Links, width int, focus *a2ui.Focus) (rows []string, selA, selB, placeholders int) {
@@ -72,8 +65,9 @@ func drawSurface(s a2ui.Surface, outsider bool, live core.Links, width int, focu
 	return drawSurfaceNoted(s, outsider, live, width, focus, nil)
 }
 
-// drawSurfaceNoted is drawSurface with notes after the buttons (see
-// surfaceRowsNoted).
+// drawSurfaceNoted is drawSurface with a note drawn after each Button, by
+// its component id: relay's word on the press of that button. The notes are
+// text already made safe and styled.
 func drawSurfaceNoted(s a2ui.Surface, outsider bool, live core.Links, width int, focus *a2ui.Focus, notes map[string]string) (rows []string, selA, selB int, d *surfaceDraw) {
 	width = max(width, 1)
 	d = &surfaceDraw{s: s, outsider: outsider, live: live, focus: focus, notes: notes,
@@ -109,6 +103,41 @@ func fit(lines []string, width int) []string {
 	return lines
 }
 
+// buttonSpan is the rows a, up to z, that Button id drew, counted from the
+// top of the rows of the component being built.
+type buttonSpan struct {
+	id   string
+	a, z int
+}
+
+// shift moves the spans found since mark down by off rows: the component
+// that held them put its own rows above.
+func (d *surfaceDraw) shift(mark, off int) {
+	for i := mark; i < len(d.found); i++ {
+		d.found[i].a += off
+		d.found[i].z += off
+	}
+}
+
+// Buttons is the rows each Button of the drawing took, a up to z, by its
+// id, as the drawing laid them out with the real focus, edit and notes.
+// The first Button drawn under an id has it.
+func (d *surfaceDraw) Buttons() map[string][2]int {
+	var out map[string][2]int
+	for _, f := range d.found {
+		if f.z <= f.a {
+			continue
+		}
+		if out == nil {
+			out = map[string][2]int{}
+		}
+		if _, ok := out[f.id]; !ok {
+			out[f.id] = [2]int{f.a, f.z}
+		}
+	}
+	return out
+}
+
 type surfaceDraw struct {
 	s        a2ui.Surface
 	outsider bool
@@ -116,6 +145,7 @@ type surfaceDraw struct {
 	focus    *a2ui.Focus
 	labels   map[string]bool   // ids of the Texts that are a Button's label
 	notes    map[string]string // words drawn after a Button, by its id
+	found    []buttonSpan      // the rows each Button drew, relative to the rows being built
 
 	budget       int                 // component visits left
 	visits       int                 // component visits so far
@@ -406,7 +436,9 @@ func (d *surfaceDraw) textLines(c a2ui.Component, sc a2ui.Scope, width int) []st
 
 func (d *surfaceDraw) column(c a2ui.Component, sc a2ui.Scope, width, depth int) (out []string, selA, selB int) {
 	for _, k := range d.s.Children(c, sc) {
+		mark := len(d.found)
 		lines, a, b := d.node(k, width, depth+1)
+		d.shift(mark, len(out))
 		if b > a && selB == 0 {
 			selA, selB = len(out)+a, len(out)+b
 		}
@@ -424,8 +456,11 @@ func (d *surfaceDraw) card(c a2ui.Component, sc a2ui.Scope, width, depth int) (o
 		inner = width - 4
 	}
 	var lines []string
+	first := len(d.found)
 	for _, k := range d.s.Children(c, sc) {
+		mark := len(d.found)
 		kl, a, b := d.node(k, inner, depth+1)
+		d.shift(mark, len(lines))
 		if b > a && selB == 0 {
 			selA, selB = len(lines)+a, len(lines)+b
 		}
@@ -435,6 +470,7 @@ func (d *surfaceDraw) card(c a2ui.Component, sc a2ui.Scope, width, depth int) (o
 		return lines, selA, selB
 	}
 	if boxed(width) {
+		d.shift(first, 1) // the box's top border
 		if selB > 0 {
 			selA, selB = selA+1, selB+1
 		}
@@ -498,7 +534,9 @@ func (d *surfaceDraw) row(kids []a2ui.Child, width, depth int) (out []string, se
 		// A child squeezed to less than it needs would lose text, so the
 		// children go one under another.
 		for _, k := range kids {
+			mark := len(d.found)
 			lines, a, b := d.node(k, width, depth+1)
+			d.shift(mark, len(out))
 			if b > a && selB == 0 {
 				selA, selB = len(out)+a, len(out)+b
 			}
@@ -670,6 +708,7 @@ func (d *surfaceDraw) button(c a2ui.Component, sc a2ui.Scope, width, depth int) 
 	if len(notes) > 0 && len(out) > 0 {
 		out[len(out)-1] += "  " + strings.Join(notes, "  ")
 	}
+	d.found = append(d.found, buttonSpan{c.ID, 0, len(out)})
 	return out
 }
 
@@ -696,20 +735,32 @@ func labelBrackets(rows []string) []string {
 		i++
 	}
 	for k := 0; k < len(visible); k++ {
-		if rs[visible[k]] != ']' {
+		if !isShut(rs[visible[k]]) {
 			continue
 		}
 		j := k + 1
-		for j < len(visible) && (rs[visible[j]] == ' ' || rs[visible[j]] == '\n') {
+		for j < len(visible) && (unicode.IsSpace(rs[visible[j]]) || unicode.Is(unicode.Z, rs[visible[j]])) {
 			j++
 		}
-		if j < len(visible) && rs[visible[j]] == '[' {
+		if j < len(visible) && isOpen(rs[visible[j]]) {
 			rs[visible[k]], rs[visible[j]] = '⟧', '⟦'
 			k = j
 		}
 	}
 	return strings.Split(string(rs), "\n")
 }
+
+// roundBrackets are the parentheses and braces, which a button's frame is
+// never mistaken for, ASCII and fullwidth.
+const roundBrackets = "(){}（）｛｝﹙﹚﹛﹜"
+
+// isShut says r is a closing bracket a reader could take for the "]" of a
+// button: any closing punctuation (Pe), such as the fullwidth ］ or ⁆, but
+// not a parenthesis or a brace.
+func isShut(r rune) bool { return unicode.Is(unicode.Pe, r) && !strings.ContainsRune(roundBrackets, r) }
+
+// isOpen is isShut for the "[" that starts a button (Ps).
+func isOpen(r rune) bool { return unicode.Is(unicode.Ps, r) && !strings.ContainsRune(roundBrackets, r) }
 
 // ansiPlain is a line without its styles.
 func ansiPlain(l string) string { return sgrRE.ReplaceAllString(l, "") }

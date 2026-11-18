@@ -466,7 +466,7 @@ func TestAnArchivedCardLeavesItsEditorTyping(t *testing.T) {
 			clock := time.Date(2026, 10, 24, 9, 0, 0, 0, time.UTC)
 			var calls []call
 			m := surfaceHub(&calls, &clock)
-			m = update(m, key("esc"), key("h"), key("enter"), key("enter"), key("e"), key("enter"), key("x"))
+			m = update(m, key("esc"), key("h"), key("enter"), key("enter"), key("enter"), key("enter"), key("x"))
 			gone := navCards()[0]
 			gone.Rev, gone.Status = 9, core.CardArchived
 			m = update(m, ev(core.CardsChanged{At: clock, Rev: 9, Cards: []core.Card{gone}}))

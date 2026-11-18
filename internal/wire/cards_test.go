@@ -65,6 +65,25 @@ func TestCardsReadsTheWireForm(t *testing.T) {
 	}
 }
 
+// relay sends roleRev next to rev (relay#306): the rev of the last change a
+// role made, which a button's wait and what the operator last saw are kept
+// against. From a relay that sends none, the card's ArmRev is its rev, so
+// any change starts the wait.
+func TestACardCarriesRelaysRoleRev(t *testing.T) {
+	got := Cards(json.RawMessage(`{"rev":9,"cards":[
+	 {"id":5,"kind":"note","rev":9,"roleRev":4,"title":{"text":"N","rev":4},"note":{"text":"x","outsider":false,"rev":4},"text":"Card 5"},
+	 {"id":6,"kind":"note","rev":8,"title":{"text":"N","rev":4},"note":{"text":"x","outsider":false,"rev":4},"text":"Card 6"}]}`), nil, t0)
+	if len(got.Cards) != 2 {
+		t.Fatalf("%+v", got)
+	}
+	if c := got.Cards[0]; c.Rev != 9 || c.RoleRev != 4 || c.ArmRev() != 4 {
+		t.Errorf("rev %d roleRev %d armRev %d", c.Rev, c.RoleRev, c.ArmRev())
+	}
+	if c := got.Cards[1]; c.RoleRev != 0 || c.ArmRev() != 8 {
+		t.Errorf("a card with no roleRev: roleRev %d armRev %d", c.RoleRev, c.ArmRev())
+	}
+}
+
 func TestBrokenNativeCardFallsBackToText(t *testing.T) {
 	got := Cards(json.RawMessage(`{"rev":1,"cards":[{"id":5,"kind":"checklist","items":[{"text":"no id"}],"text":"Card 5"}]}`), nil, t0)
 	if len(got.Cards) != 1 || got.Cards[0].Native() || got.Cards[0].Text != "Card 5" {

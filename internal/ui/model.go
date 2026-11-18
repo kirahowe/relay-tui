@@ -278,14 +278,22 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // tellCardDrawn tells the core what the frame now shows of the open
 // card's focused line, after any message that may have changed it (a
-// resize, a card arriving, a scroll), for what the core arms from it. The
-// frame is only drawn for it while the core wants it.
+// resize, a card arriving, a scroll), for what the core arms from it. It
+// does so after every message, whatever the core holds: a frame that
+// draws nothing tells it that nothing is on the screen.
 func (m *Model) tellCardDrawn() {
-	if m.kind == kindUnknown || !core.WantsDrawn(m.app()) {
+	if m.kind == kindUnknown {
 		return
 	}
 	now := m.now()
-	m.hub = core.DrawnHub(m.hub, core.CardDrawn{At: now, Card: m.paneCard(now)})
+	// Keys replayed after connecting are handled with the time they were
+	// typed, but the screen still said "connecting" then: no frame showed
+	// the card, so the replay's frames are frames that draw nothing.
+	var card core.CardScroll
+	if !m.replaying {
+		card = m.paneCard(now)
+	}
+	m.hub = core.DrawnHub(m.hub, core.CardDrawn{At: now, Card: card})
 }
 
 // updateMsg is update before the core is told what the frame shows.

@@ -138,7 +138,7 @@ func TestHubCardOpWithNoConversationOpen(t *testing.T) {
 	}
 	// The stale-edit check holds here as anywhere: an edit carries the rev
 	// it started from.
-	h, fx = apply(t, h, PaneKey{At: t0, Action: PaneEdit}, PaneKey{At: t0, Action: PaneEnter}, PaneKey{At: t0, Action: PaneChar, Text: "!"},
+	h, fx = apply(t, h, PaneKey{At: t0, Action: PaneEnter}, PaneKey{At: t0, Action: PaneChar, Text: "!"},
 		PaneKey{At: t0, Action: PaneEnter})
 	if ops := effectsOf[SendCardOp](fx); len(ops) != 1 || ops[0].Op.Seen == nil || *ops[0].Op.Seen != 101 {
 		t.Fatalf("edit %v", fx)

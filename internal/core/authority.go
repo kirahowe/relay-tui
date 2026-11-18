@@ -15,7 +15,8 @@ import (
 // A yes is taken only from a key the operator pressed, not one replayed
 // from input held while connecting, and ArmDelay after the question came
 // up (App.Became), so a key typed for what was there before cannot answer
-// it. Saying no, cancelling and going back need nothing. Replayed input
+// it. A button's wait is the same rule read from the frames: ArmDelay after
+// every frame began showing it whole (Board.WholeSince). Saying no, cancelling and going back need nothing. Replayed input
 // may type and move, and nothing else.
 
 // ArmDelay is how long a question is up before a key can answer it yes.
@@ -46,26 +47,19 @@ func EndID(session string) string { return fmt.Sprintf("end/%q", session) }
 func ArchiveID(id, rev int64) string { return fmt.Sprintf("archive/%d/%d", id, rev) }
 
 // PressID names the button the board's cursor is on, in card id as it
-// stood at rev: the thing a press key would act on. A press is armed
-// afresh when the cursor arrives on a button, and when the card changes
-// in any way, since the label the operator read may be another one.
-func PressID(id, rev int64, component string) string {
-	return fmt.Sprintf("press/%d/%d/%q", id, rev, component)
+// stood at armRev (Card.ArmRev, relay's roleRev): the thing a press key
+// would act on. It changes when a role changes the card, since the label
+// the operator read may be another one. The operator's own saves and the
+// clearing after a press leave it alone (relay#306).
+func PressID(id, armRev int64, component string) string {
+	return fmt.Sprintf("press/%d/%d/%q", id, armRev, component)
 }
 
-// Reveal says whether the button the focus is on was on the screen when
-// the last key came, and how many times it has come back on screen since
-// the focus reached it. Key names the button.
-type Reveal struct {
-	Key   string
-	Shown bool
-	N     int
-}
-
-// CardDrawn is the shell's word on what the frame now shows of the open
-// card, sent after any update that may have changed it: a resize, a card
-// arriving, scrolling, the focus moving. Card.Shown says the focused line
-// is fully on the screen.
+// CardDrawn is the shell's word on what a finished frame drew of the open
+// card, sent after every message, always. A frame that drew nothing (the
+// terminal too small, the screen still connecting, the card not on it) is
+// a CardDrawn with a zero Card: it shows nothing, so no button is whole in
+// it. Card.Whole lists the buttons whose rows were all on the screen.
 type CardDrawn struct {
 	At   time.Time
 	Card CardScroll
@@ -73,56 +67,39 @@ type CardDrawn struct {
 
 func (e CardDrawn) at() time.Time { return e.At }
 
-// DrawnHub folds CardDrawn into the state. It is not an
-// event the reducers act on: it only keeps what arming knows of the frame,
-// and so leaves the notices and everything else as they are.
+// DrawnHub folds CardDrawn into the state. It is not an event the
+// reducers act on: it only keeps since when each button has been whole on
+// the screen, and so leaves the notices and everything else as they are.
 func DrawnHub(h Hub, e CardDrawn) Hub {
-	h.App = noteReveal(h.App, e)
-	h.App = settleSurface(h.App, HubSurfaceID(h), e.At)
+	h.App = noteDrawn(h.App, e.Card, e.At)
 	return h
 }
 
-// WantsDrawn says the shell should tell the core what the frame shows of
-// the open card (CardDrawn): the focus is on a button, or the core still
-// holds what it knew of one.
-func WantsDrawn(a App) bool { return pressing(a) != "" || a.Board.Reveal != (Reveal{}) }
-
-// noteReveal updates a.Board.Reveal from what the frame shows of the open
-// card's focused line, as a key of the pane carries it or CardDrawn tells
-// it. A press is armed from when the button came (back) on screen, so a
-// button that was scrolled away, brought back by x or a resize, or too
-// tall to be whole until now, is a new thing to arm: the operator must
-// see its whole label for ArmDelay before a key can press it. When the
-// focus first comes to a button, its state is what the frame shows, never
-// assumed. It runs before the event's authority is decided, and the ids it
-// changes are the ones the event is judged against.
-func noteReveal(a App, e Event) App {
-	var v *CardScroll
-	switch e := e.(type) {
-	case PaneKey:
-		v = e.Card
-	case CardDrawn:
-		v = &e.Card
+// noteDrawn keeps, for each button of the open surface card, the time
+// since which every frame has shown it whole (Board.WholeSince). A button
+// is named by PressID (card, ArmRev, component), so a role's change to the
+// card gives it a new name and the wait starts over. Any frame that does
+// not show a button whole drops it, and a frame that shows nothing drops
+// them all: a frame never seen is never assumed.
+func noteDrawn(a App, v CardScroll, at time.Time) App {
+	var next map[string]time.Time
+	b := a.Board
+	if b.Detail {
+		if c, i := BoardCard(b); i >= 0 && c.Kind == CardSurface && c.Surface != nil && v.Card == c.ID {
+			for _, in := range v.Whole {
+				id := PressID(c.ID, c.ArmRev(), in)
+				if next == nil {
+					next = make(map[string]time.Time, len(v.Whole))
+				}
+				if t, ok := b.WholeSince[id]; ok {
+					next[id] = t
+				} else {
+					next[id] = at
+				}
+			}
+		}
 	}
-	if v == nil {
-		return a
-	}
-	id := pressing(a)
-	if id == "" {
-		a.Board.Reveal = Reveal{}
-		return a
-	}
-	key := id[:strings.LastIndex(id, "/")]
-	c, _ := BoardCard(a.Board)
-	shown := v.Card == c.ID && v.Shown
-	r := a.Board.Reveal
-	if r.Key != key {
-		r = Reveal{Key: key, Shown: shown}
-	} else if shown && !r.Shown {
-		r.N++
-	}
-	r.Shown = shown
-	a.Board.Reveal = r
+	a.Board.WholeSince = next
 	return a
 }
 
@@ -142,26 +119,27 @@ func pressing(a App) string {
 		return ""
 	}
 	if in := c.Inputs()[line-1]; in.Button {
-		id := PressID(c.ID, c.Rev, in.ID)
-		n := 0
-		if b.Reveal.Key == id {
-			n = b.Reveal.N
-		}
-		return fmt.Sprintf("%s/%d", id, n)
+		return PressID(c.ID, c.ArmRev(), in.ID)
 	}
 	return ""
 }
 
 // PressArming says the keys are on a button, and whether a press of it is
-// armed yet: it is from ArmDelay after the focus came to it (or the card
-// changed), and until then a press is refused. The screen says which, so a
-// refused press is never silent. It is pure.
+// armed yet: it is once every frame has shown the button whole for
+// ArmDelay (Board.WholeSince), and until then a press is refused. The
+// screen says which, so a refused press is never silent. It is pure.
 func PressArming(a App, now time.Time) (onButton, armed bool) {
 	id := pressing(a)
 	if id == "" {
 		return false, false
 	}
-	return true, a.Became.Surface == id && now.Sub(a.Became.At) >= ArmDelay
+	return true, a.wholeFor(id, now)
+}
+
+// wholeFor says the button id has been whole on the screen for ArmDelay.
+func (a App) wholeFor(id string, now time.Time) bool {
+	t, ok := a.Board.WholeSince[id]
+	return ok && now.Sub(t) >= ArmDelay
 }
 
 // InputID names the input of role ("" against a single agent).
@@ -210,6 +188,12 @@ func authorityOf(e Event, surf Surface, a App) authority {
 	switch e := e.(type) {
 	case PaneKey:
 		if surf.Kind == SurfacePane && (e.Action == PaneMark || e.Action == PaneEnter) && pressing(a) != "" {
+			// A key that finds the button off the screen only brings it
+			// back into view (lineKey) and acts on nothing, so it needs no
+			// wait: the wait is what the frames then show.
+			if v := e.Card; v != nil && !v.Shown {
+				return needsNothing
+			}
 			return needsArmed
 		}
 		if surf.Kind == SurfaceLinkAsk && e.Action == PaneYes && e.Hidden {
@@ -238,7 +222,13 @@ func authorityOf(e Event, surf Surface, a App) authority {
 func (a App) mayTake(need authority, id string, at time.Time) bool {
 	switch need {
 	case needsArmed:
-		return !a.KeyReplayed && a.Became.Surface == id && at.Sub(a.Became.At) >= ArmDelay
+		if a.KeyReplayed {
+			return false
+		}
+		if isPress(id) {
+			return a.wholeFor(id, at)
+		}
+		return a.Became.Surface == id && at.Sub(a.Became.At) >= ArmDelay
 	case needsShown:
 		return false
 	}
@@ -266,7 +256,8 @@ func (a App) refusal(need authority) string {
 
 // settleSurface is the bookkeeping after an event, once the surface it
 // leaves is known: a surface that has just come up is armed afresh (its
-// Became is now).
+// Became is now). A button's wait does not run from here: it runs from
+// when frames showed the button whole (noteDrawn).
 func settleSurface(a App, id string, at time.Time) App {
 	if a.Became.Surface != id {
 		a.Became = Since{Surface: id, At: at}
@@ -274,9 +265,13 @@ func settleSurface(a App, id string, at time.Time) App {
 	return a
 }
 
-// RearmHub starts the current surface's wait afresh at at: a question or
-// a button that came up while the screen said "connecting" was never
-// drawn, so it is armed from the first moment the operator can see it.
+// isPress says id names a button (PressID).
+func isPress(id string) bool { return strings.HasPrefix(id, "press/") }
+
+// RearmHub starts the current surface's wait afresh at at: a question
+// that came up while the screen said "connecting" was never drawn, so it
+// is armed from the first moment the operator can see it. A button needs
+// nothing here: no frame was drawn, so none shows it whole.
 func RearmHub(h Hub, at time.Time) Hub {
 	h.App.Became = Since{Surface: HubSurfaceID(h), At: at}
 	return h

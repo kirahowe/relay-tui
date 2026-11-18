@@ -16,7 +16,7 @@ import (
 // genOperator is any event of the operator's, with random fields.
 func genOperator(t *rapid.T, at time.Time) Event {
 	actions := []PaneAction{PaneToggle, PaneUp, PaneDown, PaneTab, PaneBackTab, PagePrev, PageNext, PaneEnter, PaneEsc, PaneYes,
-		PaneRefresh, PaneLeft, PaneRight, PaneMark, PaneAdd, PaneAddColumn, PaneEdit, PaneEditColumn,
+		PaneRefresh, PaneLeft, PaneRight, PaneMark, PaneTop, PaneBottom,
 		PaneArchive, PaneChar, PaneBackspace, PaneOther, PaneLinks, PaneLinks, PaneDrop, PaneDrop}
 	// The ready view's keys, but for the one that opens a reply: its
 	// input is not part of these rules.

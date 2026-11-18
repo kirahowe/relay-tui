@@ -240,6 +240,7 @@ type rawCard struct {
 	Status   string   `json:"status"`
 	Complete bool     `json:"complete"`
 	Rev      int64    `json:"rev"`
+	RoleRev  int64    `json:"roleRev"`
 	Owner    string   `json:"owner"`
 	AddedAt  string   `json:"addedAt"`
 	Title    *rawText `json:"title"`
@@ -364,7 +365,7 @@ func card(raw json.RawMessage) (core.Card, bool) {
 	if strictjson.Unmarshal(raw, &r) != nil || r.ID == nil {
 		return core.Card{}, false
 	}
-	c := core.Card{ID: *r.ID, Kind: r.Kind, Status: r.Status, Complete: r.Complete, Rev: r.Rev, Owner: r.Owner,
+	c := core.Card{ID: *r.ID, Kind: r.Kind, Status: r.Status, Complete: r.Complete, Rev: r.Rev, RoleRev: r.RoleRev, Owner: r.Owner,
 		AddedAt: r.AddedAt, Labels: labelNames(r.Labels), Text: r.Text}
 	if c.Status == "" {
 		c.Status = core.CardActive

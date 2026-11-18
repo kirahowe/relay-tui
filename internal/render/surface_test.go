@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -736,6 +737,38 @@ func TestAButtonsLabelCannotReadAsTwoButtons(t *testing.T) {
 		plain := ansi.Strip(strings.Join(rows, "\n"))
 		if strings.Count(plain, "[") != 1 || strings.Count(plain, "]") != 1 || strings.Contains(plain, "] [") {
 			rt.Fatalf("label %q draws as %q", label, plain)
+		}
+		if !strings.HasPrefix(plain, "[ ") || !strings.HasSuffix(strings.TrimRight(plain, " "), " ]") {
+			rt.Fatalf("label %q draws as %q", label, plain)
+		}
+	})
+}
+
+// For any label made of brackets, spaces, line breaks and letters, however it
+// wraps, the drawn button has no "]" followed by a "[" (across spaces of any
+// kind and line breaks), so nothing in a label can read as the end of one
+// button and the start of the next, and the frame is still its first "[" and
+// its last "]" (relay#148).
+func TestNoLabelDrawsAClosingBracketMeetingAnOpeningOne(t *testing.T) {
+	const comps = `[{"id":"root","component":"Column","children":["go"]},
+ {"id":"go","component":"Button","child":"label","action":{"event":{"name":"go"}}},
+ {"id":"label","component":"Text","text":%s}]`
+	meets := regexp.MustCompile(`(\p{Pe})[\s\p{Z}]*(\p{Ps})`)
+	rapid.Check(t, func(rt *rapid.T) {
+		pieces := rapid.SliceOfN(rapid.SampledFrom([]string{"[", "]", "] [", "][", " ", "  ", "\t", "\u00a0", "\u2003", "\u3000", "ab", "x", "\n",
+			"\uff3d", "\uff3b", "\u2046", "\u2045", "\u27e7", "\u27e6", "\u3011", "\u3010", "\u2769", "\u2768", "(", ")", "\uff08", "\uff09"}), 0, 10).Draw(rt, "pieces")
+		label := strings.Join(pieces, "")
+		s := surfaceOf(t, a2ui.RelayCatalogID, fmt.Sprintf(comps, strconv.Quote(label)), "")
+		width := rapid.IntRange(8, 80).Draw(rt, "width")
+		rows, _, _ := surfaceRows(s, false, core.Links{}, width, nil)
+		plain := ansi.Strip(strings.Join(rows, "\n"))
+		for _, m := range meets.FindAllStringSubmatch(plain, -1) {
+			shut, open := []rune(m[1])[0], []rune(m[2])[0]
+			// The substitutes meet by design, and a parenthesis is not a frame.
+			if (shut == '⟧' && open == '⟦') || strings.ContainsRune(roundBrackets, shut) || strings.ContainsRune(roundBrackets, open) {
+				continue
+			}
+			rt.Fatalf("label %q at width %d draws as %q", label, width, plain)
 		}
 		if !strings.HasPrefix(plain, "[ ") || !strings.HasSuffix(strings.TrimRight(plain, " "), " ]") {
 			rt.Fatalf("label %q draws as %q", label, plain)

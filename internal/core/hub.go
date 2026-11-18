@@ -364,7 +364,6 @@ func ReduceHub(h Hub, e Event) (Hub, []Effect) {
 }
 
 func reduceHubTop(h Hub, e Event) (Hub, []Effect) {
-	h.App = noteReveal(h.App, e)
 	surf := HubSurface(h)
 	id := HubSurfaceID(h)
 	if !surf.takes(e) {
@@ -479,13 +478,6 @@ func (r *hubReducer) apply(e Event) {
 		ReadyLoaded, ReadyChanged, ReplyDone, UndoDone, ActDone, LinksLoaded, LinksChanged, LinkDone:
 	default:
 		h.Notice = "" // a key was pressed
-	}
-	if _, pane := e.(PaneKey); fromOperator(e) && !pane {
-		if _, key := e.(KeyPressed); !key {
-			// An editor a letter got ready waits for the next key of the pane
-			// only: any other key of the operator's drops it.
-			h.App.Board.dropArm()
-		}
 	}
 	switch e := e.(type) {
 	case HubConnected:
@@ -781,7 +773,6 @@ func (r *hubReducer) goTo(p Place, at time.Time) {
 	if wasPane && !h.App.PaneFocus {
 		b := &h.App.Board
 		b.Confirm, b.ConfirmRev, b.Message, b.Failure = 0, 0, "", ""
-		b.dropArm()
 		if b.Links != nil && b.Links.Ask != nil {
 			ll := *b.Links
 			ll.Ask = nil
@@ -1200,7 +1191,6 @@ func (r *hubReducer) closePage() {
 		b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
 	}
 	b.Page = ""
-	b.dropArm()
 	b.Input, b.Confirm = nil, 0
 	// The board is drawn again: what a key acts on is a card it lists.
 	if !b.onBoard(b.SelID) {

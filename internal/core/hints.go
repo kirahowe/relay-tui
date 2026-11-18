@@ -74,9 +74,6 @@ func (h Hub) EnterHint() string {
 // paneEnterHint is what Enter does on the open page's focused line.
 func (h Hub) paneEnterHint() string {
 	b := h.App.Board
-	if b.Arm != 0 {
-		return "enter type it"
-	}
 	c, i := BoardCard(b)
 	if i < 0 {
 		return ""
@@ -85,16 +82,17 @@ func (h Hub) paneEnterHint() string {
 		return "enter open"
 	}
 	line := BoardLine(b, c)
-	if line == 0 {
+	switch kind, at := c.LineAt(line); kind {
+	case LineTitle:
 		return "enter retitle"
-	}
-	switch c.Kind {
-	case CardChecklist:
-		return "enter tick"
-	case CardTracker:
-		return "enter mark"
-	case CardSurface:
-		switch c.Inputs()[line-1].Kind {
+	case LineItem, LineRow:
+		return "enter edit"
+	case LineColumn:
+		return "enter rename"
+	case LineAddItem, LineAddRow, LineAddColumn:
+		return "enter add"
+	case LineInput:
+		switch c.Inputs()[at].Kind {
 		case a2ui.KindButton:
 			return "enter press"
 		case a2ui.KindText:
@@ -109,24 +107,21 @@ func (h Hub) paneEnterHint() string {
 }
 
 // SpaceHint is what Space does on the open page's focused line, or "": it
-// ticks, chooses and presses, never types, and does nothing on a title.
+// ticks, marks, chooses and presses, never types, and does nothing on a title
+// or a "+ add" line.
 func (h Hub) SpaceHint() string {
 	b := h.App.Board
 	c, i := BoardCard(b)
 	if i < 0 || !b.Detail {
 		return ""
 	}
-	line := BoardLine(b, c)
-	if line == 0 {
-		return ""
-	}
-	switch c.Kind {
-	case CardChecklist:
+	switch kind, at := c.LineAt(BoardLine(b, c)); kind {
+	case LineItem:
 		return "space tick"
-	case CardTracker:
+	case LineRow:
 		return "space mark"
-	case CardSurface:
-		switch c.Inputs()[line-1].Kind {
+	case LineInput:
+		switch c.Inputs()[at].Kind {
 		case a2ui.KindButton:
 			return "space press"
 		case a2ui.KindChoice:

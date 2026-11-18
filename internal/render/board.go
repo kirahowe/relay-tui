@@ -317,7 +317,7 @@ func trackerGrid(c core.Card, live core.Links, width int, line, col int, focus b
 // board's list (full false) a long checklist or note is cut short. In a
 // card's detail (full true) everything shows, and with focus the selected
 // line is on a tinted bar; selA and selB are its rows.
-func cardLinesFor(b core.Board, c core.Card, live core.Links, width int, full, focus bool, pv ...pageView) (out []string, selA, selB, sticky int) {
+func cardLinesFor(b core.Board, c core.Card, live core.Links, width int, full, focus bool, pv ...pageView) (out []string, selA, selB, sticky int, buttons map[string][2]int) {
 	var view pageView
 	if len(pv) > 0 {
 		view = pv[0]
@@ -423,7 +423,13 @@ func cardLinesFor(b core.Board, c core.Card, live core.Links, width int, full, f
 		if gutter {
 			w = width - 2
 		}
-		lines, a, z := surfaceRowsNoted(c.Surface.A2UI, c.Surface.Outsider, live, w, f, view.notes)
+		lines, a, z, drawing := drawSurfaceNoted(c.Surface.A2UI, c.Surface.Outsider, live, w, f, view.notes)
+		for id, r := range drawing.Buttons() {
+			if buttons == nil {
+				buttons = map[string][2]int{}
+			}
+			buttons[id] = [2]int{len(out) + r[0], len(out) + r[1]}
+		}
 		if gutter {
 			for i := range lines {
 				mark := "  "
@@ -448,7 +454,21 @@ func cardLinesFor(b core.Board, c core.Card, live core.Links, width int, full, f
 		}
 		out = append(out, lines...)
 	}
-	return out, selA, selB, sticky
+	// The lines Enter adds with, and the columns Enter renames, are selectable
+	// lines after the rows (core.Card.LineAt).
+	if full {
+		switch c.Kind {
+		case core.CardChecklist:
+			add(len(c.Items)+1, []string{styled(faint, "+ add item")})
+		case core.CardTracker:
+			add(len(c.Rows)+1, []string{styled(faint, "+ add row")})
+			for j, k := range c.Columns {
+				add(len(c.Rows)+2+j, hang(styled(faint, "column "), outside(k.CardText, cardLine(k.Text, k.Outsider, live)), width))
+			}
+			add(len(c.Rows)+2+len(c.Columns), []string{styled(faint, "+ add column")})
+		}
+	}
+	return out, selA, selB, sticky, buttons
 }
 
 // cardPanel is a card in its panel, width wide, as tall as it needs. Its
@@ -476,11 +496,14 @@ type openCard struct {
 	// sticky is how many rows at the top of the body stay in place while
 	// the rest scrolls: a tracker grid's row of column names.
 	sticky int
+	// buttons is the rows of the body, a to z, each button of an open
+	// surface occupies, by the input's id.
+	buttons map[string][2]int
 }
 
 func cardFrame(b core.Board, c core.Card, live core.Links, width int, full, focus bool, pv ...pageView) openCard {
 	live = live.Of(c.Links)
-	body, a, z, sticky := cardLinesFor(b, c, live, framed(width), full, focus, pv...)
+	body, a, z, sticky, buttons := cardLinesFor(b, c, live, framed(width), full, focus, pv...)
 	title := cardTitle(c, live)
 	right := cardRight(b, c)
 	if c.Kind == core.CardSurface && c.Surface != nil {
@@ -496,17 +519,22 @@ func cardFrame(b core.Board, c core.Card, live core.Links, width int, full, focu
 	if full && focus && core.BoardLine(b, c) == 0 {
 		title = tint(title, selBar)
 	}
-	return openCard{title: title, right: right, foot: cardFoot(c), body: body, selA: a, selB: z, focus: focus, sticky: sticky}
+	oc := openCard{title: title, right: right, foot: cardFoot(c), body: body, selA: a, selB: z, focus: focus, sticky: sticky}
+	if full {
+		oc.buttons = buttons
+	}
+	return oc
 }
 
 // cellLine names the selected tracker cell and its state.
 func cellLine(b core.Board, c core.Card, live core.Links, width int) []string {
 	live = live.Of(c.Links)
 	line, col := core.BoardLine(b, c), core.BoardCol(b, c)
-	if c.Kind != core.CardTracker || line == 0 || col < 0 {
+	kind, at := c.LineAt(line)
+	if c.Kind != core.CardTracker || kind != core.LineRow || col < 0 {
 		return nil
 	}
-	r, k := c.Rows[line-1], c.Columns[col]
+	r, k := c.Rows[at], c.Columns[col]
 	st := c.CellState(r.ID, k.ID)
 	return hang("", styled(faint, "cell: ")+outside(r.CardText, cardLine(r.Text, r.Outsider, live))+styled(faint, " × ")+
 		outside(k.CardText, cardLine(k.Text, k.Outsider, live))+styled(faint, " · ")+cardLine(st, true, core.Links{}), width)

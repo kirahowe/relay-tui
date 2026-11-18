@@ -39,7 +39,7 @@ func grantsForm(rev int64, data map[string]any) core.Card {
 	for _, c := range comps {
 		s.Components[c.ID] = c
 	}
-	return core.Card{ID: 7, Kind: core.CardSurface, Status: core.CardActive, Rev: rev, Owner: "steward",
+	return core.Card{ID: 7, Kind: core.CardSurface, Status: core.CardActive, Rev: rev, RoleRev: 7, Owner: "steward",
 		Title: core.CardText{Text: "Grants", Rev: 7}, Surface: &core.RoleSurface{A2UI: s}}
 }
 

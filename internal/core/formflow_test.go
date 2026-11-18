@@ -14,6 +14,9 @@ import (
 // the next text field and opens it for typing, so a form fills in at once.
 func twoFieldForm(rev int64, name, due string) Card {
 	c := formCard(rev, name)
+	// The role that built the form last wrote it at rev 10: a later rev is
+	// the operator's own save.
+	c.RoleRev = 10
 	comps := c.Surface.A2UI.Components
 	comps["root"] = a2ui.Component{ID: "root", Type: "Column", Props: map[string]any{"children": []any{"name", "due", "status", "add"}}}
 	comps["due"] = a2ui.Component{ID: "due", Type: "TextField", Props: map[string]any{"label": "Due date", "value": map[string]any{"@path": "/form/due"}}}

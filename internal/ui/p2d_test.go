@@ -107,47 +107,6 @@ func TestNoLetterEverStartsTypingOrEditsText(t *testing.T) {
 	})
 }
 
-// A letter that gets an editor ready opens nothing, and the Enter after it
-// opens it. Any other key drops it, so a later Enter does what it always
-// does.
-func TestALetterOnlyGetsAnEditorReadyAndEnterOpensIt(t *testing.T) {
-	var ops []core.CardOp
-	m := p2dHub(t, &ops)
-	m = update(m, key("h"), key("j"), key("enter"), key("enter")) // the board page, on its first card
-	m = update(m, key("enter"))                                   // opens the card
-	if m.hub.App.Board.Detail != true {
-		t.Fatalf("card not open: %+v", m.hub.App.Board)
-	}
-	m = update(m, key("a"))
-	if typingOf(m).Kind != core.TypingNone || !strings.Contains(m.hub.App.Board.Message, "enter to type") {
-		t.Fatalf("a: typing %+v message %q", typingOf(m), m.hub.App.Board.Message)
-	}
-	m = update(m, key("enter"))
-	if in := typingOf(m); in.Kind != core.TypingField || in.Name != "new item" {
-		t.Fatalf("enter after a: %+v", in)
-	}
-	m = update(m, key("esc"))
-	// A different key drops the readiness.
-	m = update(m, key("a"), key("j"), key("enter"))
-	if typingOf(m).Kind != core.TypingNone {
-		t.Fatalf("a, j, enter opened an editor: %+v", typingOf(m))
-	}
-	// Esc cancels it and stays on the page.
-	m = update(m, key("esc"), key("e"), key("esc"))
-	if !m.hub.App.PaneFocus {
-		t.Fatalf("esc after a ready letter left the page")
-	}
-	m = update(m, key("enter"))
-	if typingOf(m).Kind != core.TypingNone {
-		t.Fatalf("enter after a cancelled letter opened an editor: %+v", typingOf(m))
-	}
-	// Leaving the page drops it too.
-	m = update(m, key("e"), key("esc"), key("esc"), key("h"), key("j"), key("enter"), key("enter"))
-	if typingOf(m).Kind != core.TypingNone {
-		t.Fatalf("a letter pressed before leaving the page opened an editor on return: %+v", typingOf(m))
-	}
-}
-
 // Enter on a card's title line retitles it, with the title to edit.
 func TestEnterOnTheTitleLineRetitles(t *testing.T) {
 	var ops []core.CardOp
@@ -235,8 +194,11 @@ func TestTheEnterHintIsWhatEnterDoes(t *testing.T) {
 		{"a card's title", []string{"h", "j", "enter", "enter", "enter"}, "enter retitle", func(m Model, _ []core.CardOp) bool {
 			return typingOf(m).Kind == core.TypingField && typingOf(m).Name == "title"
 		}},
-		{"a checklist item", []string{"h", "j", "enter", "enter", "enter", "j"}, "enter tick", func(_ Model, ops []core.CardOp) bool {
-			return len(ops) == 1 && ops[0].Op == "tick"
+		{"a checklist item", []string{"h", "j", "enter", "enter", "enter", "j"}, "enter edit", func(m Model, ops []core.CardOp) bool {
+			return typingOf(m).Kind == core.TypingField && typingOf(m).Name == "item 1" && len(ops) == 0
+		}},
+		{"the add line", []string{"h", "j", "enter", "enter", "enter", "G"}, "enter add", func(m Model, ops []core.CardOp) bool {
+			return typingOf(m).Kind == core.TypingField && typingOf(m).Name == "new item" && len(ops) == 0
 		}},
 		{"the grants title", []string{"h", "j", "enter", "j", "enter"}, "enter retitle", func(m Model, _ []core.CardOp) bool {
 			return typingOf(m).Kind == core.TypingField && typingOf(m).Name == "title"
@@ -442,75 +404,81 @@ func TestAFieldBeingTypedInHasACursorThatMoves(t *testing.T) {
 	}
 }
 
-// The note a letter leaves ("enter to type it") goes with the readiness, by
-// whatever key drops it, so the words on screen never promise what Enter then
-// does not do.
-func TestTheReadyNoteNeverOutlivesTheLetter(t *testing.T) {
-	for name, drop := range map[string][]string{
-		"help twice":   {"?", "?"},
-		"transcript":   {"ctrl+t", "ctrl+t"},
-		"ctrl+o twice": {"ctrl+o", "ctrl+o"},
-		"reload, esc":  {"R", "esc"},
-		"another key":  {"j"},
+// No letter opens an editor or gets one ready (relay#302): a, A, e and E on
+// the board, from any line of a checklist or a tracker, change nothing.
+func TestNoLetterOpensAnEditorOnTheBoard(t *testing.T) {
+	for name, base := range map[string][]string{
+		"checklist": {"h", "j", "enter", "enter", "enter"},
+		"tracker":   {"h", "j", "enter", "enter", "enter", "esc", "j", "enter"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			var ops []core.CardOp
-			m := p2dHub(t, &ops)
-			m = update(m, key("h"), key("j"), key("enter"), key("enter"), key("enter"), key("j")) // a checklist item
-			m = update(m, key("a"))
-			if !strings.Contains(m.hub.App.Board.Message, "enter to type") {
-				t.Fatalf("a did not get the editor ready: %q", m.hub.App.Board.Message)
-			}
-			m = update(m, key(drop[0]))
-			for _, k := range drop[1:] {
+		for lines := 0; lines < 8; lines++ {
+			for _, k := range []string{"a", "A", "e", "E"} {
+				var ops []core.CardOp
+				m := p2dHub(t, &ops)
+				for _, key0 := range base {
+					m = update(m, key(key0))
+				}
+				for range lines {
+					m = update(m, key("j"))
+				}
+				before, hint := m.hub.App.Board, m.hub.EnterHint()
 				m = update(m, key(k))
-			}
-			if b := m.hub.App.Board; b.Arm != 0 || strings.Contains(b.Message, "enter to type") {
-				t.Fatalf("after %v the note still promises: arm %v message %q", drop, b.Arm, b.Message)
-			}
-		})
-	}
-}
-
-// The hint for Enter is right in the state a letter left, too: whatever key
-// drops or keeps the readiness, the hint says what Enter then does.
-func TestTheEnterHintIsRightAfterALetter(t *testing.T) {
-	prefixes := [][]string{{"a"}, {"e"}, {"A"}, {"E"}, {"a", "?", "?"}, {"a", "ctrl+t", "ctrl+t"}, {"e", "j"}}
-	for _, base := range [][]string{
-		{"h", "j", "enter", "enter", "enter", "j"},
-		{"h", "j", "enter", "enter"},
-	} {
-		for _, p := range prefixes {
-			var ops []core.CardOp
-			m := p2dHub(t, &ops)
-			for _, k := range append(slices.Clone(base), p...) {
-				m = update(m, key(k))
-			}
-			hint := m.hub.EnterHint()
-			before := len(ops)
-			m = update(m, key("enter"))
-			typed := typingOf(m).Kind != core.TypingNone
-			switch {
-			case hint == "enter type it" && !typed:
-				t.Errorf("%v %v: hint %q but enter did not type", base, p, hint)
-			case strings.Contains(hint, "type") && !typed:
-				t.Errorf("%v %v: hint %q but enter did not type", base, p, hint)
-			case !strings.Contains(hint, "type") && !strings.Contains(hint, "retitle") && typed:
-				t.Errorf("%v %v: hint %q but enter typed", base, p, hint)
-			case strings.Contains(hint, "tick") && (len(ops) != before+1):
-				t.Errorf("%v %v: hint %q but no tick sent", base, p, hint)
+				if m.hub.App.Board.Input != nil || typingOf(m).Kind != core.TypingNone || len(ops) != 0 ||
+					m.hub.App.Board.Line != before.Line || m.hub.EnterHint() != hint {
+					t.Fatalf("%s line %d: %q changed things: input %+v ops %v hint %q", name, lines, k, m.hub.App.Board.Input, ops, m.hub.EnterHint())
+				}
 			}
 		}
 	}
-	// The armed state itself.
-	var ops []core.CardOp
-	m := p2dHub(t, &ops)
-	m = update(m, key("h"), key("j"), key("enter"), key("enter"), key("enter"), key("j"), key("a"))
-	if got := m.hub.EnterHint(); got != "enter type it" {
-		t.Fatalf("armed hint %q", got)
-	}
-	if got := enterHint(m); got != "enter type it" {
-		t.Fatalf("armed hint on screen %q:\n%s", got, screen(m))
+}
+
+// The hint for Enter says what Enter then does, on every line of a checklist
+// and of a tracker, and Enter on an item, a row, a column or a title edits it,
+// and on a "+ add" line opens the editor for a new one (relay#302, #301).
+func TestTheEnterHintIsRightOnEveryLineOfAList(t *testing.T) {
+	for name, base := range map[string][]string{
+		"checklist": {"h", "j", "enter", "enter", "enter"},
+		"tracker":   {"h", "j", "enter", "enter", "enter", "esc", "j", "enter"},
+	} {
+		seen := map[string]bool{}
+		for lines := 0; lines < 12; lines++ {
+			var ops []core.CardOp
+			m := p2dHub(t, &ops)
+			for _, k := range base {
+				m = update(m, key(k))
+			}
+			for range lines {
+				m = update(m, key("j"))
+			}
+			hint := m.hub.EnterHint()
+			seen[hint] = true
+			prompt := ""
+			m = update(m, key("enter"))
+			if in := m.hub.App.Board.Input; in != nil {
+				prompt = in.Prompt
+			}
+			switch hint {
+			case "enter retitle", "enter edit", "enter rename", "enter add":
+				if prompt == "" || typingOf(m).Kind == core.TypingNone {
+					t.Fatalf("%s line %d: hint %q but enter opened no editor", name, lines, hint)
+				}
+				if (hint == "enter add") != strings.HasPrefix(prompt, "new ") {
+					t.Fatalf("%s line %d: hint %q but the editor is for %q", name, lines, hint, prompt)
+				}
+			default:
+				if m.hub.App.Board.Input != nil {
+					t.Fatalf("%s line %d: hint %q but enter opened an editor", name, lines, hint)
+				}
+			}
+			if len(ops) != 0 {
+				t.Fatalf("%s line %d: enter sent %v", name, lines, ops)
+			}
+		}
+		for _, want := range []string{"enter retitle", "enter edit", "enter add"} {
+			if !seen[want] {
+				t.Errorf("%s: no line had the hint %q (saw %v)", name, want, seen)
+			}
+		}
 	}
 }
 

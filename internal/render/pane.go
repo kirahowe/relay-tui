@@ -397,6 +397,12 @@ func cardDraw(pr parts, width, height int) ([]string, paneDrawn) {
 		// name, and x acts on a cell. One taller than the window cannot
 		// be acted on until the pane is taller.
 		cs.Shown = !focused || a <= pr.selA && pr.selB <= b
+		for id, r := range f.buttons {
+			if a <= r[0]-f.sticky && r[1]-f.sticky <= b && r[0] >= f.sticky {
+				cs.Whole = append(cs.Whole, id)
+			}
+		}
+		slices.Sort(cs.Whole)
 	}
 	win = append(slices.Clone(pinned), win...)
 	room += len(pinned)

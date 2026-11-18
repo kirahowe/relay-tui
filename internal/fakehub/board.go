@@ -57,6 +57,10 @@ func newBoard(raw, pages []json.RawMessage) (*board, error) {
 		if err := json.Unmarshal(r, &c); err != nil {
 			return nil, err
 		}
+		// A card as given was last written by a role, at its rev.
+		if _, ok := c["roleRev"]; !ok && c["rev"] != nil {
+			c["roleRev"] = c["rev"]
+		}
 		b.cards = append(b.cards, c)
 		b.rev = max(b.rev, int64(num(c["rev"])))
 	}
@@ -114,10 +118,17 @@ func (b *board) arrangement() []any {
 	return append([]any{board}, b.pages...)
 }
 
-// bump gives card c the board's next rev.
+// bump gives card c the board's next rev, for a change the operator made:
+// roleRev stays where it was, as relay's does (relay#306).
 func (b *board) bump(c map[string]any) {
 	b.rev++
 	c["rev"] = b.rev
+}
+
+// roleBump is bump for a change a role made: roleRev moves with rev.
+func (b *board) roleBump(c map[string]any) {
+	b.bump(c)
+	c["roleRev"] = b.rev
 }
 
 // strict refuses a parameter the method does not take, as relay does.
@@ -456,7 +467,7 @@ func (h *Hub) bumpCard(id string) {
 		h.logf("control: no card %q", id)
 		return
 	}
-	h.board.bump(c)
+	h.board.roleBump(c)
 }
 
 // archiveCard archives a card, as another process would, and notifies
@@ -475,7 +486,7 @@ func (h *Hub) archiveCard(ctx context.Context, id string) {
 		return
 	}
 	c["status"] = "archived"
-	b.bump(c)
+	b.roleBump(c)
 	body := copyOf(map[string]any{"rev": b.rev, "cards": []any{c}})
 	notify := b.subscribed
 	h.mu.Unlock()

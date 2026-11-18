@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -57,12 +56,15 @@ func opened(card Card, n int) Single {
 	for range n {
 		s, _ = boardKeys(s, PaneTab)
 	}
-	return s
+	// The shell's frame after the card came up: every button whole.
+	return DrawnSingle(s, CardDrawn{At: t0, Card: *onScreen()})
 }
 
 // onScreen is what the pane says of the open card when the focused line is
 // fully on the screen.
-func onScreen() *CardScroll { return &CardScroll{Card: 10, Max: 5, Page: 3, Shown: true} }
+func onScreen() *CardScroll {
+	return &CardScroll{Card: 10, Max: 5, Page: 3, Shown: true, Whole: []string{"set", "remove__1", "go", "add"}}
+}
 
 // press is the keys that press, from a live key at at.
 func press(s Single, at time.Time) (Single, []SendCardOp) {
@@ -180,11 +182,19 @@ func TestAPressIsTakenOnlyFromAnArmedLiveKey(t *testing.T) {
 	if len(effectsOf[SendCardOp](fx)) != 0 || s.State.Message.Text != ReplayedNote {
 		t.Fatalf("a replayed key pressed: %v, %q", fx, s.State.Message.Text)
 	}
-	// Moving the cursor onto another button arms afresh.
+	// Moving the cursor onto another button does not wait afresh: the wait
+	// is for the card as a role left it (relay#306), and the button has been
+	// in front of the operator since the card came on screen.
 	s = opened(buttonCard(10), 2)
 	s, _ = feedS(s, KeyPressed{At: t0.Add(time.Hour)}, PaneKey{At: t0.Add(time.Hour), Action: PaneTab})
-	if _, ops = press(s, t0.Add(time.Hour+ArmDelay-time.Millisecond)); len(ops) != 0 {
-		t.Fatal("a press right after moving was taken")
+	if _, ops = press(s, t0.Add(time.Hour)); len(ops) != 1 {
+		t.Fatal("a press right after moving, on a card that had been up for an hour, was not taken")
+	}
+	// But not before the card has been up that long.
+	s = opened(buttonCard(10), 2)
+	s, _ = feedS(s, KeyPressed{At: t0.Add(ArmDelay / 2)}, PaneKey{At: t0.Add(ArmDelay / 2), Action: PaneTab})
+	if _, ops = press(s, t0.Add(ArmDelay/2)); len(ops) != 0 {
+		t.Fatal("a press on a card that had just come up was taken")
 	}
 	// A box is ticked at once, as before.
 	s = opened(buttonCard(10), 1)
@@ -200,25 +210,26 @@ func TestAChangedCardArmsThePressAgain(t *testing.T) {
 	at := t0.Add(time.Hour)
 	next := buttonCard(11)
 	s, _ = feedS(s, CardsChanged{At: at, Rev: 11, Cards: []Card{next}})
+	s = framed(s, at)
 	if _, ops := press(s, at.Add(ArmDelay-time.Millisecond)); len(ops) != 0 {
 		t.Fatal("a press right after the card changed was taken")
 	}
 	s, _ = feedS(s, CardsChanged{At: at, Rev: 12, Cards: []Card{buttonCard(12)}})
+	s = framed(s, at)
 	s, ops := press(s, at.Add(ArmDelay))
 	if len(ops) != 1 || *ops[0].Op.Seen != 12 {
 		t.Fatalf("ops %v", ops)
 	}
 }
 
-// Over any run of keys, resizes and card changes at any times, replayed
-// or live, with the frame now showing the focused button whole and now
-// not (it may be off the screen, or too tall to fit), a press op goes out
-// only for the button the focus is on, from a live key that finds it whole
-// on the screen, at least ArmDelay after the latest of: the focus (or a new
-// rev of the card) coming to it, and the frame first showing it whole
-// since. The test keeps its own record of that from what it told the core.
-// The frame's word comes with a key (CardScroll) or alone (CardDrawn, as
-// after a resize), and is nothing the test assumes on arrival.
+// Over any run of keys, resizes, scrolls, role changes, saves of her own
+// and frames that draw nothing, at any times, replayed or live, a press op
+// goes out only for the button the focus is on, from a live key, and only
+// when that button, as the card now names it (its label at its current
+// ArmRev), was whole in every frame for at least ArmDelay before the key.
+// The converse holds as well: a live key on such a button, with the frame
+// showing it whole and nothing in flight, presses. The test keeps its own
+// record of the frames it sent and never reads the core's.
 func TestPressesAreArmedWhateverTheKeys(t *testing.T) {
 	sent := 0
 	defer func() {
@@ -226,109 +237,127 @@ func TestPressesAreArmedWhateverTheKeys(t *testing.T) {
 			t.Error("the run never sent a press")
 		}
 	}()
+	type frame struct {
+		at    time.Time
+		rev   int64 // the ArmRev of the card as the frame was drawn
+		drawn bool  // the frame drew the card at all
+		whole map[string]bool
+	}
+	buttons := []string{"set", "remove__1", "go"}
 	rapid.Check(t, func(t *rapid.T) {
 		s := opened(buttonCard(10), 0)
 		at := t0
-		rev := int64(10)
-		// focus names the button the focus is on, by what the card and
-		// its line say, or "" when it is on the title or a box.
+		rev, roleRev := int64(10), int64(10)
+		// opened sent the first frame: every button whole at t0.
+		hist := []frame{{at: t0, rev: 10, drawn: true, whole: map[string]bool{"set": true, "remove__1": true, "go": true}}}
+		// wholeSince is when the frames began showing button id whole,
+		// every one since, for the card at its current ArmRev; false when
+		// the last frame does not show it so.
+		wholeSince := func(id string) (time.Time, bool) {
+			var from time.Time
+			for i := len(hist) - 1; i >= 0; i-- {
+				f := hist[i]
+				if f.rev != roleRev || !f.whole[id] {
+					break
+				}
+				from = f.at
+			}
+			return from, !from.IsZero() && hist[len(hist)-1].rev == roleRev && hist[len(hist)-1].whole[id]
+		}
 		focus := func(s Single) string {
 			c, _ := BoardCard(s.Board)
 			if line := BoardLine(s.Board, c); line > 0 && c.Inputs()[line-1].Button {
-				return fmt.Sprintf("%d/%s", c.Rev, c.Inputs()[line-1].ID)
+				return c.Inputs()[line-1].ID
 			}
 			return ""
 		}
-		// The test's record: the button focused, when it was armed from,
-		// and whether the frame last showed it whole (known only once
-		// the frame has said so for this button).
-		cur, armedFrom := focus(s), t0
-		wasShown, known := false, false
-		observe := func(shown bool) {
-			if cur == "" {
-				return
-			}
-			if known && shown && !wasShown {
-				armedFrom = at
-			}
-			wasShown, known = shown, true
-		}
-		refocus := func() {
-			if now := focus(s); now != cur {
-				cur, armedFrom, known = now, at, false
-			}
-		}
+		// draw is the shell's word after an event: a frame that draws
+		// nothing, or one with some of the buttons whole.
 		draw := func() {
-			// The shell's word after the event, whatever the frame shows.
-			shown := rapid.IntRange(0, 2).Draw(t, "frame shown") != 0
-			sc := onScreen()
-			sc.Shown = shown
-			observe(shown)
-			s = DrawnSingle(s, CardDrawn{At: at, Card: *sc})
+			f := frame{at: at, rev: roleRev, whole: map[string]bool{}}
+			var sc CardScroll
+			switch rapid.IntRange(0, 5).Draw(t, "frame") {
+			case 0: // nothing drawn: too small, or not on the screen
+			case 1: // nothing whole: scrolled away
+				sc = CardScroll{Card: 10, Max: 5, Page: 3}
+				f.drawn = true
+			default:
+				sc = CardScroll{Card: 10, Max: 5, Page: 3, Shown: true}
+				f.drawn = true
+				for _, b := range buttons {
+					if rapid.IntRange(0, 4).Draw(t, "whole "+b) != 0 {
+						sc.Whole = append(sc.Whole, b)
+						f.whole[b] = true
+					}
+				}
+			}
+			hist = append(hist, f)
+			s = DrawnSingle(s, CardDrawn{At: at, Card: sc})
 		}
 		for step := range rapid.IntRange(1, 80).Draw(t, "steps") {
-			at = at.Add(time.Duration(rapid.IntRange(0, 900).Draw(t, "ms")) * time.Millisecond)
+			ms := rapid.IntRange(0, 900).Draw(t, "ms")
+			if rapid.IntRange(0, 15).Draw(t, "jump") == 0 {
+				ms += 3600 * 1000
+			}
+			at = at.Add(time.Duration(ms) * time.Millisecond)
 			switch rapid.IntRange(0, 9).Draw(t, "what") {
-			case 0:
+			case 0: // a role changes the card
 				rev++
+				roleRev = rev
 				s, _ = feedS(s, CardsChanged{At: at, Rev: rev, Cards: []Card{buttonCard(rev)}})
-				refocus()
 				draw()
 				continue
-			case 1:
-				draw() // a resize or a reflow: no key
+			case 1: // her own save: rev moves, roleRev does not
+				rev++
+				c := buttonCard(rev)
+				c.RoleRev = roleRev
+				s, _ = feedS(s, CardsChanged{At: at, Rev: rev, Cards: []Card{c}})
+				draw()
+				continue
+			case 2: // a resize or a reflow: no key
+				draw()
 				continue
 			}
 			replayed := rapid.IntRange(0, 5).Draw(t, "replayed") == 0
-			a := rapid.SampledFrom([]PaneAction{PaneBackTab, PaneTab, PaneUp, PaneDown, PageNext, PaneMark, PaneMark, PaneMark}).Draw(t, "action")
-			shown := rapid.IntRange(0, 2).Draw(t, "shown") != 0
-			scroll := onScreen()
-			scroll.Shown = shown
+			a := rapid.SampledFrom([]PaneAction{PaneBackTab, PaneTab, PaneUp, PaneDown, PageNext, PaneMark, PaneMark, PaneMark, PaneEnter}).Draw(t, "action")
+			id := focus(s)
+			// The key carries the last frame: the focused line is on the
+			// screen when that frame showed it whole.
+			var scroll *CardScroll
+			if last := hist[len(hist)-1]; last.drawn {
+				sc := onScreen()
+				sc.Shown = id == "" || last.whole[id]
+				scroll = sc
+			}
+			since, whole := wholeSince(id)
+			armed := id != "" && whole && at.Sub(since) >= ArmDelay
 			c, _ := BoardCard(s.Board)
 			line := BoardLine(s.Board, c)
-			observe(shown) // the key's own word, before the reducer judges it
+			inFlight := s.Board.Sending != 0
 			next, fx := feedS(s, KeyPressed{At: at, Replayed: replayed}, PaneKey{At: at, Action: a, Card: scroll})
-			// The other half: a live x that finds the focused button whole,
-			// armed for ArmDelay by the test's own record, with nothing on
-			// its way, must press. A press refused for no reason the
-			// operator can see is as wrong as one sent early.
-			if live := a == PaneMark && !replayed && shown && cur != "" && s.Board.Sending == 0 &&
-				at.Sub(armedFrom) >= ArmDelay; live {
-				presses := 0
-				for _, op := range effectsOf[SendCardOp](fx) {
-					if op.Op.Op == "press" {
-						presses++
-					}
-				}
-				if presses != 1 {
-					t.Fatalf("step %d: a live x on the focused, whole button armed %v ago sent %d presses", step, at.Sub(armedFrom), presses)
-				}
+			presses := pressOps(fx)
+			if live := (a == PaneMark || a == PaneEnter) && !replayed && scroll != nil && scroll.Shown && armed && !inFlight && line > 0; live && len(presses) != 1 {
+				t.Fatalf("step %d: a live key on button %q whole since %v (now %v) sent %d presses", step, id, since, at, len(presses))
 			}
-			for _, op := range effectsOf[SendCardOp](fx) {
-				if op.Op.Op != "press" {
-					continue
-				}
+			for _, op := range presses {
 				sent++
-				in := c.Inputs()[line-1]
 				switch {
-				case a != PaneMark || line == 0 || !in.Button:
+				case a != PaneMark && a != PaneEnter || id == "":
 					t.Fatalf("step %d: press from %v on line %d", step, a, line)
 				case replayed:
 					t.Fatalf("step %d: press from a replayed key", step)
-				case !shown:
+				case scroll == nil || !scroll.Shown:
 					t.Fatalf("step %d: press with the button off the screen", step)
-				case at.Sub(armedFrom) < ArmDelay:
-					t.Fatalf("step %d: press %v after the button was armed", step, at.Sub(armedFrom))
-				case op.Op.Component == nil || *op.Op.Component != in.ID || op.Op.Seen == nil || *op.Op.Seen != c.Rev ||
-					op.Op.Path != nil || op.Op.Value != nil || op.Op.Item != nil || op.Op.Text != nil || op.Card != 10:
-					t.Fatalf("step %d: op %+v for button %q", step, op, in.ID)
+				case !armed:
+					t.Fatalf("step %d: press on %q whole since %v (known %v), %v before now", step, id, since, whole, at.Sub(since))
+				case op.Component == nil || *op.Component != id || op.Seen == nil || *op.Seen != c.Rev:
+					t.Fatalf("step %d: op %+v for button %q", step, op, id)
 				}
 			}
 			if s.Board.Sending != 0 && next.Board.Sending == 0 {
 				t.Fatal("sending cleared without an answer")
 			}
 			s = next
-			refocus()
 			draw()
 			// An answer now and then, so a later press can go out.
 			if s.Board.Sending != 0 && rapid.Bool().Draw(t, "answer") {
@@ -355,24 +384,24 @@ func TestAPressWithNoWordFromThePaneSendsNothing(t *testing.T) {
 func TestAButtonThatCameBackOnScreenIsArmedAfresh(t *testing.T) {
 	s := opened(buttonCard(10), 2)
 	at := t0.Add(time.Hour)
-	key := func(at time.Time, shown bool) (Single, []SendCardOp) {
-		sc := onScreen()
-		sc.Shown = shown
+	key := func(at time.Time) []SendCardOp {
 		var fx []Effect
-		s, fx = feedS(s, KeyPressed{At: at}, PaneKey{At: at, Action: PaneMark, Card: sc})
-		return s, effectsOf[SendCardOp](fx)
+		s, fx = feedS(s, KeyPressed{At: at}, PaneKey{At: at, Action: PaneMark, Card: onScreen()})
+		return effectsOf[SendCardOp](fx)
 	}
-	// Off the screen for a long while: x brings it back and sends nothing.
-	if _, ops := key(at, false); len(ops) != 0 {
-		t.Fatal("pressed off the screen")
+	// Scrolled off the screen for a long while: the frame shows no button.
+	s = DrawnSingle(s, CardDrawn{At: at.Add(-time.Minute), Card: CardScroll{Card: 10, Max: 5, Page: 3}})
+	if ops := key(at); len(ops) != 0 {
+		t.Fatal("pressed with the button off the screen")
 	}
-	// The next x finds it on the screen, a moment later: too soon.
+	// The frame that brings it back, a moment later: an x is too soon.
 	at = at.Add(time.Millisecond)
-	if _, ops := key(at, true); len(ops) != 0 || s.State.Message.Text != TooSoonNote {
+	s = framed(s, at)
+	if ops := key(at.Add(time.Millisecond)); len(ops) != 0 || s.State.Message.Text != TooSoonNote {
 		t.Fatalf("pressed %v, note %q", ops, s.State.Message.Text)
 	}
 	// And one ArmDelay after that goes through.
-	if _, ops := key(at.Add(ArmDelay), true); len(ops) != 1 {
+	if ops := key(at.Add(ArmDelay)); len(ops) != 1 {
 		t.Fatalf("%d ops after ArmDelay", len(ops))
 	}
 }
@@ -403,16 +432,13 @@ func TestAChangedLayoutSendsTheCursorToTheTitleNotAButton(t *testing.T) {
 // later one x presses, and is not refused for the id it replaced.
 func TestAPressAfterARevealWithNoKeyGoesThrough(t *testing.T) {
 	s := opened(buttonCard(10), 2)
-	hidden, whole := onScreen(), onScreen()
-	hidden.Shown = false
 	at := t0.Add(time.Hour)
-	s = DrawnSingle(s, CardDrawn{At: at, Card: *hidden})
-	s = DrawnSingle(s, CardDrawn{At: at.Add(time.Second), Card: *whole})
+	s = DrawnSingle(s, CardDrawn{At: at, Card: CardScroll{Card: 10, Max: 5, Page: 3}})
+	s = DrawnSingle(s, CardDrawn{At: at.Add(time.Second), Card: *onScreen()})
 	if _, ops := press(s, at.Add(time.Second+time.Millisecond)); len(ops) != 0 {
 		t.Fatalf("pressed right after the reveal: %v", ops)
 	}
-	s2 := s
-	if _, ops := press(s2, at.Add(4*time.Second)); len(ops) != 1 {
+	if _, ops := press(s, at.Add(4*time.Second)); len(ops) != 1 {
 		t.Fatalf("%d ops three seconds after the reveal", len(ops))
 	}
 }

@@ -72,23 +72,40 @@ type Card struct {
 	Status   string
 	Complete bool
 	Rev      int64
-	Owner    string
-	AddedAt  string
-	Title    CardText
-	Done     int
-	Total    int
-	Labels   Labels
-	Items    []CardElem   // checklist
-	Rows     []CardElem   // tracker
-	Columns  []CardElem   // tracker
-	Cells    []Cell       // tracker
-	Note     *CardText    // note
-	Surface  *RoleSurface // surface
-	Text     string       // the text form, for a kind the client does not know
+	// RoleRev is the rev of the last change a role made to the card, or the
+	// one that added it, as relay sends it next to Rev. The operator's own
+	// saves and the clearing after a press move Rev and leave it alone. It
+	// is zero from a relay that does not send it (see ArmRev).
+	RoleRev int64
+	Owner   string
+	AddedAt string
+	Title   CardText
+	Done    int
+	Total   int
+	Labels  Labels
+	Items   []CardElem   // checklist
+	Rows    []CardElem   // tracker
+	Columns []CardElem   // tracker
+	Cells   []Cell       // tracker
+	Note    *CardText    // note
+	Surface *RoleSurface // surface
+	Text    string       // the text form, for a kind the client does not know
 	// Links are the live links the card's outside text shows, as relay
 	// listed them, and LinksLeftOut how many more it did not list.
 	Links        []Link
 	LinksLeftOut int
+}
+
+// ArmRev is the number a button's wait and what the operator last saw of a
+// card are kept against: relay's roleRev, which only a role's change moves
+// (relay#306). The operator's own saves never move it, so they never start
+// a wait. From a relay that sends none it is Rev, so any change starts one:
+// the safe reading.
+func (c Card) ArmRev() int64 {
+	if c.RoleRev > 0 {
+		return c.RoleRev
+	}
+	return c.Rev
 }
 
 // Native says the client draws the card's kind itself.
@@ -122,18 +139,64 @@ func (c Card) CellState(row, column int) string {
 }
 
 // Lines is how many selectable lines the card's detail has: the title,
-// then each item, row or input. A note and a card of another kind have
-// only the title.
+// then each item, row or input, and for a card the operator may add to, the
+// "+ add" lines that open the editor for a new item, row or column (Enter
+// on one is the only way to add). A tracker lists its columns as lines too,
+// so Enter renames one. A note and a card of another kind have only the
+// title.
 func (c Card) Lines() int {
 	switch c.Kind {
 	case CardChecklist:
-		return 1 + len(c.Items)
+		return 1 + len(c.Items) + 1
 	case CardTracker:
-		return 1 + len(c.Rows)
+		return 1 + len(c.Rows) + 1 + len(c.Columns) + 1
 	case CardSurface:
 		return 1 + len(c.Inputs())
 	}
 	return 1
+}
+
+// LineKind is what a selectable line of a card's detail is.
+type LineKind int
+
+const (
+	LineTitle     LineKind = iota
+	LineItem               // a checklist item, by index
+	LineRow                // a tracker row, by index
+	LineInput              // a surface's control, by index
+	LineAddItem            // "+ add item" at the end of a checklist
+	LineAddRow             // "+ add row" at the end of a tracker's rows
+	LineColumn             // a tracker column, by index
+	LineAddColumn          // "+ add column" at the end of a tracker's columns
+)
+
+// LineAt says what line n of the card is, and its index among the items,
+// rows, columns or inputs where it is one.
+func (c Card) LineAt(n int) (LineKind, int) {
+	n = min(max(n, 0), c.Lines()-1)
+	if n == 0 {
+		return LineTitle, 0
+	}
+	switch c.Kind {
+	case CardChecklist:
+		if n <= len(c.Items) {
+			return LineItem, n - 1
+		}
+		return LineAddItem, 0
+	case CardTracker:
+		switch {
+		case n <= len(c.Rows):
+			return LineRow, n - 1
+		case n == len(c.Rows)+1:
+			return LineAddRow, 0
+		case n <= len(c.Rows)+1+len(c.Columns):
+			return LineColumn, n - len(c.Rows) - 2
+		}
+		return LineAddColumn, 0
+	case CardSurface:
+		return LineInput, n - 1
+	}
+	return LineTitle, 0
 }
 
 // Page kinds, as relay names them. The board is a page relay places
@@ -227,6 +290,10 @@ type BoardInput struct {
 	// to the next one, and opens it). Its Seen is the card's rev once
 	// relay answers that op: the only change since is the operator's own.
 	Chained bool
+	// ArmRev is the card's ArmRev (relay's roleRev) when the input opened.
+	// A role's change since then is one the operator has not seen, so what
+	// she types is not given the card's newer rev as its Seen (relay#238).
+	ArmRev int64
 }
 
 // cursor is the input's cursor kept inside its text.
@@ -281,15 +348,12 @@ type Board struct {
 	Scroll     int
 	ScrollCard int64
 	Follow     bool
-	// Reveal is what the board knows of whether the focused button was on
-	// the screen when the last key came, for arming (see noteReveal).
-	Reveal Reveal
-	Input  *BoardInput
-	// Arm is the editor the operator has asked for with a letter (add,
-	// retitle, rename): it opens on the Enter that follows, and on no other
-	// key. A letter never opens an editor itself (relay#271), so it only
-	// gets ready; any key but Enter drops it.
-	Arm PaneAction
+	// WholeSince is, for each button of the open surface card (PressID:
+	// card, ArmRev, component), when every frame since began showing it
+	// whole on the screen (noteDrawn). A button missing from it has not
+	// been seen whole. It is only ever replaced, never changed in place.
+	WholeSince map[string]time.Time
+	Input      *BoardInput
 	// Confirm is the card waiting for y to archive it, at ConfirmRev, the
 	// rev the operator was shown. A newer copy of it cancels the question.
 	Confirm, ConfirmRev int64
@@ -371,6 +435,9 @@ type CardScroll struct {
 	Card           int64
 	Top, Max, Page int
 	Shown          bool
+	// Whole is the ids of the card's buttons whose rows are all on the
+	// screen in this frame, however the focus lies.
+	Whole []string
 }
 
 // Scrolls says the open card is read like a page, scrolled with the keys
@@ -673,7 +740,6 @@ func (r *reducer) keepBoardSelection() {
 	if (b.Detail || b.Input != nil || b.Confirm != 0) && (b.Message == "" || b.Message == refusedNotice) {
 		b.Message, b.Failure = "That card has left the board.", ""
 	}
-	b.dropArm()
 	b.Detail, b.Input, b.Confirm, b.Line, b.Col, b.Box = onPage && len(pool) > 0, nil, 0, 0, 0, nil
 	if onPage {
 		b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
@@ -693,6 +759,8 @@ type boardAnchor struct {
 	card         int64
 	line, col    int
 	elem, column int
+	kind         LineKind // what the cursor's line was, and its index
+	at           int
 	inputs       []inputKey   // a surface card's inputs, in order
 	surface      *RoleSurface // the surface held, when the cursor is on a box
 	own          bool         // the event is relay's answer to this client's own input
@@ -728,8 +796,14 @@ func anchorOf(b Board) (boardAnchor, bool) {
 		if a.line > 0 {
 			a.surface = c.Surface
 		}
-	} else if elems := c.lineElems(); a.line > 0 {
-		a.elem = elems[a.line-1].ID
+	} else {
+		a.kind, a.at = c.LineAt(a.line)
+		switch a.kind {
+		case LineItem, LineRow:
+			a.elem = c.lineElems()[a.at].ID
+		case LineColumn:
+			a.elem = c.Columns[a.at].ID
+		}
 	}
 	if a.col >= 0 {
 		a.column = c.Columns[a.col].ID
@@ -785,12 +859,32 @@ func (r *reducer) reanchor(a boardAnchor, was bool) {
 			b.Message = "The card's boxes changed; select one again."
 		}
 	}
-	if a.elem != 0 {
+	// The cursor stays on the element it was on, or on the "+ add" line it
+	// was on, wherever that has moved to.
+	switch a.kind {
+	case LineAddItem, LineAddRow:
+		b.Line = len(c.lineElems()) + 1
+	case LineAddColumn:
+		b.Line = c.Lines() - 1
+	case LineColumn:
+		if j := slices.IndexFunc(c.Columns, func(x CardElem) bool { return x.ID == a.elem }); j >= 0 {
+			b.Line = len(c.Rows) + 2 + j
+		} else {
+			// The nearest column, never a "+ add" line: Enter there would
+			// open an editor for something the operator did not choose.
+			b.Line = len(c.Rows)
+			if len(c.Columns) > 0 {
+				b.Line = min(a.line, len(c.Rows)+1+len(c.Columns))
+			}
+			gone = "column"
+		}
+	case LineItem, LineRow:
 		elems := c.lineElems()
 		if j := slices.IndexFunc(elems, func(x CardElem) bool { return x.ID == a.elem }); j >= 0 {
 			b.Line = j + 1
 		} else {
-			b.Line = min(a.line, c.Lines()-1)
+			// The nearest item or row, never the "+ add" line after them.
+			b.Line = min(a.line, len(elems))
 			gone = "item"
 			if c.Kind == CardTracker {
 				gone = "row"
@@ -988,9 +1082,15 @@ func (r *reducer) rebaseChained(e CardOpDone) {
 	if i < 0 {
 		return
 	}
+	if b.cards[i].ArmRev() != in.ArmRev {
+		// A role changed the card while she typed. Her Seen stays the rev
+		// she read, so relay refuses the save and she looks again.
+		b.Input = &BoardInput{Card: in.Card, Op: in.Op, Prompt: in.Prompt, Text: in.Text, Was: in.Was, At: in.At, ArmRev: in.ArmRev}
+		return
+	}
 	op := in.Op
 	op.Seen = int64p(b.cards[i].Rev)
-	b.Input = &BoardInput{Card: in.Card, Op: op, Prompt: in.Prompt, Text: in.Text, Was: in.Was, At: in.At}
+	b.Input = &BoardInput{Card: in.Card, Op: op, Prompt: in.Prompt, Text: in.Text, Was: in.Was, At: in.At, ArmRev: in.ArmRev}
 }
 
 // reopen gives the operator back the text relay refused, in the input
@@ -1012,7 +1112,11 @@ func (r *reducer) reopen(in BoardInput) {
 	if i < 0 {
 		return
 	}
-	if in.Op.Seen != nil {
+	// She has read why relay refused, so what she typed may be sent again
+	// against the card as it is now, unless a role changed it since the
+	// input opened: that she has not seen, so her Seen stays what it was
+	// and relay refuses again until she looks (relay#238).
+	if in.Op.Seen != nil && b.cards[i].ArmRev() == in.ArmRev {
 		in.Op.Seen = int64p(b.cards[i].Rev)
 	}
 	in.Op.Text, in.Was = nil, ""
@@ -1053,8 +1157,6 @@ func nextCell(st string) string {
 // boardKey handles a key while the pane shows the board.
 func (r *reducer) boardKey(e PaneKey) {
 	b := &r.a.Board
-	armed := b.Arm
-	b.dropArm() // only the key right after the letter may use it
 	if in := b.Input; in != nil {
 		r.inputKey(e, in)
 		return
@@ -1153,33 +1255,22 @@ func (r *reducer) boardKey(e PaneKey) {
 			b.Col = min(max(BoardCol(*b, c)+d, 0), len(c.Columns)-1)
 		}
 	case PaneEnter:
-		if armed != 0 && i >= 0 && (b.Detail || armed == PaneEdit) {
-			// The editor a letter got ready (relay#271): Enter is what opens
-			// it, so a letter alone never starts typing.
-			switch armed {
-			case PaneAdd, PaneAddColumn:
-				r.startAdd(c, armed == PaneAddColumn, false)
-			case PaneEdit, PaneEditColumn:
-				r.startEdit(c, armed == PaneEditColumn, false)
-			}
-		} else if i >= 0 && !b.Detail {
+		switch {
+		case i < 0:
+		case !b.Detail:
 			b.SelID, b.Detail, b.Line, b.Col, b.Box = c.ID, true, 0, 0, nil
 			b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
-		} else if i >= 0 && b.Detail && BoardLine(*b, c) == 0 {
-			// Enter on the title line retitles the card: the only way into
-			// its title, as Enter is the only way into any text.
-			r.startEdit(c, false, false)
-		} else if i >= 0 && b.Detail && BoardLine(*b, c) > 0 {
-			// On a control or a line, enter does what space does: ticks,
-			// chooses the highlighted option, starts typing in a field,
-			// presses a button.
+		case c.Kind == CardSurface && BoardLine(*b, c) > 0:
+			// On a control, enter does what space does: ticks, chooses the
+			// highlighted option, starts typing in a field, presses a button.
 			r.lineKey(c, e, 0)
+		default:
+			// Enter is the only way into text (relay#271, #302): on the title
+			// and on an item, a row or a column it edits, and on a "+ add" line
+			// it opens the editor for the new one.
+			r.startLine(c)
 		}
 	case PaneEsc:
-		if armed != 0 {
-			b.Message = "Cancelled."
-			return
-		}
 		if pg := b.OpenPage(); pg != nil && pg.Kind == PagePage {
 			// A page is left whole: esc is back to where the operator came from.
 			r.a.PaneFocus = false
@@ -1195,22 +1286,6 @@ func (r *reducer) boardKey(e PaneKey) {
 		// (relay#271).
 		if i >= 0 && b.Detail && !onTextField(c, BoardLine(*b, c)) {
 			r.lineKey(c, e, 0)
-		}
-	case PaneAdd, PaneAddColumn:
-		// Adding works in an open card only, where the operator sees what
-		// they add to. The letter gets ready; Enter then opens the input.
-		if i >= 0 && b.Detail {
-			if r.startAdd(c, e.Action == PaneAddColumn, true) {
-				b.Arm = e.Action
-			}
-		}
-	case PaneEdit, PaneEditColumn:
-		// From the list only the title shows, so only e (retitle) works
-		// there; E renames a column the operator can see in an open card.
-		if i >= 0 && (b.Detail || e.Action == PaneEdit) {
-			if r.startEdit(c, e.Action == PaneEditColumn, true) {
-				b.Arm = e.Action
-			}
 		}
 	case PaneArchive:
 		if i >= 0 {
@@ -1430,7 +1505,7 @@ func (r *reducer) openField(c Card, in a2ui.Input, chained bool) {
 	b := &r.a.Board
 	op := opOn("input")
 	op.Path, op.Seen = strp(in.Path), int64p(c.Rev)
-	field := &BoardInput{Card: c.ID, Op: op, Prompt: in.Label, Chained: chained}
+	field := &BoardInput{Card: c.ID, Op: op, Prompt: in.Label, Chained: chained, ArmRev: c.ArmRev()}
 	if !c.Surface.Outsider {
 		field.Text, field.Was = in.Text, in.Text
 		field.At = len([]rune(in.Text))
@@ -1461,7 +1536,7 @@ func (r *reducer) markWith(c Card, d int) {
 	b := &r.a.Board
 	line := BoardLine(*b, c)
 	switch {
-	case c.Kind == CardChecklist && line > 0 && d == 0:
+	case c.Kind == CardChecklist && onLine(c, line, LineItem) && d == 0:
 		it := c.Items[line-1]
 		op := opOn("tick")
 		if it.Done {
@@ -1493,7 +1568,7 @@ func (r *reducer) markWith(c Card, d int) {
 		op := opOn("input")
 		op.Path, op.Value, op.Seen = &in.Path, on, int64p(c.Rev)
 		r.sendOp(c.ID, op)
-	case c.Kind == CardTracker && line > 0 && len(c.Columns) > 0 && d == 0:
+	case c.Kind == CardTracker && onLine(c, line, LineRow) && len(c.Columns) > 0 && d == 0:
 		row, col := c.Rows[line-1], c.Columns[BoardCol(*b, c)]
 		op := opOn("set")
 		op.Row, op.Column = intp(row.ID), intp(col.ID)
@@ -1502,111 +1577,64 @@ func (r *reducer) markWith(c Card, d int) {
 	}
 }
 
-// startAdd opens the input for a new item, row or column of card c. With
-// arm it only says it would, and tells the operator Enter will: it reports
-// whether the card takes one.
-func (r *reducer) startAdd(c Card, column, arm bool) bool {
+// onLine says line of card c is a line of kind k.
+func onLine(c Card, line int, k LineKind) bool {
+	got, _ := c.LineAt(line)
+	return got == k
+}
+
+// startLine opens the editor for the selected line of the open card, which
+// is what Enter does there: a title, an item, a row or a column is edited
+// as it stands, and a "+ add" line opens the editor for a new one. It
+// starts nothing on a line that has no text of the operator's to write (a
+// note, a surface's control).
+func (r *reducer) startLine(c Card) bool {
 	b := &r.a.Board
-	var op, prompt string
-	switch {
-	case c.Kind == CardChecklist && !column:
-		op, prompt = "add", "new item"
-	case c.Kind == CardTracker && !column:
-		op, prompt = "add_row", "new row"
-	case c.Kind == CardTracker:
-		op, prompt = "add_column", "new column"
-	case column:
-		b.Message = "Only a tracker has columns."
-		return false
-	case c.Kind == CardSurface:
-		// A role lays a surface out; the operator ticks its boxes and
-		// adds nothing.
-		b.Message = "Nothing to add to this card."
-		return false
-	default:
-		b.Message = "Nothing to add to this card."
-		return false
-	}
-	if arm {
-		b.Message = armedNote(prompt)
-		return true
-	}
-	if r.busy() {
-		return false
-	}
-	b.SelID = c.ID
-	b.Input = &BoardInput{Card: c.ID, Op: opOn(op), Prompt: prompt}
-	return true
-}
-
-// dropArm forgets an editor a letter got ready, and the note that said Enter
-// would open it: a note must never outlive what it promises.
-func (b *Board) dropArm() {
-	if b.Arm == 0 {
-		return
-	}
-	if strings.HasPrefix(b.Message, armedPrefix) {
-		b.Message = ""
-	}
-	b.Arm = 0
-}
-
-const armedPrefix = "Ready to type "
-
-// armedNote is what the board says after a letter got an editor ready.
-func armedNote(prompt string) string {
-	return armedPrefix + prompt + ": enter to type it · esc to cancel"
-}
-
-// startEdit opens the input on the selected line's text. It starts with
-// the text as it is, unless that text came from outside: what the
-// operator sends is the operator's, so it starts empty rather than make
-// vouching for outside text one key away.
-func (r *reducer) startEdit(c Card, column, arm bool) bool {
-	b := &r.a.Board
-	line := 0
-	if b.Detail {
-		line = BoardLine(*b, c)
-	}
+	line := BoardLine(*b, c)
+	kind, at := c.LineAt(line)
 	var op CardOp
 	var prompt string
 	var t CardText
 	switch {
-	case column:
-		if c.Kind != CardTracker || len(c.Columns) == 0 {
-			b.Message = "Only a tracker has columns."
-			return false
-		}
-		col := c.Columns[BoardCol(*b, c)]
+	case kind == LineAddItem:
+		op, prompt = opOn("add"), "new item"
+	case kind == LineAddRow:
+		op, prompt = opOn("add_row"), "new row"
+	case kind == LineAddColumn:
+		op, prompt = opOn("add_column"), "new column"
+	case kind == LineTitle:
+		op, prompt, t = opOn("retitle"), "title", c.Title
+	case kind == LineColumn:
+		col := c.Columns[at]
 		op, prompt, t = opOn("rename_column"), "column "+strconv.Itoa(col.ID), col.CardText
 		op.Column = intp(col.ID)
-	case line == 0:
-		op, prompt, t = opOn("retitle"), "title", c.Title
-	case c.Kind == CardChecklist:
-		it := c.Items[line-1]
+	case kind == LineItem:
+		it := c.Items[at]
 		op, prompt, t = opOn("edit"), "item "+strconv.Itoa(it.ID), it.CardText
 		op.Item = intp(it.ID)
-	case c.Kind == CardTracker:
-		row := c.Rows[line-1]
+	case kind == LineRow:
+		row := c.Rows[at]
 		op, prompt, t = opOn("rename_row"), "row "+strconv.Itoa(row.ID), row.CardText
 		op.Row = intp(row.ID)
 	default:
-		// A surface's inputs are ticked, not renamed, and a note has no
-		// line but its title.
+		// A surface's controls are ticked, typed in and pressed, not
+		// renamed, and a note has no line but its title.
 		return false
-	}
-	if arm {
-		b.Message = armedNote(prompt)
-		return true
 	}
 	if r.busy() {
 		return false
 	}
-	op.Seen = int64p(c.Rev)
-	in := &BoardInput{Card: c.ID, Op: op, Prompt: prompt}
-	if !t.Outsider {
-		in.Text, in.Was = t.Text, t.Text
-		in.At = len([]rune(t.Text))
+	in := &BoardInput{Card: c.ID, Op: op, Prompt: prompt, ArmRev: c.ArmRev()}
+	if kind != LineAddItem && kind != LineAddRow && kind != LineAddColumn {
+		// An edit starts with the text as it is, unless that text came from
+		// outside: what the operator sends is the operator's, so it starts
+		// empty rather than make vouching for outside text one key away.
+		op.Seen = int64p(c.Rev)
+		in.Op = op
+		if !t.Outsider {
+			in.Text, in.Was = t.Text, t.Text
+			in.At = len([]rune(t.Text))
+		}
 	}
 	b.SelID = c.ID
 	b.Input = in

@@ -65,7 +65,6 @@ func ReduceSingle(x Single, e Event) (Single, []Effect) {
 }
 
 func reduceSingleTop(x Single, e Event) (Single, []Effect) {
-	x.App = noteReveal(x.App, e)
 	surf := SingleSurface(x)
 	id := SingleSurfaceID(x)
 	if c, ok := e.(Connected); ok {
@@ -219,8 +218,7 @@ func SaveSingle(x Single) View {
 
 // DrawnSingle is DrawnHub against a single agent.
 func DrawnSingle(x Single, e CardDrawn) Single {
-	x.App = noteReveal(x.App, e)
-	x.App = settleSurface(x.App, SingleSurfaceID(x), e.At)
+	x.App = noteDrawn(x.App, e.Card, e.At)
 	return x
 }
 

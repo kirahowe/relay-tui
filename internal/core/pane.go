@@ -170,24 +170,20 @@ const (
 	PaneEsc
 	PaneYes // y
 	// The board's keys.
-	PaneRefresh    // r: ask relay for the board again
-	PaneLeft       // the previous tracker column
-	PaneRight      // the next tracker column
-	PaneMark       // tick an item, or move a tracker cell on
-	PaneAdd        // add an item or a row
-	PaneAddColumn  // add a tracker column
-	PaneEdit       // edit the selected line's text
-	PaneEditColumn // rename the selected tracker column
-	PaneArchive    // archive the selected card, once confirmed
-	PaneChar       // typed into the board's input: PaneKey.Text
-	PaneBackspace  // delete the input's last character
-	PaneLinks      // L: list the links in the selected card
-	PaneDrop       // d: in that list, drop the live link selected
-	PaneTab        // tab: focus the next thing in an open card that can take it
-	PaneBackTab    // shift+tab: focus the one before
-	PaneTop        // g, home: the first line
-	PaneBottom     // G, end: the last line
-	PaneDelete     // delete: the character at the input's cursor
+	PaneRefresh   // r: ask relay for the board again
+	PaneLeft      // the previous tracker column
+	PaneRight     // the next tracker column
+	PaneMark      // tick an item, or move a tracker cell on
+	PaneArchive   // archive the selected card, once confirmed
+	PaneChar      // typed into the board's input: PaneKey.Text
+	PaneBackspace // delete the input's last character
+	PaneLinks     // L: list the links in the selected card
+	PaneDrop      // d: in that list, drop the live link selected
+	PaneTab       // tab: focus the next thing in an open card that can take it
+	PaneBackTab   // shift+tab: focus the one before
+	PaneTop       // g, home: the first line
+	PaneBottom    // G, end: the last line
+	PaneDelete    // delete: the character at the input's cursor
 )
 
 // scrollPage is how far a page key scrolls the detail view.

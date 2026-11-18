@@ -69,10 +69,6 @@ const (
 	CmdNewline
 	// The page's own commands.
 	CmdRefresh
-	CmdAdd
-	CmdAddColumn
-	CmdEdit
-	CmdEditColumn
 	CmdLinks
 	CmdDrop
 	CmdArchive
@@ -188,8 +184,8 @@ var keymaps = map[KeyState][]KeyRow{
 		row(CmdBottom, "the last line", "G", "end"),
 		row(CmdPageUp, "scroll a page up", "pgup"),
 		row(CmdPageDown, "scroll a page down", "pgdown"),
-		row(CmdEnter, "tick, choose, press, retitle on the title line, or type in the field", "enter").Hinted("enter act"),
-		row(CmdMark, "tick, choose, or press", "space").Hinted("space tick"),
+		row(CmdEnter, "edit the title, an item, a row or a column, add on a + add line, or tick, choose, press and type on a control", "enter").Hinted("enter act"),
+		row(CmdMark, "tick a box or item, mark a cell, choose, or press", "space").Hinted("space tick"),
 		row(CmdNext, "the next control", "tab"),
 		row(CmdPrev, "the control before", "shift+tab"),
 		row(CmdBack, "out of the page", "esc").Hinted("esc out"),
@@ -197,10 +193,6 @@ var keymaps = map[KeyState][]KeyRow{
 		jumpRow,
 		row(CmdReady, "what is ready for you", "R"),
 		row(CmdRefresh, "load the board again", "r"),
-		row(CmdAdd, "get ready to add an item or a row (board); enter then types it", "a"),
-		row(CmdAddColumn, "get ready to add a column (board); enter then types it", "A"),
-		row(CmdEdit, "get ready to edit the line (board); enter then types it", "e"),
-		row(CmdEditColumn, "get ready to rename the column (board); enter then types it", "E"),
 		row(CmdLinks, "the links in the card", "L"),
 		row(CmdDrop, "drop the link (in the links list)", "d"),
 		row(CmdArchive, "archive the card, after asking", "X"),
@@ -302,14 +294,6 @@ func (c Cmd) PaneAction() PaneAction {
 		return PaneEsc
 	case CmdRefresh:
 		return PaneRefresh
-	case CmdAdd:
-		return PaneAdd
-	case CmdAddColumn:
-		return PaneAddColumn
-	case CmdEdit:
-		return PaneEdit
-	case CmdEditColumn:
-		return PaneEditColumn
 	case CmdLinks:
 		return PaneLinks
 	case CmdDrop:

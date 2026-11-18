@@ -142,11 +142,12 @@ func (m Model) settled(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m, cmds = next.(Model), append(cmds, cmd)
 	}
 	m.at, m.replaying = time.Time{}, false
-	// Whatever the replay put up (a question, a focused button) was never
-	// drawn while the screen said "connecting", and the keys stamped it
-	// with the time they were typed. It is armed from now, when it is
-	// first on the screen.
+	// Whatever the replay put up (a question) was never drawn while the
+	// screen said "connecting", and the keys stamped it with the time they
+	// were typed. It is armed from now, when it is first on the screen. A
+	// button is armed from the first frame that shows it, which is this one.
 	m.hub = core.RearmHub(m.hub, m.now())
+	m.tellCardDrawn()
 	note := failed
 	if failed != "" && len(held) > 0 {
 		note = failed + "; what you typed went to the list"
