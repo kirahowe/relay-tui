@@ -67,7 +67,7 @@ func (m Model) updateHub(msg tea.Msg) (tea.Model, tea.Cmd) {
 // swapDraft has the input box show the draft of the role in focus, once
 // what it showed is back in the core.
 func (m *Model) swapDraft() {
-	after := m.hub.Focus
+	after := m.hub.ChatRole()
 	if m.inputRole == after {
 		return
 	}
@@ -155,12 +155,17 @@ func (m *Model) routeKey(surf core.Surface, k tea.KeyPressMsg, now time.Time) ([
 	case core.SurfaceEditor:
 		return one(m.editorKey(k, now))
 	case core.SurfacePane:
+		if m.kind == kindHub {
+			return m.pageKey(k, now)
+		}
 		return m.paneMoving(k, a, index, now)
 	case core.SurfaceList:
-		return one(m.listKey(k, a, index, now))
+		return one(m.boxKey(core.KeysList, k, now))
+	case core.SurfaceOuter:
+		return one(m.boxKey(core.KeysOuter, k, now))
 	}
 	if m.kind == kindHub {
-		return one(m.hubConvKey(k, a, index, now))
+		return one(m.boxKey(core.KeysConversation, k, now))
 	}
 	return one(m.singleConvKey(k, a, now))
 }
@@ -185,52 +190,127 @@ func (m *Model) archiveKey(k tea.KeyPressMsg, now time.Time) core.Event {
 	return core.PaneKey{At: now, Action: core.PaneEsc}
 }
 
-// hubConvKey is the event for a key pressed while moving in the
-// conversation column, in hub mode.
-func (m *Model) hubConvKey(k tea.KeyPressMsg, a MoveAction, index int, now time.Time) core.Event {
-	switch a {
-	case MoveLeft:
-		return core.Move{At: now, Delta: -1}
-	case MoveRight:
-		return core.Move{At: now, Delta: 1}
-	case MoveUp:
-		return m.scroll(core.TranscriptUp, now)
-	case MoveDown:
-		return m.scroll(core.TranscriptDown, now)
-	case MovePageUp:
-		return m.scroll(core.TranscriptPageUp, now)
-	case MovePageDown:
-		return m.scroll(core.TranscriptPageDown, now)
-	case MoveTop:
-		return m.scroll(core.TranscriptTop, now)
-	case MoveBottom:
-		return m.scroll(core.TranscriptBottom, now)
-	case MoveEnter, MoveType:
+// boxKey is the event for a key pressed at the outer level or inside a
+// box that is not a page, in hub mode: the keymap says what the key
+// means in the state (core.Classify, a pure function of the state and the
+// key), and this turns the command into the event for it. Nothing here
+// reads relay's data.
+func (m *Model) boxKey(st core.KeyState, k tea.KeyPressMsg, now time.Time) core.Event {
+	cmd, index := core.Classify(st, k.String())
+	underPage := m.hub.App.Board.OpenPage() != nil
+	if st == core.KeysConversation && m.focusedState().Pane.Detail {
+		// An item opened under a reply fills the main area: the keys
+		// read it, and esc closes it.
+		f := m.hubFrame(now)
+		switch cmd {
+		case core.CmdUp, core.CmdDown:
+			return core.ItemScroll{At: now, Delta: map[core.Cmd]int{core.CmdUp: -1, core.CmdDown: 1}[cmd], Max: f.DetailMax}
+		case core.CmdPageUp, core.CmdPageDown:
+			return core.ItemScroll{At: now, Delta: map[core.Cmd]int{core.CmdPageUp: -f.Page, core.CmdPageDown: f.Page}[cmd], Max: f.DetailMax}
+		case core.CmdTop, core.CmdBottom:
+			return core.ItemScroll{At: now, Top: cmd == core.CmdTop, Bottom: cmd == core.CmdBottom, Max: f.DetailMax}
+		case core.CmdBack:
+			return core.ItemClose{At: now}
+		}
+	}
+	switch cmd {
+	case core.CmdLeft, core.CmdRight, core.CmdBack, core.CmdNext, core.CmdPrev, core.CmdEnter:
+		if st == core.KeysConversation && cmd == core.CmdEnter {
+			return core.OpenReference{At: now}
+		}
+		if st == core.KeysList && cmd == core.CmdEnter {
+			return core.ListOpen{At: now}
+		}
+		return core.FocusStep{At: now, Intent: cmd.Intent()}
+	case core.CmdUp, core.CmdDown:
+		switch st {
+		case core.KeysList:
+			return core.ListMove{At: now, Delta: map[core.Cmd]int{core.CmdUp: -1, core.CmdDown: 1}[cmd]}
+		case core.KeysConversation:
+			d := map[core.Cmd]int{core.CmdUp: -1, core.CmdDown: 1}[cmd]
+			return core.ConvMove{At: now, Delta: d, Key: m.scroll(map[core.Cmd]core.TranscriptAction{core.CmdUp: core.TranscriptUp, core.CmdDown: core.TranscriptDown}[cmd], now).(core.TranscriptKey)}
+		}
+		return core.FocusStep{At: now, Intent: cmd.Intent()}
+	case core.CmdTop, core.CmdBottom:
+		if st == core.KeysList {
+			return core.ListJump{At: now, Bottom: cmd == core.CmdBottom}
+		}
+		return m.scroll(map[core.Cmd]core.TranscriptAction{core.CmdTop: core.TranscriptTop, core.CmdBottom: core.TranscriptBottom}[cmd], now)
+	case core.CmdPageUp, core.CmdPageDown:
+		if underPage && cmd == core.CmdPageUp {
+			return core.OpenConversation{At: now}
+		}
+		return m.scroll(map[core.Cmd]core.TranscriptAction{core.CmdPageUp: core.TranscriptPageUp, core.CmdPageDown: core.TranscriptPageDown}[cmd], now)
+	case core.CmdType:
 		return core.Type{At: now}
-	case MoveJump:
+	case core.CmdJump:
 		return core.FocusIndex{At: now, Index: index}
-	case MoveEnd:
+	case core.CmdEnd:
 		return core.AskEnd{At: now}
-	case MoveTools:
-		return core.ShowTools{At: now}
-	case MoveThinking:
-		return core.ShowThinking{At: now}
-	case MoveHelp:
-		return core.ToggleHelp{At: now}
-	case MoveReady:
+	case core.CmdReady:
 		return core.ReadyOpen{At: now}
-	case MoveInterrupt:
+	case core.CmdHelp:
+		return core.ToggleHelp{At: now}
+	case core.CmdTools:
+		return core.ShowTools{At: now}
+	case core.CmdThinking:
+		return core.ShowThinking{At: now}
+	case core.CmdInterrupt:
 		return core.Interrupt{At: now, InputEmpty: true}
-	case MoveEOF:
+	case core.CmdEOF:
 		if m.input.Value() == "" {
 			return core.EOF{At: now}
 		}
-	case MoveNone:
+	case core.CmdNone:
 		if printable(k) {
 			return core.Unbound{At: now}
 		}
 	}
 	return nil
+}
+
+// pageKey turns a key pressed inside an open page into events. A few keys
+// mean the same wherever the keys are (to the chat box, to a role, the
+// ready view, the help); the rest are the page's own, and go to it as
+// the intent they classify to. A key that classifies to nothing does
+// nothing, and a letter says how to type.
+func (m *Model) pageKey(k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.Cmd) {
+	one := func(e core.Event) ([]core.Event, tea.Cmd) { return []core.Event{e}, nil }
+	cmd, index := core.Classify(core.KeysPage, k.String())
+	switch cmd {
+	case core.CmdType:
+		return one(core.Type{At: now})
+	case core.CmdJump:
+		return one(core.FocusIndex{At: now, Index: index})
+	case core.CmdReady:
+		return one(core.ReadyOpen{At: now})
+	case core.CmdHelp:
+		return one(core.ToggleHelp{At: now})
+	case core.CmdTools:
+		return one(core.ShowTools{At: now})
+	case core.CmdThinking:
+		return one(core.ShowThinking{At: now})
+	case core.CmdInterrupt:
+		return one(core.Interrupt{At: now, InputEmpty: true})
+	case core.CmdEOF:
+		if m.input.Value() == "" {
+			return one(core.EOF{At: now})
+		}
+		return nil, nil
+	}
+	app := m.app()
+	e := core.PaneKey{At: now, Action: cmd.PaneAction()}
+	if app.Board.Detail {
+		c := m.paneCard(now)
+		e.Card = &c
+	}
+	if e.Action == core.PaneYes && app.Board.Links != nil && app.Board.Links.Ask != nil {
+		e.Hidden = !m.paneAskShown(now)
+	}
+	if e.Action == core.PaneOther && printable(k) {
+		return []core.Event{e, core.Unbound{At: now}}, nil
+	}
+	return one(e)
 }
 
 // singleConvKey is the event for a key pressed while moving in the
@@ -294,51 +374,14 @@ func (m Model) paneState() core.State {
 	return m.one.State
 }
 
-// listKey is the event for a key pressed while moving in the list of
-// roles.
-func (m *Model) listKey(k tea.KeyPressMsg, a MoveAction, index int, now time.Time) core.Event {
-	switch a {
-	case MoveUp:
-		return core.ListMove{At: now, Delta: -1}
-	case MoveDown:
-		return core.ListMove{At: now, Delta: 1}
-	case MoveTab:
-		return core.ListPanel{At: now}
-	case MoveEnter:
-		return core.ListOpen{At: now}
-	case MoveRight:
-		return core.Move{At: now, Delta: 1}
-	case MoveLeft:
-		return core.Move{At: now, Delta: -1} // the edge: nothing
-	case MoveEsc:
-		if m.hub.Focus != "" {
-			return core.Move{At: now, Delta: 1} // back to the conversation
-		}
-	case MoveType:
-		return core.Type{At: now}
-	case MoveJump:
-		return core.FocusIndex{At: now, Index: index}
-	case MoveHelp:
-		return core.ToggleHelp{At: now}
-	case MoveReady:
-		return core.ReadyOpen{At: now}
-	case MoveInterrupt:
-		return core.Interrupt{At: now, InputEmpty: true}
-	case MoveEOF:
-		return core.EOF{At: now}
-	case MoveNone:
-		if printable(k) {
-			return core.Unbound{At: now}
-		}
-	}
-	return nil
-}
-
 // hubScroll is the event for a page key, which scrolls the conversation
 // whatever has the keys in it, or nil for any other key.
 func (m *Model) hubScroll(k tea.KeyPressMsg, now time.Time) core.Event {
 	switch k.String() {
 	case "pgup":
+		if m.hub.App.Board.OpenPage() != nil {
+			return core.OpenConversation{At: now}
+		}
 		return m.scroll(core.TranscriptPageUp, now)
 	case "pgdown":
 		return m.scroll(core.TranscriptPageDown, now)
@@ -357,7 +400,7 @@ func (m *Model) typingKey(k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.C
 	case Send:
 		text := m.input.Value()
 		if isBlank(text) {
-			if m.kind == kindHub && m.hub.Focus != "" && m.hub.Focused() == nil {
+			if m.kind == kindHub && m.hub.ChatRole() != "" && m.hub.ConvOf(m.hub.ChatRole()) == nil {
 				return one(core.StartConversation{At: now})
 			}
 			return nil, nil
@@ -370,7 +413,8 @@ func (m *Model) typingKey(k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.C
 	case Interrupt:
 		idle := m.one.State.Phase == core.Idle
 		if m.kind == kindHub {
-			idle = m.hub.Focused() == nil || m.focusedState().Phase == core.Idle
+			c := m.hub.ConvOf(m.hub.ChatRole())
+			idle = c == nil || c.State.Phase == core.Idle
 		}
 		if idle && !empty {
 			m.input.Reset() // like a shell: Ctrl-C clears the line

@@ -2,9 +2,7 @@ package core
 
 import (
 	"github.com/kirahowe/relay-tui/internal/a2ui"
-	"regexp"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -81,7 +79,11 @@ type Pane struct {
 	Local       []Item // oldest first
 	Cites       []Citation
 
-	Detail bool // the selected item fills the pane
+	Detail bool // the selected item fills the main area
+	// OnItem says the cursor is on the items listed under the latest
+	// reply, not on the lines of the conversation above them; Sel is the
+	// item it is on.
+	OnItem bool
 	Sel    int
 	SelKey string
 	Scroll int // first line shown of the detail view
@@ -186,6 +188,8 @@ const (
 	PaneDrop       // d: in that list, drop the live link selected
 	PaneTab        // tab: focus the next thing in an open card that can take it
 	PaneBackTab    // shift+tab: focus the one before
+	PaneTop        // g, home: the first line
+	PaneBottom     // G, end: the last line
 )
 
 // scrollPage is how far a page key scrolls the detail view.
@@ -200,24 +204,22 @@ type (
 func (RequestItems) effect()   {}
 func (RequestResolve) effect() {}
 
-// refRE finds a reference in model text: [[kind:id]].
-var refRE = regexp.MustCompile(`\[\[(fact|doc|note|memo|journal|rem|file|web|shown|report):([^\[\]\n]+)\]\]`)
-
-// ParseRefs is the distinct references in text, in order of first
-// appearance, as written.
-func ParseRefs(text string) []string {
-	var out []string
-	for _, m := range refRE.FindAllString(text, -1) {
-		if !slices.Contains(out, m) {
-			out = append(out, m)
+// unionRefs is a with each reference of b that a does not hold put after
+// it.
+func unionRefs(a, b []string) []string {
+	out := slices.Clone(a)
+	for _, x := range b {
+		if !slices.Contains(out, x) {
+			out = append(out, x)
 		}
 	}
 	return out
 }
 
-// latestRefs is the references in the latest assistant message: the
-// entries of the last agent entry's message id, or, without an id, the
-// run of id-less agent entries it ends.
+// latestRefs is the references relay listed for the latest assistant
+// message: those of the last agent entry's message id, or, without an
+// id, of the run of id-less agent entries it ends. Nothing here reads
+// the words of a reply: which references a reply cites is relay's to say.
 func latestRefs(entries []Entry) []string {
 	j := -1
 	for i := len(entries) - 1; i >= 0; i-- {
@@ -230,18 +232,17 @@ func latestRefs(entries []Entry) []string {
 		return nil
 	}
 	id := entries[j].ID
-	var parts []string
+	var refs []string
 	for i := j; i >= 0; i-- {
 		e := entries[i]
 		if id == "" && (e.Kind != Agent || e.ID != "") {
 			break
 		}
 		if e.Kind == Agent && e.ID == id {
-			parts = append(parts, e.Text)
+			refs = unionRefs(e.Refs, refs)
 		}
 	}
-	slices.Reverse(parts)
-	return ParseRefs(strings.Join(parts, "\n"))
+	return refs
 }
 
 // LatestRefs is the references in the latest assistant message of s.

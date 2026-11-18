@@ -52,7 +52,7 @@ func TestTranscriptKeys(t *testing.T) {
 		{"ctrl+t", ShowTools, 0}, {"t", ShowTools, 0},
 		{"ctrl+o", ShowThinking, 0}, {"o", ShowThinking, 0},
 		{"up", Move, core.TranscriptUp}, {"k", Move, core.TranscriptUp},
-		{"space", Move, core.TranscriptPageDown}, {"G", Move, core.TranscriptBottom},
+		{"space", PassThrough, 0}, {"G", Move, core.TranscriptBottom},
 		{"esc", Move, core.TranscriptClose}, {"q", Move, core.TranscriptClose},
 		{"ctrl+c", Interrupt, 0}, {"?", Help, 0},
 		{"enter", PassThrough, 0}, {"y", PassThrough, 0},

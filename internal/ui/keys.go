@@ -178,7 +178,7 @@ func ClassifyTranscript(k tea.KeyPressMsg, inputEmpty bool) (Action, core.Transc
 		return Move, core.TranscriptDown
 	case "pgup", "b":
 		return Move, core.TranscriptPageUp
-	case "pgdown", "space", "f":
+	case "pgdown", "f":
 		return Move, core.TranscriptPageDown
 	case "home", "g":
 		return Move, core.TranscriptTop
@@ -221,7 +221,7 @@ func ClassifyPane(k tea.KeyPressMsg) core.PaneAction {
 		return core.PaneDown
 	case "pgup":
 		return core.PagePrev
-	case "pgdown", "space":
+	case "pgdown":
 		return core.PageNext
 	case "enter":
 		return core.PaneEnter
@@ -255,6 +255,10 @@ func ClassifyBoard(k tea.KeyPressMsg) core.PaneAction {
 		return core.PagePrev
 	case "pgdown":
 		return core.PageNext
+	case "g", "home":
+		return core.PaneTop
+	case "G", "end":
+		return core.PaneBottom
 	case "enter":
 		return core.PaneEnter
 	case "esc":
@@ -263,7 +267,7 @@ func ClassifyBoard(k tea.KeyPressMsg) core.PaneAction {
 		return core.PaneBoard
 	case "r":
 		return core.PaneRefresh
-	case "space", "x":
+	case "space":
 		return core.PaneMark
 	case "a":
 		return core.PaneAdd
@@ -292,6 +296,10 @@ func ClassifyBoardInput(k tea.KeyPressMsg) (core.PaneAction, string) {
 	switch k.String() {
 	case "enter":
 		return core.PaneEnter, ""
+	case "tab":
+		return core.PaneTab, ""
+	case "shift+tab":
+		return core.PaneBackTab, ""
 	case "esc":
 		return core.PaneEsc, ""
 	case "backspace", "ctrl+h":
@@ -331,7 +339,7 @@ func ClassifyReady(k tea.KeyPressMsg) (core.ReadyAction, string) {
 		return core.ReadyDown, ""
 	case "pgup":
 		return core.ReadyPageUp, ""
-	case "pgdown", "space":
+	case "pgdown":
 		return core.ReadyPageDown, ""
 	case "g", "home":
 		return core.ReadyTop, ""

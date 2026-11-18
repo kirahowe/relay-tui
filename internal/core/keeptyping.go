@@ -38,11 +38,12 @@ func keepEditor(a *App, was App) {
 func keepTypingHub(h *Hub, was Hub, surf Surface) {
 	h.Focus, h.List, h.Help, h.EndAsk = was.Focus, was.List, false, false
 	h.App.PaneFocus, h.App.Moving = was.App.PaneFocus, was.App.Moving
+	h.Into, h.Chat = was.Into, was.Chat
 	if surf.Kind == SurfaceEditor {
 		keepEditor(&h.App, was.App)
 	}
-	if surf.Kind == SurfaceInput && h.RoleByID(h.Focus) == nil && h.RosterLoaded {
-		h.Notice = "no role " + oneLineText(h.Focus) + " any more: what you typed stays · esc to move"
+	if surf.Kind == SurfaceInput && h.RoleByID(h.ChatRole()) == nil && h.RosterLoaded {
+		h.Notice = "no role " + oneLineText(h.ChatRole()) + " any more: what you typed stays · esc to move"
 	}
 }
 

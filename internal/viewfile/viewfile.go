@@ -59,6 +59,7 @@ type wireView struct {
 	Hub       *wireHub    `json:"hub,omitempty"`
 	PaneFocus bool        `json:"paneFocus"`
 	Items     bool        `json:"items"`
+	Page      string      `json:"page,omitempty"`
 	Card      int64       `json:"card"`
 	Detail    bool        `json:"detail"`
 	Line      int         `json:"line"`
@@ -102,7 +103,7 @@ func Path(dir string, argv []string) string { return filepath.Join(dir, Name(arg
 func DefaultDir(home string) string { return filepath.Join(home, ".local", "state", "relay-tui") }
 
 func toWire(v core.View) wireView {
-	w := wireView{PaneFocus: v.PaneFocus, Items: v.Items, Card: v.Card, Detail: v.Detail, Line: v.Line, Col: v.Col}
+	w := wireView{PaneFocus: v.PaneFocus, Items: v.Items, Page: v.Page, Card: v.Card, Detail: v.Detail, Line: v.Line, Col: v.Col}
 	if v.Hub != nil {
 		w.Hub = &wireHub{Focus: v.Hub.Focus, Cursor: v.Hub.Cursor, List: v.Hub.List}
 	}
@@ -216,7 +217,7 @@ func sameArgv(a, b []string) bool {
 
 // fromWire is the view a file holds.
 func fromWire(w wireView) core.View {
-	v := core.View{PaneFocus: w.PaneFocus, Items: w.Items, Card: w.Card, Detail: w.Detail, Line: w.Line, Col: w.Col}
+	v := core.View{PaneFocus: w.PaneFocus, Items: w.Items, Page: w.Page, Card: w.Card, Detail: w.Detail, Line: w.Line, Col: w.Col}
 	if w.Hub != nil {
 		v.Hub = &core.HubView{Focus: w.Hub.Focus, Cursor: w.Hub.Cursor, List: w.Hub.List}
 	}

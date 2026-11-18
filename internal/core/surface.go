@@ -51,6 +51,9 @@ const (
 	// SurfaceReadyLinkAsk is the same question asked in the ready view,
 	// over the list of an item's links.
 	SurfaceReadyLinkAsk
+	// SurfaceOuter is the keys choosing between the boxes (hub mode):
+	// they move by position, Enter goes into a box, and nothing is typed.
+	SurfaceOuter
 )
 
 // Column is the column of the screen the keys are in: the list of
@@ -86,14 +89,17 @@ func (s Surface) Typing() bool {
 // HubSurface is what has the keys in hub mode.
 func HubSurface(h Hub) Surface {
 	col := h.col()
-	under := SurfaceConversation
-	switch {
-	case col == ColumnList:
-		under = SurfaceList
-	case col == ColumnPane:
-		under = paneSurface(h.App)
-	case !h.App.Moving:
+	under := SurfaceOuter
+	switch pl := h.Place(); {
+	case pl.Box == BoxChat && pl.In:
 		under = SurfaceInput
+	case !pl.In:
+	case pl.Box == BoxRoles || pl.Box == BoxPages:
+		under = SurfaceList
+	case h.App.PaneFocus:
+		under = paneSurface(h.App)
+	default:
+		under = SurfaceConversation
 	}
 	s := Surface{Kind: under, Under: under, Column: col}
 	if h.Ready.Open {
@@ -174,7 +180,13 @@ func (s Surface) takes(e Event) bool {
 	case KeyPressed, Unbound:
 		return true
 	case ToggleHelp:
-		return in(SurfaceHelp, SurfaceInput, SurfaceConversation, SurfaceList, SurfacePane, SurfaceTranscript)
+		return in(SurfaceHelp, SurfaceInput, SurfaceConversation, SurfaceList, SurfacePane, SurfaceTranscript, SurfaceOuter)
+	case FocusStep:
+		return in(SurfaceOuter, SurfaceList, SurfaceConversation)
+	case ConvMove, OpenReference, ItemScroll, ItemClose:
+		return k == SurfaceConversation
+	case OpenConversation:
+		return in(SurfaceOuter, SurfaceList, SurfaceConversation, SurfaceInput, SurfacePane)
 	case Submit, Pasted, StartConversation, StopTyping:
 		return k == SurfaceInput
 	case PaneKey:
@@ -188,24 +200,24 @@ func (s Surface) takes(e Event) bool {
 		// The archive question answers y, and cancels on any other key.
 		// So does the question about a link.
 		return in(SurfacePane, SurfaceEditor, SurfaceArchive, SurfaceLinkAsk)
-	case ListMove, ListOpen, ListPanel:
+	case ListMove, ListOpen, ListJump:
 		return k == SurfaceList
 	case AskEnd:
-		return k == SurfaceConversation
+		return in(SurfaceConversation, SurfaceOuter)
 	case ConfirmEnd:
 		return k == SurfaceEnd
 	case ReadyOpen:
-		return in(SurfaceConversation, SurfaceList, SurfacePane, SurfaceReady)
+		return in(SurfaceConversation, SurfaceList, SurfacePane, SurfaceReady, SurfaceOuter)
 	case ReadyKey:
 		return in(SurfaceReady, SurfaceReadyInput, SurfaceReadyLinkAsk)
 	case Move:
-		return in(SurfaceConversation, SurfaceList, SurfacePane)
+		return in(SurfaceConversation, SurfaceList, SurfacePane, SurfaceOuter)
 	case Type:
-		return in(SurfaceConversation, SurfaceList, SurfacePane)
+		return in(SurfaceConversation, SurfaceList, SurfacePane, SurfaceOuter)
 	case FocusIndex:
-		return in(SurfaceConversation, SurfaceInput, SurfaceList, SurfacePane)
+		return in(SurfaceConversation, SurfaceInput, SurfaceList, SurfacePane, SurfaceOuter)
 	case ShowTools, ShowThinking:
-		return in(SurfaceConversation, SurfaceInput, SurfaceTranscript)
+		return in(SurfaceConversation, SurfaceInput, SurfaceTranscript, SurfaceOuter, SurfaceList, SurfacePane)
 	case TranscriptKey:
 		if e.Action == TranscriptClose {
 			return k == SurfaceTranscript

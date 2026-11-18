@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/kirahowe/relay-tui/internal/core"
 )
 
 // The README's tables of keys in "Typing and moving" and the lists of
@@ -23,9 +25,16 @@ func TestReadmeKeysMatchTheHelp(t *testing.T) {
 		t.Fatal("no section Typing and moving")
 	}
 	section := doc[start : start+1+end]
+	// Every state of the keys has a table of its own in the README, named
+	// for the state; the inline view (against a single agent) has two.
 	tables := map[string][]KeyHelp{
-		"Typing:": append(slices.Clone(TypingKeys), InlineTypingKeys...),
-		"Moving:": append(slices.Clone(MovingKeys), InlineMovingKeys...),
+		"Typing:":              append(HelpRows(core.KeysTyping), InlineTypingKeys...),
+		"Inline moving:":       InlineMovingKeys,
+		"Choosing a box:":      HelpRows(core.KeysOuter),
+		"In a list:":           HelpRows(core.KeysList),
+		"In the conversation:": HelpRows(core.KeysConversation),
+		"On a page:":           HelpRows(core.KeysPage),
+		"Typing in a field:":   HelpRows(core.KeysField),
 	}
 	tick := regexp.MustCompile("`([^`]+)`")
 	for head, rows := range tables {

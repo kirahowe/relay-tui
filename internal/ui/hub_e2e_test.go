@@ -288,14 +288,16 @@ func TestHubHelpListsTheKeys(t *testing.T) {
 	h := startHub(t, threeRoles(), 100, 30, "dev")
 	h.waitScreen("dev", contains("hello from dev"))
 	h.keys("?")
-	h.waitScreen("the help", func(s string) bool { return strings.Contains(s, "typing keys") && strings.Contains(s, "alt+1") })
-	h.keys("x")
+	h.waitScreen("the help", func(s string) bool { return strings.Contains(s, "typing · keys") && strings.Contains(s, "alt+1") })
+	h.keys(" ")
 	h.waitScreen("closed", func(s string) bool { return !strings.Contains(s, "any key closes") })
 	h.escape()
-	h.keys("x") // nothing while moving, and the input stays empty
+	h.keys(" ") // nothing while moving, and the input stays empty
 	h.waitScreen("the note", contains("i to type"))
 	h.keys("?")
-	h.waitScreen("the moving keys", func(s string) bool { return strings.Contains(s, "moving keys") && strings.Contains(s, "X") })
+	h.waitScreen("the moving keys", func(s string) bool {
+		return strings.Contains(s, "the box above") && strings.Contains(s, "end this conversation")
+	})
 }
 
 func TestHubCtrlCWithAnEmptyInputQuits(t *testing.T) {
@@ -313,27 +315,6 @@ func TestHubCancelsASlowTurn(t *testing.T) {
 	h.keys("\x03")
 	h.waitLog("cancel fh-dev-1")
 	h.waitScreen("idle", contains("ready"))
-}
-
-// Against a hub with no board the pane falls back to the conversation's
-// items, as against a plain agent.
-func TestHubWorkspacePaneAndBoardWorkForTheFocusedConversation(t *testing.T) {
-	h := startHub(t, threeRoles(), 100, 24, "dev")
-	h.waitScreen("dev", contains("hello from dev"))
-	h.escape()
-	h.keys("l")
-	h.waitScreen("the pane", contains("nothing yet"))
-	h.keys("b")
-	h.waitScreen("the board", contains("This agent has no board."))
-	h.keys("h")
-	h.waitScreen("the conversation", func(s string) bool { return !strings.Contains(s, "nothing yet") })
-	// Moving to another role gives the keys to its conversation, and its
-	// pane lists its own items.
-	h.keys("2")
-	s := h.waitScreen("mail", contains("No conversation with Mail"))
-	if strings.Contains(s, "nothing yet") {
-		t.Errorf("the pane followed to another role:\n%s", s)
-	}
 }
 
 func TestHubScrollsTheConversation(t *testing.T) {

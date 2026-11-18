@@ -41,6 +41,9 @@ type (
 		MessageID, Text string
 		Links           []Link
 		LinksLeftOut    int
+		// Refs are the references relay says the chunk's text cites
+		// (relay/refs). The client never reads them out of the words.
+		Refs []string
 	}
 	ThoughtChunk struct {
 		At              time.Time
@@ -258,6 +261,9 @@ type Entry struct {
 	// of its message so far, each once, in the order they came. Only a
 	// relay that makes text inert itself sends them (Links.InertText).
 	Links []Link
+	// Refs is, for a reply, the references relay listed for the chunks of
+	// its message so far, each once, in the order they came (relay/refs).
+	Refs []string
 }
 
 // Cost is an amount of money: the session's spend so far.
@@ -497,7 +503,7 @@ func (r *reducer) agentEvent(e Event) {
 	switch e := e.(type) {
 	case TextChunk:
 		s.Turn.Activity = Writing
-		r.appendText(e.MessageID, e.Text, e.Links)
+		r.appendText(e.MessageID, e.Text, e.Links, e.Refs)
 		r.citeLatest()
 	case ThoughtChunk:
 		s.Turn.Activity = Thinking
@@ -582,23 +588,24 @@ func (r *reducer) findCall(id string) (int, int) {
 // moves every complete block of it into its own final entry. Every block
 // keeps the links listed for the message so far: a new message, which
 // opens a new entry, starts with none.
-func (r *reducer) appendText(id, text string, links []Link) {
+func (r *reducer) appendText(id, text string, links []Link, refs []string) {
 	es := r.s.Entries
 	if n := len(es); n > 0 && es[n-1].Kind == Agent && !es[n-1].Final && (id == "" || es[n-1].ID == id) {
 		es[n-1].Text += text
 		es[n-1].Defang = es[n-1].Defang || r.s.Labels.Contaminated
 		es[n-1].Links = unionLinks(es[n-1].Links, links)
+		es[n-1].Refs = unionRefs(es[n-1].Refs, refs)
 	} else {
-		r.add(Entry{Kind: Agent, ID: id, Text: text, Links: unionLinks(nil, links)})
+		r.add(Entry{Kind: Agent, ID: id, Text: text, Links: unionLinks(nil, links), Refs: unionRefs(nil, refs)})
 	}
 	open := r.s.Entries[len(r.s.Entries)-1]
 	r.s.Entries = r.s.Entries[:len(r.s.Entries)-1]
 	blocks, tail := splitBlocks(open.Text)
 	for _, b := range blocks {
-		r.s.Entries = append(r.s.Entries, Entry{Kind: Agent, ID: open.ID, Text: b, Final: true, Defang: open.Defang, Links: open.Links})
+		r.s.Entries = append(r.s.Entries, Entry{Kind: Agent, ID: open.ID, Text: b, Final: true, Defang: open.Defang, Links: open.Links, Refs: open.Refs})
 	}
 	if tail != "" {
-		r.s.Entries = append(r.s.Entries, Entry{Kind: Agent, ID: open.ID, Text: tail, Defang: open.Defang, Links: open.Links})
+		r.s.Entries = append(r.s.Entries, Entry{Kind: Agent, ID: open.ID, Text: tail, Defang: open.Defang, Links: open.Links, Refs: open.Refs})
 	}
 }
 

@@ -706,7 +706,6 @@ func TestHubSeenWaitsForEverythingThatCoversTheConversation(t *testing.T) {
 	for name, cover := range map[string][2]Event{
 		"help": {ToggleHelp{At: t0}, ToggleHelp{At: t0}},
 		"end":  {AskEnd{At: t0}, ConfirmEnd{At: t0}},
-		"pane": {PaneKey{At: t0, Action: PaneToggle}, PaneKey{At: t0, Action: PaneToggle}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h2, _ := apply(t, base(), cover[0])

@@ -85,65 +85,203 @@ other key keeps the card.
 
 ## Typing and moving
 
-relay-tui has two modes. While you are typing, what you press goes into
-the input, apart from the few keys below. While you are moving, letters
-move between the columns and act on what is in them, and nothing you
-press is typed. A card's one-line editor (a title, an item's text) is
-typing too. Only you move the keys out of typing: nothing that happens
-elsewhere does. If the card you are editing is archived or changed away
-meanwhile, the editor stays open with your text and says so ("card 12
-left the board · enter does nothing · esc to discard"); if the role you
-are typing to is removed, the input keeps your text, says so, and sends
-nothing; in both, what you go on typing is still typed. The status line names the mode, TYPING or MOVING, ahead of
-its other hints when the line is short; on a wide screen in hub mode
-the row of keys at the bottom starts with it.
+relay-tui draws four boxes on a grid and the keys are always in one of
+them:
 
-There are up to three columns: the list of roles (only with relay's
-hub), the conversation in focus, and the workspace pane. The panel with
-the keys has its frame in the accent colour. Opening a conversation, or
-starting relay-tui on one, puts you to typing in it. Esc stops typing and
-keeps what you typed; `i`, or Enter on the conversation, starts again.
+    Roles | Main
+    Pages | Chat
+
+Roles and Pages are the sidebar. Main is the open page, or the
+conversation when no page is open. Chat is the input under it. The keys
+work at two levels. At the outer level they choose between boxes: h, j, k
+and l, or the arrows, move to the box by position, Tab goes round them,
+and Enter goes into the one the keys are on. Inside a box they work on
+what it holds, and Esc steps back out. Esc never does more than go back
+one level (cancel what is being edited, leave a box, close what is
+open), and at the top it does nothing. Nothing is reachable only with
+Tab, and Space never scrolls or pages: it ticks a box or chooses an
+option. Ctrl+C stops a running turn.
+
+Typing is the Chat box entered, and a text field being typed in. While
+typing, every key you press is typed apart from the few below. A card's
+one-line editor (a title, an item's text) is typing too. Only you move
+the keys out of typing: nothing that happens elsewhere does. If the
+card you are editing is archived or changed away meanwhile, the editor
+stays open with your text and says so ("card 12 left the board · enter
+does nothing · esc to discard"); if the role you are typing to is
+removed, the input keeps your text, says so, and sends nothing; in both,
+what you go on typing is still typed. The row of keys at the bottom
+starts with TYPING or MOVING. `i` goes to the Chat box from anywhere, and
+Enter on the Chat box types in it.
+
+Opening a role from the Roles box, or starting relay-tui on one, puts you
+to typing in it. Under an open page the Chat box talks to the role relay
+says keeps the page (a page relay gives no owner has no one to talk to
+under it), and shows a few lines of that role's latest reply above the
+input. Enter on the Chat box with the keys outside it, or pgup, opens the
+whole conversation with that role in the main area. Each role keeps its
+own draft.
+
+Every table below is the keymap in `internal/core/keymap.go`: the help
+screen, the row of hints, these tables and the classifiers all read it.
 
 Typing:
 
 | Key | What it does |
 |---|---|
 | `enter` | send |
-| `shift+enter`, `ctrl+j` | a new line (so do `ctrl+enter` and `alt+enter`, where the terminal reports them) |
-| `esc` | stop typing, to move or to get to a waiting request; what you typed stays |
-| `alt+1` to `alt+9` | that role, still typing (hub) |
-| `pgup`, `pgdown` | scroll the conversation (hub) |
-| `ctrl+t`, `ctrl+o` | tool calls, or thinking, in full |
-| `ctrl+c` | stop the turn, clear the input, or quit |
+| `shift+enter`, `ctrl+j` | a new line |
+| `esc` | stop typing; what you typed stays |
+| `alt+1` | role 1 (alt+2 for 2, up to 9), still typing |
+| `pgup` | scroll the conversation |
+| `pgdown` | scroll the conversation |
+| `ctrl+t` | show or hide tool calls |
+| `ctrl+o` | show or hide thinking |
+| `ctrl+c` | stop the turn, clear, or quit |
 | `ctrl+d` | quit, from an empty input |
-| `?` | the keys, from an empty input |
+| `?` | these keys, from an empty input |
 
-Moving:
+Choosing a box:
 
 | Key | What it does |
 |---|---|
-| `h`, `l`, `left`, `right` | the column to the left or the right. A column with nothing in it is skipped, and at the edge they do nothing. In an open tracker card they move between its columns instead, until esc closes it. |
-| `k`, `j`, `up`, `down` | move in the list of roles, or scroll the conversation (hub) |
-| `pgup`, `pgdown`, `g`, `G`, `home`, `end` | page, top and bottom of the conversation (hub) |
-| `enter` | on the list, open the role and type; on the conversation, type; in the pane, what the pane says |
-| `tab` | on the list, move between the roles and the pages; each stops at its own ends |
-| `i` | type in the conversation in focus |
-| `1` to `9`, `alt+1` to `alt+9` | that role, still moving (hub) |
-| `X` | end this conversation, after asking (hub) |
-| `R` | what is ready for you: open the view, or close it (hub) |
-| `esc` | in the pane, close what is open, then go back to the conversation; on the list, back to the conversation |
-| `ctrl+t`, `ctrl+o` | tool calls, or thinking, in full |
+| `h`, `left` | the box to the left |
+| `l`, `right` | the box to the right |
+| `k`, `up` | the box above |
+| `j`, `down` | the box below |
+| `enter` | go into the box |
+| `esc` | out one level (nothing at the top) |
+| `tab` | the next box |
+| `shift+tab` | the box before |
+| `i` | type in the chat box |
+| `1`, `alt+1` | role 1 (2 for 2, up to 9) |
+| `pgup` | scroll the conversation |
+| `pgdown` | scroll the conversation |
+| `X` | end this conversation, after asking |
+| `R` | what is ready for you |
+| `ctrl+t` | show or hide tool calls |
+| `ctrl+o` | show or hide thinking |
 | `ctrl+c` | stop the turn, or quit |
 | `ctrl+d` | quit, from an empty input |
-| `?` | the keys |
+| `?` | these keys |
 
-In the pane its own keys work too, as its foot lists them (see "The
-workspace pane" and "The board"). While the pane asks you whether to
-archive a card, the next key answers or cancels it and does nothing
-else. A letter that does nothing where you are shows "i to type" in the
-status line. A paste while moving goes nowhere, with the same note, and
-so does a paste into a card's editor: a card's text is your own words,
-so a paste, which may be anyone's, does not go into it.
+In a list:
+
+| Key | What it does |
+|---|---|
+| `k`, `up` | the row above |
+| `j`, `down` | the row below |
+| `g`, `home` | the first row |
+| `G`, `end` | the last row |
+| `enter` | open it |
+| `esc` | out of the box |
+| `tab` | the next box |
+| `shift+tab` | the box before |
+| `i` | type in the chat box |
+| `1`, `alt+1` | role 1 (2 for 2, up to 9) |
+| `pgup` | scroll the conversation |
+| `pgdown` | scroll the conversation |
+| `R` | what is ready for you |
+| `ctrl+t` | show or hide tool calls |
+| `ctrl+o` | show or hide thinking |
+| `ctrl+c` | stop the turn, or quit |
+| `ctrl+d` | quit, from an empty input |
+| `?` | these keys |
+
+In the conversation:
+
+| Key | What it does |
+|---|---|
+| `k`, `up` | up a line, or the reference above |
+| `j`, `down` | down a line, or the reference below |
+| `g`, `home` | the top |
+| `G`, `end` | the bottom |
+| `pgup` | a page up |
+| `pgdown` | a page down |
+| `enter` | open the reference chosen |
+| `esc` | out of the box |
+| `tab` | the next box |
+| `shift+tab` | the box before |
+| `i` | type in the chat box |
+| `1`, `alt+1` | role 1 (2 for 2, up to 9) |
+| `X` | end this conversation, after asking |
+| `R` | what is ready for you |
+| `ctrl+t` | show or hide tool calls |
+| `ctrl+o` | show or hide thinking |
+| `ctrl+c` | stop the turn, or quit |
+| `ctrl+d` | quit, from an empty input |
+| `?` | these keys |
+
+On a page:
+
+| Key | What it does |
+|---|---|
+| `k`, `up` | the control above |
+| `j`, `down` | the control below |
+| `g`, `home` | the first line |
+| `G`, `end` | the last line |
+| `pgup` | scroll a page up |
+| `pgdown` | scroll a page down |
+| `enter` | tick, choose, press, or type in the field |
+| `space` | tick, choose, or press |
+| `tab` | the next control |
+| `shift+tab` | the control before |
+| `esc` | out of the page |
+| `i` | type in the chat box |
+| `1`, `alt+1` | role 1 (2 for 2, up to 9) |
+| `R` | what is ready for you |
+| `r` | load the board again |
+| `a` | add an item or a row (board) |
+| `A` | add a column (board) |
+| `e` | edit the line, or retitle (board) |
+| `E` | rename the column (board) |
+| `L` | the links in the card |
+| `d` | drop the link (in the links list) |
+| `X` | archive the card, after asking |
+| `y`, `Y` | yes, when asked |
+| `h`, `left` | the column to the left (a tracker) |
+| `l`, `right` | the column to the right (a tracker) |
+| `ctrl+t` | show or hide tool calls |
+| `ctrl+o` | show or hide thinking |
+| `ctrl+c` | stop the turn, or quit |
+| `ctrl+d` | quit, from an empty input |
+| `?` | these keys |
+
+Typing in a field:
+
+| Key | What it does |
+|---|---|
+| `enter` | save, and go to the next control |
+| `tab` | save, and go to the next control |
+| `shift+tab` | save, and go to the control before |
+| `esc` | stop typing; the field keeps what it had |
+| `backspace` | delete |
+
+Inline moving:
+
+| Key | What it does |
+|---|---|
+| `h`, `l`, `left`, `right` | conversation, pane |
+| `enter`, `i` | type in the conversation |
+| `ctrl+t` | transcript with tool calls in full |
+| `ctrl+o` | transcript with thinking in full |
+| `ctrl+c` | stop the turn, or quit |
+| `ctrl+d` | quit, from an empty input |
+| `?` | these keys |
+
+Against a single agent that is not relay's hub there are no boxes: the
+conversation is the screen, and the keys in the last table are the ones
+that move.
+
+In the Roles and Pages boxes, j and k move the cursor and stop at the
+ends, Enter opens the row, and 1 to 9 jump to a role from anywhere. Inside
+the conversation, j and k walk the references and displays listed under
+the latest reply (what the reply cites, and what a tool showed), then
+scroll; Enter opens the one the cursor is on, esc closes it. A letter
+that does nothing where you are shows "i to type" in the status line. A
+paste while moving goes nowhere, with the same note, and so does a paste
+into a card's editor: a card's text is your own words, so a paste, which
+may be anyone's, does not go into it.
 
 A held key never answers a question: a `y`, `X` or Enter typed while
 connecting types or moves, and archives or ends nothing.
@@ -262,81 +400,73 @@ the web" for an item with a web source, "from outside" for any other text
 that arrived through a tool (`core.Provenance`). The words "contaminated",
 "untrusted" and "private" never appear on screen.
 
-## The workspace pane
+## What a reply cites and shows
 
 Agents that run under relay put work in front of you as they go: what a
-tool found, and the documents the latest reply cites. The workspace pane
-lists it, in its items view; its other view is the board (see below),
-which it shows by default. A new display brings the items into view, and
-a card that changes brings the board back. On a screen 120 columns or
-wider the pane stands to the right of the chat. On a narrower one, `l`
-(while moving) opens it over the chat and the status line names the view
-and its count, as in `l workspace (3)`.
+tool found, and the documents the latest reply cites. In the hub there
+is no pane for them: they are listed in the conversation, under the
+latest reply, and Enter on one opens it in the main area.
 
-Newest items come first. A shown item has a title, where it came from if
-that was outside (see "The look"), and its sources. Below the items, each
-reference in the latest reply, written `[[fact:12]]` or
-`[[doc:notes/venues.md]]`, shows the title relay gives it. A reference
-relay cannot find shows as `missing` in reverse video. A reference not yet
-checked, or checked against an agent that cannot answer, shows as
-`unchecked`. The pane never shows words from the model as a title: the
-model's text is only searched for references.
+Under the reply, "cited in this reply" lists each reference relay says
+the reply cites, written `[[fact:12]]` or `[[doc:notes/venues.md]]`, with
+the title relay gives it. Which references a reply cites is relay's to
+say: relay lists them with each chunk of the reply (`_meta["relay/refs"]`)
+and relay-tui never reads the model's words for them. A reference relay
+cannot find shows as `missing` in reverse video. A reference not yet
+checked shows as `unchecked`. Below it, "shown" lists what a tool showed,
+newest first: a title, where it came from if that was outside (see "The
+look"), and its sources. Inside the conversation, k from the bottom
+reaches the last of them and j and k walk them; Enter opens the one the
+cursor is on, and up, down, Page Up and Page Down scroll it. Esc closes
+it.
 
 Text from outside shows with its URLs defanged.
 
-Keys, once `l` has given the pane the keys:
-
-- Up and down, or k and j, select an item. Enter opens it; up and down,
-  Page Up and Page Down scroll.
-- b switches between the board and the items.
-- Esc goes back from an item, then to the conversation. `h` goes to the
-  conversation from anywhere in the pane.
-
-While the pane has focus no key reaches the input box. Ctrl-C still stops
-a running turn. Against an agent without relay the pane lists the
-displays relay-tui saw itself.
+Against a single agent that is not relay's hub, the workspace pane still
+stands to the right of the chat on a screen 120 columns or wider, or
+opens over it with `l`, as before.
 
 ## Pages
 
 relay arranges the app: when a role keeps something for you to come back
 to, relay can put it on a page of its own. The sidebar lists them under
 Pages, in the order relay sends, with the board first, since the board is
-a page relay places itself. Move onto a page in the list (h for the list, then tab for the pages, then
-j and k, which stop at the last page; tab again goes back to the roles) and
-press enter: the page opens in the main area at the full width, drawn as the
-card is drawn on the board, and has the keys, so you tick and press as you
-would on the board. esc, or h, goes back, and picking a role, or 1 to 9,
-gets its conversation. A card on a page is not on the board. A page is
-named by relay's id for as long as it is open, so one that moves in the
-list while you are on it stays open, and one relay removes closes.
-The Pages panel needs a sidebar at least 8 rows tall; a
-shorter one leaves it out.
+a page relay places itself. Go to the Pages box (h from the main area or
+tab, down from Roles), press Enter to go into it, j and k to a page, which
+stop at the last, and Enter again: the page opens in the main area at the
+full width, drawn as the card is drawn on the board, and has the keys, so
+you tick and press as you would on the board. Esc steps out of the page,
+which stays open beside the sidebar with the chat under it. Picking a
+role, or 1 to 9, takes the main area back for its conversation. A card on
+a page is not on the board. A page is named by relay's id for as long as
+it is open, so one that moves in the list while you are on it stays open,
+and one relay removes closes. relay says who keeps each page (the role
+that owns its card): what you type in the chat box under the page goes to
+that role, so you can ask it for another field and the page it rebuilds
+keeps what you entered. The Pages panel needs a sidebar at least 8 rows
+tall; a shorter one leaves it out.
 
 ## The board
 
 relay keeps cards: small structured things you work through over days,
 such as a checklist or a tracker of accounts by month. Roles make them.
-The pane shows the board unless something else has come up; b in the
-focused pane switches to it. The board belongs to the connection, not to
+The board is the first page in the sidebar (see Pages). The board belongs to the connection, not to
 a conversation: relay-tui asks relay for it with `_relay/cards` once the
 connection is up (against relay's hub, right after `initialize`; against
 a single agent, once its session exists), so the board is there before
-any conversation opens, and the pane's header can count the cards from
-either view ("board (2) · workspace (0)"). After that relay sends
+any conversation opens, and the Pages box can open it with no role in
+focus. After that relay sends
 `_relay/cards/changed` whenever a card changes, here, in a terminal or by
 a role, and the board redraws from what relay sent. An archived card
 leaves the board. Against an agent without relay the board says "This
 agent has no board."
 
-When a card is added or changes, the pane switches back to the board
-and selects that card, so a card a role mentions is in view. It stays on
-the workspace items while the pane has focus. An agent without a board
-leaves the pane on the items.
+An agent without a board has no Pages box.
 
 Each card is a panel of its own, with a blank row between cards. The
 title sits in the top border in the colour of its kind, and how far along
 the card is sits at the right. The selected card's frame is in the accent
-colour while the pane has the keys. Enter opens a card, and the selected
+colour while the page has the keys. Enter opens a card, and the selected
 line is then a tinted bar. A checklist shows a green ✓ and struck-through
 text for a done item and ○ for an open one. The list shows the first six
 items. A tracker is a grid: the column names across the top, then one row
@@ -355,9 +485,11 @@ with a fixed value is not a line you can select. A button is drawn as its
 label between brackets, in the accent colour and bold when the role marks
 it primary and faint otherwise. It is never underlined and never a link,
 even when its label is the text of a live link. In an open surface card,
-tab and shift+tab move the focus over the title and then each checkbox
-and button in the order they are drawn, and up and down scroll. On a
-checkbox, x or space sends relay the opposite of the value shown. On a button, x or space sends relay `press` with the
+up and down (j and k), and tab and shift+tab, move the focus over the
+title and then each control in the order they are drawn, and the window
+follows the focus so the focused one is always visible. Page Up and Page
+Down scroll without moving the focus. On a
+checkbox, space or enter sends relay the opposite of the value shown. On a button, space or enter sends relay `press` with the
 button's id and the rev you saw, and nothing else, and then shows the card
 relay answers with. relay-tui never does what a button says itself: relay
 either sets the box the button names or tells the role that owns the card,
@@ -370,15 +502,19 @@ the role has not yet read your last press of that button, the refusal is
 shown as relay wrote it.
 
 A form is a surface with text fields, choice pickers and a button whose event
-names them. Tab moves the focus to a field. On a text field, enter or x opens
-the one-line input at the foot with the field's words in it (empty when the
-card came from outside): type, enter sends them, esc cancels. A field takes
-one line of at most 200 characters. On a choice, enter or x picks the next
-option (round to the first), and the left and right arrows, or h and l, pick the one before or
-after, stopping at the ends. While the focus is on a choice they are the pane's, so tab to another line
-before h goes back to the list. Each is an `input` sent to relay with the field's
+names them. j and k, or tab, move the focus to a field; landing on one
+never starts typing. On a text field, enter starts typing in place: the
+field shows what you type with a caret, and every key you press types
+(hjkl too), enter saves the field and goes on to the next control, tab
+saves and goes on, and esc stops without saving. A field takes one line of
+at most 200 characters (empty to start with when the card came from
+outside). A choice is a vertical list of options, `(•)` for the one
+chosen and `( )` for the others. j and k move a highlight through them and
+on past either end to the next or the previous control, and moving the
+highlight never changes the choice: space or enter chooses the highlighted
+option. Each is an `input` sent to relay with the field's
 path and the rev you saw, and relay answers with the card. On the form's
-button, enter or x presses it as above, and relay tells the role that owns the
+button, enter or space presses it as above, and relay tells the role that owns the
 card what each field held, so you do not type it again in the conversation.
 relay-tui sends nothing but those: the form's button never carries text from
 this client.
@@ -409,19 +545,20 @@ Keys on the board:
 - Up and down, or k and j, select a card, or, in an open checklist or
   tracker, its title and then each item or row; the card scrolls to keep
   the selected line in view. Page Up and Page Down scroll any open card
-  and leave the selection where it is. An open note, a card shown as its
-  text form and a surface are read like a page: up and down scroll them
-  too. On a surface, tab and shift+tab move the focus from box to
-  box and bring the box into view; scrolling leaves the focus where it
-  is. An x on a focused box that has scrolled out of sight brings it back
-  into view and ticks nothing, so x never acts on a box you cannot see.
+  and leave the selection where it is. An open note and a card shown as
+  its text form are read like a page: up and down scroll them. On a
+  surface, up and down and tab and shift+tab move the focus from control
+  to control and bring it into view; scrolling leaves the focus where it
+  is. A space on a focused box that has scrolled out of sight brings it
+  back into view and ticks nothing, so space never acts on a box you
+  cannot see. g and G, or home and end, go to the first and the last
+  line.
   An open card's frame stays in place while its inside scrolls, so the
   title, the owner and "from outside" are always on the screen. Left and right, or h and l, select a
-  tracker's column in an open tracker card (elsewhere they move between
-  the screen's columns). When a change arrives, the cursor stays on the item,
+  tracker's column in an open tracker card (and do nothing on a page of controls). When a change arrives, the cursor stays on the item,
   row or column it was on. If that one is gone, the cursor stays where it
   was and a note says so.
-- x or space ticks or unticks the selected item. On a tracker it moves
+- space or enter ticks or unticks the selected item. On a tracker it moves
   the selected cell from open to done to skipped and back to open. On a
   surface card it sends relay the opposite of the selected checkbox's
   value, with the path it is bound to and the rev you saw, or presses
@@ -444,18 +581,18 @@ Keys on the board:
 - r asks relay for the board again; b goes back to the workspace items. An agent with
   no board is not asked again.
 
-Adding and editing use a one-line input at the foot of the pane: Enter
+Adding and editing use a one-line input at the foot of the page: Enter
 sends, Esc cancels. An edit starts from the current text, unless that text
 came from outside. What you send counts as your own text, so relay-tui
 does not offer outside words for you to send back unchanged. Every edit carries the
 revision you were looking at when you opened it, so relay refuses it if
 someone changed that text in the meantime. A paste into the input goes
-nowhere, as anywhere else in the pane.
+nowhere, as anywhere else on a page.
 
 relay-tui never changes a card itself. Each key sends relay an op with
 `_relay/cards/op` and waits for the card relay sends back. Until then the
 card is marked `sending…`, and a key for another op is dropped with a
-note saying so. When relay refuses an op, the pane shows "Refused." with
+note saying so. When relay refuses an op, the page shows "Refused." with
 relay's reason, until relay takes your next op or you close the input.
 If the op carried text, the input opens again with what you typed.
 After a refused edit it carries the card's current revision, so Enter
@@ -606,16 +743,10 @@ The keys are in "Typing and moving". With the hub:
   running: conversations end when you close this" all the time.
 
 The board is the same whichever role is in focus, with the same card
-selected, and it shows with no conversation open: beside the roles on a
-wide screen, or, once `l` gives the pane the keys, in the
-conversation's place. Its ops work from a role that has no
-conversation, and open none. With no role in focus there is no
-conversation column, so `l` on the list goes straight to the board, and
-esc or `h` there goes back to the list, with the cursor where it was.
-The workspace items in the pane are the
-focused conversation's own. Moving to another role gives the keys back to
-its conversation. Only the conversation on screen can bring its items
-into view; a display in another one waits there until you look.
+selected, and it opens as a page with no conversation open. Its ops work
+from a role that has no conversation, and open none. The items listed
+under a reply are the focused conversation's own. Opening another role
+takes the main area back for its conversation.
 
 relay-tui tells relay the latest turn has been seen (`_relay/seen`) once
 the conversation is attached, on screen, scrolled to its end and idle,
@@ -625,12 +756,12 @@ so the unread mark clears on every device.
 
 Close relay-tui and open it again against the same agent, and it looks
 the way you left it. It keeps the role in focus, the list of roles and
-its cursor, whether the pane had the keys, the board or the workspace
-items, the selected card and whether it was open (with its line and
+its cursor, the page that was open and whether the keys were inside it,
+the selected card and whether it was open (with its line and
 column), and your unsent drafts with their pastes. With a single agent
 it keeps the parts that apply there. It does not keep scroll positions.
-It keeps which column had the keys, not the mode: back in a
-conversation you are typing, and anywhere else you are moving. A role
+It keeps which box had the keys, not the mode: it always reopens
+moving, so a key meant for the dashboard is not typed into an input. A role
 with no conversation yet counts as anywhere else, so the keys of the
 dashboard (`R`) work on the first key; its status line says `esc moves`
 first. If the conversation fails to open, or ends,
@@ -707,7 +838,7 @@ device, or fails to open, and a message that could not be sent comes
 back to it with its pastes. A paste's number is never used again in
 the same draft.
 
-A paste made while the pane has focus, the transcript is open or the
+A paste made while a page has the keys, the transcript is open or the
 mode is moving goes nowhere, and the status line says how to type.
 
 `go test` also drives a real agentloop binary against a fake Messages API on
@@ -726,9 +857,27 @@ random sessions. `internal/wire` turns ACP messages into those events, and
 the terminal's own colours and tints blended from them (see The look).
 The terminal's colours are its one input that is not part of the state.
 
+relay-tui is presentation and navigation, and nothing more. relay's
+primitives, data model and engine power every client (this one now, a
+native macOS app and an iOS app later), and each builds its own UI on the
+same ones, so every decision about data is relay's and reaches the client
+as data over ACP and `_relay`: who keeps a page (`owner` on a page), which
+references a reply cites (`relay/refs` on a chunk), what a press sends and
+what becomes of a form's values after it, the order of entries. A client
+never works one of these out from what it draws, and nothing in relay
+knows about keys or this layout. The keys go through four steps, each a
+small pure function: a key becomes a command by `core.Classify(state, key)`,
+which takes the state of the keys and the key and nothing else (the keymap
+in `internal/core/keymap.go` is the one source the help screen, the row of
+hints, the README tables and the tests all read); a command becomes a focus
+intent, `core.Step(layout, place, intent)`, which moves between the boxes
+on the grid in `internal/core/focus.go`; the reducers apply the intent to
+the client's own state (the focus, the cursor, which box, the draft); and
+`internal/render` draws the state.
+
 The client's state comes in two parts. `core.App` is one per
-connection: relay's board, which view the pane shows and whether it has
-the keys. `core.State` is one per conversation: its transcript and its
+connection: relay's board, the page open and whether the keys are
+inside it. `core.State` is one per conversation: its transcript and its
 own pane items. The input and its pastes are the draft's (`core.Draft`). Against a single
 agent `core.Single` holds the app and the one conversation, and
 `core.ReduceSingle` applies an event to both. The pane follows the same

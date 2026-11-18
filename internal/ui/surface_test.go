@@ -86,7 +86,7 @@ func surfaceHub(calls *[]call, clock *time.Time) Model {
 		ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: roles}),
 		ev(core.Attached{At: now, Role: "dev", Session: "s1"}), ev(core.Attached{At: now, Role: "mail", Session: "s2"}),
 		ev(core.LinksLoaded{At: now, Rev: 2, Live: []string{surfaceLive}}),
-		ev(core.CardsLoaded{At: now, Rev: 2, Cards: outsideNavCards()}),
+		ev(core.CardsLoaded{At: now, Rev: 2, Cards: outsideNavCards(), Pages: boardOnly(outsideNavCards())}),
 		ev(core.ReadyLoaded{At: now, Rev: 2, Items: []core.ReadyItem{surfaceReadyItem(now)}}))
 }
 
@@ -96,7 +96,7 @@ func surfaceSingle(calls *[]call, clock *time.Time) Model {
 	m.clock = func() time.Time { return *clock }
 	return update(m, tea.WindowSizeMsg{Width: 140, Height: 30}, ev(core.Connected{At: *clock}),
 		ev(core.LinksLoaded{At: *clock, Rev: 2, Live: []string{surfaceLive}}),
-		ev(core.CardsLoaded{At: *clock, Rev: 2, Cards: outsideNavCards()}))
+		ev(core.CardsLoaded{At: *clock, Rev: 2, Cards: outsideNavCards(), Pages: boardOnly(outsideNavCards())}))
 }
 
 // outsideNavCards is navCards with outside text in the first: an item
@@ -123,6 +123,18 @@ func key(s string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyUp}
 	case "down":
 		return tea.KeyPressMsg{Code: tea.KeyDown}
+	case "left":
+		return tea.KeyPressMsg{Code: tea.KeyLeft}
+	case "right":
+		return tea.KeyPressMsg{Code: tea.KeyRight}
+	case "home":
+		return tea.KeyPressMsg{Code: tea.KeyHome}
+	case "end":
+		return tea.KeyPressMsg{Code: tea.KeyEnd}
+	case "pgdown":
+		return tea.KeyPressMsg{Code: tea.KeyPgDown}
+	case "shift+tab":
+		return tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 	case "pgup":
 		return tea.KeyPressMsg{Code: tea.KeyPgUp}
 	case "ctrl+c", "ctrl+t", "ctrl+o", "ctrl+y", "ctrl+j":
@@ -136,8 +148,9 @@ func key(s string) tea.KeyPressMsg {
 
 // surfaceKeys are the keys that mean something somewhere: every column
 // move, every pane key, and plain letters.
-var surfaceKeys = []string{"enter", "esc", "backspace", "tab", "up", "down", "pgup", "ctrl+c", "ctrl+t", "ctrl+o", "ctrl+y", "ctrl+j",
-	"alt+1", "alt+2", "h", "j", "k", "l", "i", "e", "E", "a", "x", "X", "y", "Y", "n", "t", "b", "v", "q", "?", " ", "1", "2", "z",
+var surfaceKeys = []string{"enter", "esc", "backspace", "tab", "shift+tab", "up", "down", "left", "right", "pgup", "pgdown", "home", "end",
+	"ctrl+c", "ctrl+t", "ctrl+o", "ctrl+y", "ctrl+j",
+	"alt+1", "alt+2", "h", "j", "k", "l", "i", "e", "E", "a", "g", "G", "x", "X", "y", "Y", "n", "t", "b", "v", "q", "?", " ", "1", "2", "z",
 	"L", "d", "R", "o"}
 
 // surfaceID names what has the keys, in either mode.
@@ -269,9 +282,37 @@ func surfaceRun(rt *rapid.T, hub bool) {
 			}
 		}
 		idle := m.paneState().Phase != core.Busy
+		var placeBefore core.Place
+		scrollBefore, inputBefore := 0, m.input.Value()
+		if hub {
+			placeBefore, scrollBefore = m.hub.Place(), m.focusedState().Transcript.Scroll
+		}
 		m = update(m, k)
 		if m.keysTo != surf {
 			rt.Fatalf("step %d: key %q went to %+v, the surface was %+v", step, name, m.keysTo, surf)
+		}
+		// The arrows and space never type (they do something, or are
+		// harmless), and space never scrolls the conversation; esc sends
+		// nothing to relay and never goes inward.
+		switch name {
+		case "up", "down", "left", "right", " ", "home", "end", "pgup", "pgdown":
+			if m.input.Value() != inputBefore && !(name == " " && surf.Kind == core.SurfaceInput) {
+				rt.Fatalf("step %d: key %q on %v typed: %q to %q", step, name, surf.Kind, inputBefore, m.input.Value())
+			}
+		}
+		if hub && name == " " && !surf.Typing() && m.focusedState().Transcript.Scroll != scrollBefore {
+			rt.Fatalf("step %d: space scrolled the conversation on %v", step, surf.Kind)
+		}
+		if name == "esc" {
+			if len(calls) != n {
+				rt.Fatalf("step %d: esc on %v sent %+v", step, surf.Kind, calls[n:])
+			}
+			if hub && surf.Kind == core.SurfaceOuter && m.hub.Place() != placeBefore {
+				rt.Fatalf("step %d: esc at the top moved %+v to %+v", step, placeBefore, m.hub.Place())
+			}
+			if hub && !placeBefore.In && m.hub.Place().In && surf.Under == surf.Kind {
+				rt.Fatalf("step %d: esc went inward from %+v to %+v", step, placeBefore, m.hub.Place())
+			}
 		}
 		for _, c := range calls[n:] {
 			// (b)
@@ -351,7 +392,9 @@ func surfaceRun(rt *rapid.T, hub bool) {
 		if !keptAll(before, after, m.inputRole) || (was.Kind != core.SurfaceInput && !grew()) {
 			rt.Fatalf("step %d: %T changed the drafts from %q to %q", step, msg, before, after)
 		}
-		if now, open := editorText(m); edOpen && (!open || now != edText) {
+		// A paste is typed into the field: it only adds to the end.
+		_, isPaste := msg.(tea.PasteMsg)
+		if now, open := editorText(m); edOpen && (!open || (now != edText && !(isPaste && strings.HasPrefix(now, edText)))) {
 			rt.Fatalf("step %d: %T changed the editor from %q to %q", step, msg, edText, now)
 		}
 		track()
@@ -379,6 +422,15 @@ func surfaceRun(rt *rapid.T, hub bool) {
 		{"i", "w", "o", "r", "d", "s"},   // typing
 		{"esc", "l", "e", "a", "b", "c"}, // typing in the editor
 		{"i", "a", "ctrl+j", "b", "ctrl+j", "c", "ctrl+j", "d", "ctrl+j", "e"}, // a tall draft
+	}
+	if hub {
+		// Against the hub the board is a page: out of typing, to the pages
+		// box, in, and open it.
+		for i, m := range macros {
+			if len(m) > 1 && m[0] == "esc" && m[1] == "l" {
+				macros[i] = append([]string{"esc", "h", "enter", "enter"}, m[2:]...)
+			}
+		}
 	}
 	for range rapid.IntRange(1, 60).Draw(rt, "steps") {
 		step++
@@ -447,7 +499,11 @@ func TestAnArchivedCardLeavesItsEditorTyping(t *testing.T) {
 			} else {
 				m = surfaceSingle(&calls, &clock)
 			}
-			m = update(m, key("esc"), key("l"), key("e"), key("x"))
+			if hub {
+				m = update(m, key("esc"), key("h"), key("enter"), key("enter"), key("e"), key("x"))
+			} else {
+				m = update(m, key("esc"), key("l"), key("e"), key("x"))
+			}
 			gone := navCards()[0]
 			gone.Rev, gone.Status = 9, core.CardArchived
 			m = update(m, ev(core.CardsChanged{At: clock, Rev: 9, Cards: []core.Card{gone}}))
@@ -502,7 +558,11 @@ func TestArchiveQuestionIsDrawnInFullOnAShortScreen(t *testing.T) {
 					m = update(m, key(k))
 				}
 				m = update(m, tea.WindowSizeMsg{Width: width, Height: height})
-				m = update(m, key("esc"), key("l"), key("X"))
+				if name == "hub" {
+					m = update(m, key("esc"), key("h"), key("enter"), key("enter"), key("X"))
+				} else {
+					m = update(m, key("esc"), key("l"), key("X"))
+				}
 				id := m.surfaceID()
 				if !strings.HasPrefix(id, "archive/") || !onScreen(m, id) {
 					t.Fatalf("surface %q, drawn in full: %v", id, onScreen(m, id))
@@ -530,8 +590,8 @@ func TestLinkQuestionIsDrawnInFullOnAShortScreen(t *testing.T) {
 	}{
 		"single, keep":     {surfaceSingle, []string{"esc", "l", "L", "enter"}},
 		"single, drop":     {surfaceSingle, []string{"esc", "l", "L", "k", "d"}},
-		"hub pane, keep":   {surfaceHub, []string{"esc", "l", "L", "enter"}},
-		"hub pane, drop":   {surfaceHub, []string{"esc", "l", "L", "k", "d"}},
+		"hub pane, keep":   {surfaceHub, []string{"esc", "h", "enter", "enter", "L", "enter"}},
+		"hub pane, drop":   {surfaceHub, []string{"esc", "h", "enter", "enter", "L", "k", "d"}},
 		"ready view, keep": {surfaceHub, []string{"esc", "R", "L", "enter"}},
 		"ready view, drop": {surfaceHub, []string{"esc", "R", "L", "k", "d"}},
 	}

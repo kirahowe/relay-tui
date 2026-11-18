@@ -88,10 +88,12 @@ func relayCards(t *testing.T, data string) string {
 // A card is archived after asking, at the rev shown.
 func TestRealRelayArchivesACardAfterAsking(t *testing.T) {
 	h, data := startRelay(t, 140, 40)
-	h.waitScreen("the roles", func(s string) bool { return strings.Contains(s, "l board") })
-	h.keys("l")
+	h.waitScreen("the roles", func(s string) bool { return strings.Contains(s, "Roles") && strings.Contains(s, "Pages") })
+	h.keys("\x1b") // out of the roles
+	h.waitScreen("outside the boxes", contains("enter in"))
+	h.keys("j\r\r") // down to the pages, in, and open the board
 	h.waitScreen("the board", func(s string) bool {
-		return strings.Contains(s, "Pack for the trip") && strings.Contains(s, "X archive")
+		return strings.Contains(s, "Pack for the trip") && strings.Contains(s, "enter act")
 	})
 	h.keys("j")
 	time.Sleep(200 * time.Millisecond)

@@ -50,7 +50,7 @@ func TestTheListHoldsTheRolesThenThePages(t *testing.T) {
 	if h.CursorPage != "" || h.Cursor != "mail" {
 		t.Fatalf("down past the last role: %q/%q", h.Cursor, h.CursorPage)
 	}
-	h, _ = apply(t, h, ListPanel{At: t0})
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentNext}, FocusStep{At: t0, Intent: IntentEnter})
 	if h.CursorPage != "board" {
 		t.Fatalf("tab: %q/%q", h.Cursor, h.CursorPage)
 	}
@@ -62,9 +62,9 @@ func TestTheListHoldsTheRolesThenThePages(t *testing.T) {
 	if h.CursorPage != "board" {
 		t.Fatalf("up past the first page: %q/%q", h.Cursor, h.CursorPage)
 	}
-	h, _ = apply(t, h, ListPanel{At: t0})
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentBack}, FocusStep{At: t0, Intent: IntentUp}, FocusStep{At: t0, Intent: IntentEnter})
 	if h.CursorPage != "" || h.Cursor != "mail" {
-		t.Fatalf("tab back: %q/%q", h.Cursor, h.CursorPage)
+		t.Fatalf("up to the roles: %q/%q", h.Cursor, h.CursorPage)
 	}
 }
 
@@ -78,7 +78,7 @@ func TestNoBoardMeansNoPages(t *testing.T) {
 
 func TestEnterOnAPageOpensItWithTheKeys(t *testing.T) {
 	h := pagesHub(t)
-	h, _ = apply(t, h, ListPanel{At: t0}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0})
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentNext}, FocusStep{At: t0, Intent: IntentEnter}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0})
 	b := h.App.Board
 	if b.Page != "page-41" || !h.App.PaneFocus || h.List || !b.Detail || b.SelID != 40 || b.Line != 0 {
 		t.Fatalf("page %q, pane %v, list %v, detail %v, sel %d", b.Page, h.App.PaneFocus, h.List, b.Detail, b.SelID)
@@ -90,17 +90,19 @@ func TestEnterOnAPageOpensItWithTheKeys(t *testing.T) {
 
 func TestEscLeavesAPageWhole(t *testing.T) {
 	h := pagesHub(t)
-	h, _ = apply(t, h, ListPanel{At: t0}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0}, PaneKey{At: t0, Action: PaneEsc})
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentNext}, FocusStep{At: t0, Intent: IntentEnter}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0}, PaneKey{At: t0, Action: PaneEsc})
 	b := h.App.Board
-	if b.Page != "" || h.App.PaneFocus || b.Detail {
+	// The keys are out of the page, which stays open beside the sidebar.
+	if b.Page != "page-41" || h.App.PaneFocus || !b.Detail {
 		t.Fatalf("page %q, pane %v, detail %v", b.Page, h.App.PaneFocus, b.Detail)
 	}
 }
 
-func TestLeftOfAPageIsTheListOnThatPage(t *testing.T) {
+// Opening a role from the sidebar takes the main area: the page closes.
+func TestOpeningARoleClosesThePage(t *testing.T) {
 	h := pagesHub(t)
-	h, _ = apply(t, h, ListPanel{At: t0}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0}, Move{At: t0, Delta: -1})
-	if !h.List || h.CursorPage != "page-41" || h.App.Board.Page != "" || h.App.Board.Detail {
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentNext}, FocusStep{At: t0, Intent: IntentEnter}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0}, FocusIndex{At: t0, Index: 0})
+	if h.App.Board.Page != "" || h.App.Board.Detail || h.Focus != "dev" {
 		t.Fatalf("list %v, cursor %q, page %q, detail %v", h.List, h.CursorPage, h.App.Board.Page, h.App.Board.Detail)
 	}
 }
@@ -111,7 +113,7 @@ func TestTheBoardPageListsOnlyCardsOnNoPage(t *testing.T) {
 		t.Fatalf("listed %d", got)
 	}
 	// j and k on the board's list skip the card on Grants.
-	h, _ = apply(t, h, ListPanel{At: t0}, ListOpen{At: t0})
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentNext}, FocusStep{At: t0, Intent: IntentEnter}, ListOpen{At: t0})
 	if h.App.Board.Page != "board" || h.App.Board.Detail {
 		t.Fatalf("page %q, detail %v", h.App.Board.Page, h.App.Board.Detail)
 	}
@@ -129,7 +131,7 @@ func TestTheBoardPageStartsOnAListedCard(t *testing.T) {
 	h := pagesHub(t)
 	// The card on Grants was the one selected.
 	h.App.Board.SelID = 40
-	h, _ = apply(t, h, ListPanel{At: t0}, ListOpen{At: t0})
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentNext}, FocusStep{At: t0, Intent: IntentEnter}, ListOpen{At: t0})
 	if h.App.Board.SelID != 10 {
 		t.Fatalf("selected %d, want 10", h.App.Board.SelID)
 	}
@@ -137,7 +139,7 @@ func TestTheBoardPageStartsOnAListedCard(t *testing.T) {
 
 func TestAPageStaysOpenWhenPagesAreReordered(t *testing.T) {
 	h := pagesHub(t)
-	h, _ = apply(t, h, ListPanel{At: t0}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0})
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentNext}, FocusStep{At: t0, Intent: IntentEnter}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0})
 	// relay sends a new page first: the open one is now at another index,
 	// and the key still names it by id.
 	h, _ = apply(t, h, CardsChanged{At: t0, Rev: 101, HasPages: true, Pages: []Page{boardPage(10, 30), page("page-50", "Trips", 41), page("page-41", "Grants", 40)}})
@@ -148,7 +150,7 @@ func TestAPageStaysOpenWhenPagesAreReordered(t *testing.T) {
 
 func TestAPageRelayRemovesClosesWhereItWasOpen(t *testing.T) {
 	h := pagesHub(t)
-	h, _ = apply(t, h, ListPanel{At: t0}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0})
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentNext}, FocusStep{At: t0, Intent: IntentEnter}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0})
 	h, _ = apply(t, h, CardsChanged{At: t0, Rev: 101, HasPages: true, Pages: []Page{boardPage(10, 30, 40)}})
 	b := h.App.Board
 	if b.Page != "" || h.App.PaneFocus || b.Detail {
@@ -166,7 +168,7 @@ func TestANotificationWithoutPagesKeepsThem(t *testing.T) {
 
 func TestPickingARoleLeavesThePage(t *testing.T) {
 	h := pagesHub(t)
-	h, _ = apply(t, h, ListPanel{At: t0}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0}, FocusIndex{At: t0, Index: 0})
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentNext}, FocusStep{At: t0, Intent: IntentEnter}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0}, FocusIndex{At: t0, Index: 0})
 	if h.App.Board.Page != "" || h.App.PaneFocus || h.Focus != "dev" {
 		t.Fatalf("page %q, pane %v, focus %q", h.App.Board.Page, h.App.PaneFocus, h.Focus)
 	}
@@ -245,12 +247,12 @@ func TestAnOpenPageIsAlwaysListedAndHasTheKeys(t *testing.T) {
 // the one that was on the page.
 func TestLeavingAPageLeavesTheBoardOnABoardCard(t *testing.T) {
 	h := pagesHub(t)
-	h, _ = apply(t, h, ListPanel{At: t0}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0})
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentNext}, FocusStep{At: t0, Intent: IntentEnter}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0})
 	if h.App.Board.Page != "page-41" {
 		t.Fatalf("page %q", h.App.Board.Page)
 	}
 	h, _ = apply(t, h, FocusIndex{At: t0, Index: 0})
-	h, _ = apply(t, h, ListPanel{At: t0}, ListOpen{At: t0})
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentNext}, FocusStep{At: t0, Intent: IntentEnter}, ListOpen{At: t0})
 	b := h.App.Board
 	if c, i := BoardCard(b); i < 0 || !b.onBoard(c.ID) {
 		t.Fatalf("selected %d (index %d) is on a page", c.ID, i)
@@ -270,7 +272,7 @@ func TestAChangeToAPlacedCardDoesNotSelectItOnTheBoard(t *testing.T) {
 // with the card it replaces.
 func TestAnOpenPageFollowsItsCardWhenRelayPutsAnotherOnIt(t *testing.T) {
 	h := pagesHub(t)
-	h, _ = apply(t, h, ListPanel{At: t0}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0})
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentNext}, FocusStep{At: t0, Intent: IntentEnter}, ListMove{At: t0, Delta: 1}, ListOpen{At: t0})
 	h, _ = apply(t, h, CardsChanged{At: t0, Rev: 102, HasPages: true,
 		Cards: []Card{checklist(41, 102)},
 		Pages: []Page{boardPage(10, 30, 40), page("page-41", "Grants", 41)}})

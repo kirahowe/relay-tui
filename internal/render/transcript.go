@@ -103,7 +103,7 @@ const paneHelp = "in the pane, its own keys are along its foot"
 // TranscriptKeys is what the keys do in the transcript view.
 var TranscriptKeys = []KeyHelp{
 	{[]string{"up", "down", "k", "j"}, "scroll"},
-	{[]string{"pgup", "pgdown", "space"}, "page"},
+	{[]string{"pgup", "pgdown"}, "page"},
 	{[]string{"home", "end", "g", "G"}, "top, bottom"},
 	{[]string{"ctrl+t", "t"}, "show or hide tool calls"},
 	{[]string{"ctrl+o", "o"}, "show or hide thinking"},

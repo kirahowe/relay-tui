@@ -41,12 +41,24 @@ func tallHub(t tb, ops *[]core.CardOp, width, height int, cards ...core.Card) Mo
 	m := update(New(opConn{ops: ops}, "").Open("dev"), tea.WindowSizeMsg{Width: width, Height: height},
 		ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: roles}),
 		ev(core.Attached{At: now, Role: "dev", Session: "s1"}),
-		ev(core.CardsLoaded{At: now, Rev: 9, Cards: cards}),
-		tea.KeyPressMsg{Code: tea.KeyEscape}, letter('l'), tea.KeyPressMsg{Code: tea.KeyEnter})
+		ev(core.CardsLoaded{At: now, Rev: 9, Cards: cards, Pages: boardOnly(cards)}),
+		// esc stops typing, h goes to the pages box, enter goes in, enter
+		// opens the board, and enter opens its first card.
+		tea.KeyPressMsg{Code: tea.KeyEscape}, letter('h'), tea.KeyPressMsg{Code: tea.KeyEnter},
+		tea.KeyPressMsg{Code: tea.KeyEnter}, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !m.hub.App.PaneFocus || !m.hub.App.Board.Detail {
 		t.Fatalf("no open card: pane %v detail %v", m.hub.App.PaneFocus, m.hub.App.Board.Detail)
 	}
 	return m
+}
+
+// boardOnly is the arrangement with every card on the board.
+func boardOnly(cards []core.Card) []core.Page {
+	var ids []int64
+	for _, c := range cards {
+		ids = append(ids, c.ID)
+	}
+	return []core.Page{{ID: "board", Kind: core.PageBoard, Title: core.CardText{Text: "Board"}, Cards: ids}}
 }
 
 // tallSingle is tallHub against a single agent.
@@ -198,10 +210,10 @@ func TestATallSurfaceIsReadInItsFrame(t *testing.T) {
 			}
 		}
 		for range 200 {
-			m = update(m, tea.KeyPressMsg{Code: tea.KeyDown})
+			m = update(m, tea.KeyPressMsg{Code: tea.KeyPgDown})
 			frame(screen(m))
 			if m.hub.App.Board.Line != 0 {
-				t.Fatalf("%v: down focused line %d", tc.gaps, m.hub.App.Board.Line)
+				t.Fatalf("%v: page down focused line %d", tc.gaps, m.hub.App.Board.Line)
 			}
 		}
 		if s := screen(m); !strings.Contains(s, fmt.Sprintf("text %03d", sum(tc.gaps)+tc.tail)) {
@@ -245,9 +257,9 @@ func TestMovingThroughATallSurfaceKeepsWhatXTicksOnTheScreen(t *testing.T) {
 		m := tallHub(rt, &ops, 170, height, tallSurface(rt, 1, gaps, tail))
 		keys := map[string]tea.KeyPressMsg{"up": {Code: tea.KeyUp}, "down": {Code: tea.KeyDown},
 			"pgup": {Code: tea.KeyPgUp}, "pgdown": {Code: tea.KeyPgDown}, "tab": {Code: tea.KeyTab},
-			"shift+tab": {Code: tea.KeyTab, Mod: tea.ModShift}, "x": letter('x')}
+			"shift+tab": {Code: tea.KeyTab, Mod: tea.ModShift}, "space": {Code: ' ', Text: " "}}
 		for step := range 40 {
-			k := rapid.SampledFrom([]string{"up", "down", "down", "pgup", "pgdown", "tab", "shift+tab", "x"}).Draw(rt, "key")
+			k := rapid.SampledFrom([]string{"up", "down", "down", "pgup", "pgdown", "tab", "shift+tab", "space"}).Draw(rt, "key")
 			c, _ := core.BoardCard(m.hub.App.Board)
 			line := core.BoardLine(m.hub.App.Board, c)
 			label := fmt.Sprintf("box %02d", line-1)
@@ -259,13 +271,17 @@ func TestMovingThroughATallSurfaceKeepsWhatXTicksOnTheScreen(t *testing.T) {
 				rt.Fatalf("step %d %s: the frame left the screen:\n%s", step, k, s)
 			}
 			now := core.BoardLine(m.hub.App.Board, c)
-			if k != "tab" && k != "shift+tab" && now != line {
+			moves := k == "tab" || k == "shift+tab" || k == "up" || k == "down"
+			if !moves && now != line {
 				rt.Fatalf("step %d %s: the focus moved from %d to %d", step, k, line, now)
 			}
-			if (k == "tab" || k == "shift+tab") && now > 0 && !strings.Contains(s, fmt.Sprintf("box %02d", now-1)) {
+			if moves && (now-line > 1 || line-now > 1) && k != "tab" && k != "shift+tab" {
+				rt.Fatalf("step %d %s: the focus jumped from %d to %d", step, k, line, now)
+			}
+			if moves && (now != line || k == "tab" || k == "shift+tab") && now > 0 && !strings.Contains(s, fmt.Sprintf("box %02d", now-1)) {
 				rt.Fatalf("step %d %s: the focused box %02d is not drawn:\n%s", step, k, now-1, s)
 			}
-			if k != "x" || line == 0 {
+			if k != "space" || line == 0 {
 				continue
 			}
 			switch {
@@ -294,11 +310,11 @@ func TestXOnABoxScrolledAwayBringsItBack(t *testing.T) {
 	if strings.Contains(screen(m), "box 00") {
 		t.Fatalf("the box is still on the screen:\n%s", screen(m))
 	}
-	m = update(m, letter('x'))
+	m = update(m, letter(' '))
 	if len(ops) != 0 || !strings.Contains(screen(m), "box 00") {
 		t.Fatalf("x off the screen: ops %v\n%s", ops, screen(m))
 	}
-	if m = update(m, letter('x')); len(ops) != 1 || *ops[0].Path != "/b00" {
+	if m = update(m, letter(' ')); len(ops) != 1 || *ops[0].Path != "/b00" {
 		t.Fatalf("x on the screen: ops %+v", ops)
 	}
 }
@@ -314,7 +330,7 @@ func TestXBringsABoxBackOnAShortPane(t *testing.T) {
 	if strings.Contains(screen(m), "box 00") {
 		t.Fatal("the test needs the box off the screen")
 	}
-	m = update(m, letter('x'), letter('x'))
+	m = update(m, letter(' '), letter(' '))
 	if len(ops) != 1 {
 		t.Fatalf("two x sent %d ops:\n%s", len(ops), screen(m))
 	}
@@ -357,7 +373,7 @@ func TestACellBelowTheWindowIsNotMarked(t *testing.T) {
 	if strings.Contains(before, "Week02") {
 		t.Fatalf("the test needs the cells off the screen:\n%s", before)
 	}
-	if m = update(m, letter('x')); len(ops) != 0 {
+	if m = update(m, letter(' ')); len(ops) != 0 {
 		t.Fatalf("x marked a cell off the screen: %+v\n%s", ops, before)
 	}
 }
@@ -380,7 +396,7 @@ func TestATerminalTooSmallTakesNoKeys(t *testing.T) {
 			if got := small.View().Content; !strings.Contains(got, "Terminal too small") || strings.Contains(got, "box 00") {
 				t.Fatalf("%s at %v: %q", mode, size, got)
 			}
-			small = update(small, letter('x'), letter('X'), letter('y'), tea.KeyPressMsg{Code: tea.KeyEsc})
+			small = update(small, letter(' '), letter('X'), letter('y'), tea.KeyPressMsg{Code: tea.KeyEsc})
 			if len(ops) != 0 || !small.app().Board.Detail || small.app().Board.Confirm != 0 {
 				t.Fatalf("%s at %v: a key acted: ops %+v board %+v", mode, size, ops, small.app().Board)
 			}
@@ -437,25 +453,25 @@ func TestAButtonInATallCardIsPressedOnlyWhileOnTheScreen(t *testing.T) {
 	}
 	// Armed, but off the screen: it comes back and nothing is sent.
 	time.Sleep(core.ArmDelay + 100*time.Millisecond)
-	m = update(m, letter('x'))
+	m = update(m, letter(' '))
 	if len(ops) != 0 || !strings.Contains(screen(m), "Plan it") {
 		t.Fatalf("x off the screen: ops %v\n%s", ops, screen(m))
 	}
 	// It has only just come back: the label has not been on the screen
 	// for ArmDelay, so a doubled or held x presses nothing.
 	shownAt := time.Now()
-	m = update(m, letter('x'))
+	m = update(m, letter(' '))
 	if len(ops) != 0 {
 		t.Fatalf("pressed %v after the button came on screen: %+v", time.Since(shownAt), ops)
 	}
 	time.Sleep(core.ArmDelay + 100*time.Millisecond)
-	if m = update(m, letter('x')); len(ops) != 1 || ops[0].Op != "press" || *ops[0].Component != "go" || *ops[0].Seen != 1 {
+	if m = update(m, letter(' ')); len(ops) != 1 || ops[0].Op != "press" || *ops[0].Component != "go" || *ops[0].Seen != 1 {
 		t.Fatalf("x on the screen: ops %+v", ops)
 	}
 	// The focus on a button for less than ArmDelay presses nothing.
 	ops = nil
 	m = tallHub(t, &ops, 170, 24, tallButtons(t, 1, 2, 60))
-	m = update(m, tea.KeyPressMsg{Code: tea.KeyTab}, letter('x'))
+	m = update(m, tea.KeyPressMsg{Code: tea.KeyTab}, letter(' '))
 	if len(ops) != 0 {
 		t.Fatalf("a press right after the focus came: %+v", ops)
 	}
@@ -473,17 +489,17 @@ func TestAButtonScrolledAwayAndBackIsArmedAfresh(t *testing.T) {
 	}
 	time.Sleep(core.ArmDelay + 100*time.Millisecond)
 	for range 6 {
-		m = update(m, tea.KeyPressMsg{Code: tea.KeyUp}, tea.KeyPressMsg{Code: tea.KeyPgUp})
+		m = update(m, tea.KeyPressMsg{Code: tea.KeyPgUp})
 	}
 	if !strings.Contains(screen(m), "Plan it") {
 		t.Fatalf("not scrolled back:\n%s", screen(m))
 	}
-	m = update(m, letter('x'))
+	m = update(m, letter(' '))
 	if len(ops) != 0 {
 		t.Fatalf("pressed right after the button scrolled back: %+v", ops)
 	}
 	time.Sleep(core.ArmDelay + 100*time.Millisecond)
-	if update(m, letter('x')); len(ops) != 1 {
+	if update(m, letter(' ')); len(ops) != 1 {
 		t.Fatalf("ops %+v", ops)
 	}
 }
@@ -505,7 +521,7 @@ func TestAButtonThatAResizeBroughtBackIsArmedAfresh(t *testing.T) {
 		t.Fatalf("the button is not back on the screen:\n%s", screen(m))
 	}
 	back := time.Now()
-	m = update(m, letter('x'))
+	m = update(m, letter(' '))
 	if len(ops) != 0 {
 		t.Fatalf("pressed %v after the button came back on screen: %+v", time.Since(back), ops)
 	}
@@ -516,7 +532,7 @@ func TestAButtonThatAResizeBroughtBackIsArmedAfresh(t *testing.T) {
 // is armed from then, not from the focus.
 func TestAButtonTooTallToFitIsArmedFromWhenItFirstFits(t *testing.T) {
 	var ops []core.CardOp
-	label := "Plan it " + strings.Repeat("word ", 150) + "END"
+	label := "Plan it " + strings.Repeat("word ", 700) + "END"
 	m := tallHub(t, &ops, 170, 24, tallButtonLabelled(t, 1, 2, 0, label))
 	m = update(m, tea.KeyPressMsg{Code: tea.KeyTab})
 	if strings.Contains(screen(m), "END") {
@@ -528,12 +544,12 @@ func TestAButtonTooTallToFitIsArmedFromWhenItFirstFits(t *testing.T) {
 		t.Fatalf("the button is not whole at 60 rows:\n%s", screen(m))
 	}
 	whole := time.Now()
-	m = update(m, letter('x'))
+	m = update(m, letter(' '))
 	if len(ops) != 0 {
 		t.Fatalf("pressed %v after the button was first whole: %+v", time.Since(whole), ops)
 	}
 	time.Sleep(core.ArmDelay + 100*time.Millisecond)
-	if update(m, letter('x')); len(ops) != 1 {
+	if update(m, letter(' ')); len(ops) != 1 {
 		t.Fatalf("ops %+v", ops)
 	}
 }
@@ -557,12 +573,12 @@ func TestAButtonIsNotShownWhileTheTerminalIsTooSmall(t *testing.T) {
 				t.Fatalf("not too small:\n%s", screen2(m))
 			}
 			m = update(m, tea.WindowSizeMsg{Width: 170, Height: 40})
-			m = update(m, letter('x'))
+			m = update(m, letter(' '))
 			if len(ops) != 0 {
 				t.Fatalf("pressed right after the terminal grew back: %+v", ops)
 			}
 			time.Sleep(core.ArmDelay + 100*time.Millisecond)
-			if update(m, letter('x')); len(ops) != 1 {
+			if update(m, letter(' ')); len(ops) != 1 {
 				t.Fatalf("ops %+v", ops)
 			}
 		})
@@ -577,8 +593,7 @@ func screen2(m Model) string { return ansi.Strip(m.View().Content) }
 func TestAButtonRevealedByAResizeIsPressedByTheFirstXAfterTheWait(t *testing.T) {
 	var ops []core.CardOp
 	m := tallHub(t, &ops, 170, 40, tallButtons(t, 1, 22, 60))
-	m = update(m, tea.KeyPressMsg{Code: tea.KeyTab})
-	m = update(m, tea.KeyPressMsg{Code: tea.KeyUp})
+	m = update(m, tea.KeyPressMsg{Code: tea.KeyTab}, tea.KeyPressMsg{Code: tea.KeyPgUp})
 	m = update(m, tea.WindowSizeMsg{Width: 170, Height: 24})
 	if strings.Contains(screen(m), "Plan it") {
 		t.Fatal("the button is still on the screen at 24 rows")
@@ -588,7 +603,7 @@ func TestAButtonRevealedByAResizeIsPressedByTheFirstXAfterTheWait(t *testing.T) 
 		t.Fatal("the button is not back on the screen")
 	}
 	time.Sleep(core.ArmDelay + 100*time.Millisecond)
-	if update(m, letter('x')); len(ops) != 1 {
+	if update(m, letter(' ')); len(ops) != 1 {
 		t.Fatalf("the first x after the wait: ops %+v", ops)
 	}
 }

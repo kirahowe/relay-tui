@@ -14,6 +14,11 @@ import (
 
 func viewRoster() []Role { return []Role{role("dev", "s1"), role("mail", ""), role("news", "")} }
 
+// viewBoard is the board as relay sends it: both cards on the board page.
+func viewBoard() CardsLoaded {
+	return CardsLoaded{At: t0, Rev: 30, Cards: viewCards(), Pages: []Page{boardPage(10, 20)}}
+}
+
 func viewCards() []Card { return []Card{checklist(10, 10, false, false, false), tracker(20, 20)} }
 
 // leftHub is a hub as the operator left it: Mail in focus with no
@@ -23,13 +28,14 @@ func viewCards() []Card { return []Card{checklist(10, 10, false, false, false), 
 func leftHub(t *testing.T) (Hub, map[string]string) {
 	t.Helper()
 	h, _ := apply(t, NewHub(""), HubConnected{At: t0}, RosterUpdate{At: t0, Roles: viewRoster()},
-		CardsLoaded{At: t0, Rev: 30, Cards: viewCards()},
+		viewBoard(),
 		FocusIndex{At: t0, Index: 0}, Type{At: t0}, Attached{At: t0, Role: "dev", Session: "s1"},
 		Pasted{At: t0, Text: "dev paste"},
 		FocusIndex{At: t0, Index: 1},
 		Pasted{At: t0, Text: "an email\nfrom outside"}, Pasted{At: t0, Text: "my own notes"})
 	b := h.DraftOf("mail")
-	h, _ = apply(t, h, PaneKey{At: t0, Action: PaneToggle}, PaneKey{At: t0, Action: PaneDown}, PaneKey{At: t0, Action: PaneEnter},
+	h = openPage(t, h, "board")
+	h, _ = apply(t, h, PaneKey{At: t0, Action: PaneDown}, PaneKey{At: t0, Action: PaneEnter},
 		PaneKey{At: t0, Action: PaneDown}, PaneKey{At: t0, Action: PaneRight})
 	devPaste := h.DraftOf("dev").Pastes[0]
 	drafts := map[string]string{
@@ -44,8 +50,12 @@ func leftHub(t *testing.T) (Hub, map[string]string) {
 // given.
 func reopen(t *testing.T, v View, roles []Role, cards []Card) (Hub, []Effect) {
 	t.Helper()
+	var ids []int64
+	for _, c := range cards {
+		ids = append(ids, c.ID)
+	}
 	return apply(t, RestoreHub(NewHub(""), v), HubConnected{At: t0}, RosterUpdate{At: t0, Roles: roles},
-		CardsLoaded{At: t0, Rev: 30, Cards: cards})
+		CardsLoaded{At: t0, Rev: 30, Cards: cards, Pages: []Page{boardPage(ids...)}})
 }
 
 func restoredDrafts(fx []Effect) map[string]string {
@@ -66,7 +76,7 @@ func TestRestoreHubWaitsForTheRosterAndTheBoard(t *testing.T) {
 		t.Fatalf("before the roster: focus %q list %v pane %v %v", h.Focus, h.List, h.App.PaneFocus, fx)
 	}
 	// The board first: the card comes back; the layout still waits.
-	h, _ = apply(t, h, CardsLoaded{At: t0, Rev: 30, Cards: viewCards()})
+	h, _ = apply(t, h, viewBoard())
 	if b := h.App.Board; b.SelID != 20 || !b.Detail || h.Focus != "" || h.Restore == nil || !h.Restore.Layout {
 		t.Fatalf("after the board: %+v %+v", b, h.Restore)
 	}
@@ -84,7 +94,7 @@ func TestRestoreHubWaitsForTheRosterAndTheBoard(t *testing.T) {
 	if h.Focus != "mail" || h.Restore == nil || !h.Restore.Board || h.App.Board.Detail {
 		t.Fatalf("roster first: %q %+v", h.Focus, h.Restore)
 	}
-	h, _ = apply(t, h, CardsLoaded{At: t0, Rev: 30, Cards: viewCards()})
+	h, _ = apply(t, h, viewBoard())
 	if b := h.App.Board; b.SelID != 20 || !b.Detail || h.Restore != nil {
 		t.Fatalf("then the board: %+v", b)
 	}
@@ -96,7 +106,7 @@ func TestRestoreHubKeyBeforeTheRosterKeepsOnlyTheDrafts(t *testing.T) {
 	left, drafts := leftHub(t)
 	v := saveHub(left, drafts)
 	h, _ := apply(t, RestoreHub(NewHub(""), v), HubConnected{At: t0}, ListMove{At: t0, Delta: 1})
-	h, fx := apply(t, h, RosterUpdate{At: t0, Roles: viewRoster()}, CardsLoaded{At: t0, Rev: 30, Cards: viewCards()})
+	h, fx := apply(t, h, RosterUpdate{At: t0, Roles: viewRoster()}, viewBoard())
 	if h.Focus != "" || !h.List || h.App.PaneFocus || h.App.Board.SelID != 10 || h.App.Board.Detail {
 		t.Fatalf("focus %q list %v pane %v board %+v", h.Focus, h.List, h.App.PaneFocus, h.App.Board)
 	}
@@ -143,7 +153,7 @@ func TestRestoreHubOpenFlagWins(t *testing.T) {
 	left, drafts := leftHub(t)
 	v := saveHub(left, drafts)
 	h, fx := apply(t, RestoreHub(NewHub("news"), v), HubConnected{At: t0}, RosterUpdate{At: t0, Roles: viewRoster()},
-		CardsLoaded{At: t0, Rev: 30, Cards: viewCards()})
+		viewBoard())
 	if h.Focus != "news" || h.List || h.App.PaneFocus || h.App.Board.SelID != 20 || len(effectsOf[RestoreDraft](fx)) != 2 {
 		t.Fatalf("focus %q list %v pane %v board %d %v", h.Focus, h.List, h.App.PaneFocus, h.App.Board.SelID, fx)
 	}
@@ -153,15 +163,17 @@ func TestRestoreHubOpenFlagWins(t *testing.T) {
 // still goes back to the list.
 func TestRestoreHubBoardWithNoRole(t *testing.T) {
 	h, _ := apply(t, NewHub(""), HubConnected{At: t0}, RosterUpdate{At: t0, Roles: viewRoster()},
-		CardsLoaded{At: t0, Rev: 30, Cards: viewCards()}, ListMove{At: t0, Delta: 2}, Move{At: t0, Delta: 1})
+		viewBoard(), ListMove{At: t0, Delta: 2})
+	h = openPage(t, h, "board")
 	v := saveHub(h, nil)
 	g, _ := reopen(t, v, viewRoster(), viewCards())
-	if g.Focus != "" || g.List || !g.App.PaneFocus || g.Cursor != "news" || !g.App.Moving {
+	if g.Focus != "" || g.List || !g.App.PaneFocus || !g.App.Moving {
 		t.Fatalf("focus %q list %v pane %v cursor %q moving %v", g.Focus, g.List, g.App.PaneFocus, g.Cursor, g.App.Moving)
 	}
-	g, _ = apply(t, g, PaneKey{At: t0, Action: PaneEsc})
-	if !g.List || g.Cursor != "news" {
-		t.Fatalf("esc: list %v cursor %q", g.List, g.Cursor)
+	// Esc closes the card, then steps out of the page, which stays open.
+	g, _ = apply(t, g, PaneKey{At: t0, Action: PaneEsc}, PaneKey{At: t0, Action: PaneEsc})
+	if g.App.PaneFocus || g.App.Board.Page != "board" || g.Cursor != "news" {
+		t.Fatalf("esc: pane %v page %q cursor %q", g.App.PaneFocus, g.App.Board.Page, g.Cursor)
 	}
 }
 
@@ -261,7 +273,7 @@ func TestHubRestoreAfterAKey(t *testing.T) {
 	left, drafts := leftHub(t)
 	v := saveHub(left, drafts)
 	h, fx := apply(t, RestoreHub(NewHub(""), v), HubConnected{At: t0}, KeyPressed{At: t0}, RosterUpdate{At: t0, Roles: viewRoster()},
-		CardsLoaded{At: t0, Rev: 30, Cards: viewCards()})
+		viewBoard())
 	if h.Focus != "" || h.App.Board.Detail || len(effectsOf[RestoreDraft](fx)) != 2 {
 		t.Fatalf("focus %q board %+v %v", h.Focus, h.App.Board, fx)
 	}
@@ -419,7 +431,7 @@ func TestRestoreHubRenumbersSavedPastes(t *testing.T) {
 }
 
 func TestRestoreSingle(t *testing.T) {
-	x, _ := feedS(Single{}, Connected{At: t0}, CardsLoaded{At: t0, Rev: 30, Cards: viewCards()},
+	x, _ := feedS(Single{}, Connected{At: t0}, viewBoard(),
 		Pasted{At: t0, Text: "outside"}, PaneKey{At: t0, Action: PaneToggle}, PaneKey{At: t0, Action: PaneEnter})
 	draft := "read " + x.Draft.Pastes[0].Token()
 	v := saveSingle(x, draft)
@@ -437,7 +449,7 @@ func TestRestoreSingle(t *testing.T) {
 	if !reflect.DeepEqual(y.Draft.Pastes, x.Draft.Pastes) || y.Draft.NextPaste != 1 {
 		t.Fatalf("pastes %+v", y.Draft.Pastes)
 	}
-	y, _ = feedS(y, CardsLoaded{At: t0, Rev: 30, Cards: viewCards()})
+	y, _ = feedS(y, viewBoard())
 	if y.Board.SelID != 10 || !y.Board.Detail || y.Restore != nil {
 		t.Fatalf("board %+v", y.Board)
 	}

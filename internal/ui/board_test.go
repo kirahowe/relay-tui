@@ -57,14 +57,14 @@ func TestBoardOpRoundTripAndRefusal(t *testing.T) {
 	}
 	h.keys("jjj")
 	h.waitScreen("item 3", func(string) bool { return h.emu.selected("Import into the app") })
-	h.keys("x")
+	h.keys(" ")
 	h.waitScreen("the answer", func(s string) bool { return strings.Contains(s, "✓ Import into the app") })
 	calls := h.extensionCalls("_relay/cards/op")
 	if len(calls) != 1 || calls[0] != `{"card":1851,"item":3,"op":"tick"}` {
 		t.Fatalf("op calls %q", calls)
 	}
 	// Unticking is refused; relay's words show and the item stays done.
-	h.keys("x")
+	h.keys(" ")
 	scr = h.waitScreen("the refusal", func(s string) bool { return strings.Contains(s, "Refused.") })
 	if !strings.Contains(scr, "Card 1851 is archived.") || !strings.Contains(scr, "✓ Import") {
 		t.Errorf("refusal not shown:\n%s", scr)
@@ -78,7 +78,7 @@ func TestBoardEditAndNotifications(t *testing.T) {
 	h := openBoard(t)
 	h.keys("\r") // the tracker
 	h.waitScreen("the tracker", func(s string) bool { return strings.Contains(s, "A column") })
-	h.keys("x") // on the title line: nothing to mark
+	h.keys(" ") // on the title line: nothing to mark
 	h.keys("e")
 	h.waitScreen("the input", func(s string) bool { return strings.Contains(s, "title › Catch up monthly financials") })
 	h.keys(" (Q3)\r")
@@ -157,7 +157,7 @@ func TestBoardTicksASurfaceCard(t *testing.T) {
 	h.waitScreen("the surface", func(s string) bool { return strings.Contains(s, "x tick") && strings.Contains(s, "Camp stove") })
 	h.keys("\t\t\t")
 	h.waitScreen("the third box", func(string) bool { return h.emu.selected("Camp stove") })
-	h.keys("x")
+	h.keys(" ")
 	h.waitScreen("the answer", func(s string) bool { return strings.Contains(s, "✓ Camp stove") })
 	calls := h.extensionCalls("_relay/cards/op")
 	if len(calls) != 1 || calls[0] != `{"card":1840,"op":"input","path":"/items/2/done","seen":1840,"value":true}` {

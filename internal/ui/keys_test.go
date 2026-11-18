@@ -128,12 +128,12 @@ func TestBoardInputKeys(t *testing.T) {
 			t.Fatalf("key %q typed %q", k.String(), text)
 		}
 	})
-	for _, k := range []tea.KeyPressMsg{{Code: 'x', Text: "x"}, {Code: 'X', Text: "X", Mod: tea.ModShift}, {Code: ' ', Text: " "}} {
+	for _, k := range []tea.KeyPressMsg{{Code: 'x', Text: "x"}, {Code: 'X', Text: "X", Mod: tea.ModShift}, {Code: ' ', Text: " "}, {Code: 'h', Text: "h"}} {
 		if a, text := ClassifyBoardInput(k); a != core.PaneChar || text != k.Text {
 			t.Errorf("%q gave %v %q", k.String(), a, text)
 		}
 	}
-	if ClassifyBoard(tea.KeyPressMsg{Code: 'x', Text: "x"}) != core.PaneMark || ClassifyPane(tea.KeyPressMsg{Code: 'b', Text: "b"}) != core.PaneBoard {
+	if ClassifyBoard(tea.KeyPressMsg{Code: ' ', Text: " "}) != core.PaneMark || ClassifyBoard(tea.KeyPressMsg{Code: 'x', Text: "x"}) != core.PaneOther || ClassifyPane(tea.KeyPressMsg{Code: 'b', Text: "b"}) != core.PaneBoard {
 		t.Error("board keys")
 	}
 }

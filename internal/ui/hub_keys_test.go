@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kirahowe/relay-tui/internal/core"
 	"github.com/kirahowe/relay-tui/internal/render"
 )
 
@@ -55,12 +56,11 @@ func alias(k string, rows []render.KeyHelp) string {
 	return k
 }
 
-// The list of keys and the classifiers agree, both ways: every key a row
-// names does something in its mode, and every key that does something
-// is named, so neither can drift from the other.
+// The help screen, the row of hints, the README and the classifiers all
+// read one keymap (core.Keymap). Every key a row names does what the row
+// says, and every state's classifier is a pure function of (state, key).
 func TestHelpRowsAgreeWithTheClassifiers(t *testing.T) {
 	typing := func(name string) bool { a, _ := Classify(press(t, name), true); return a != PassThrough }
-	moving := func(name string) bool { a, _ := ClassifyMoving(press(t, name)); return a != MoveNone }
 	single := func(name string) bool { // no roles to jump to
 		a, _ := ClassifyMoving(press(t, name))
 		return a != MoveNone && a != MoveJump && a != MoveEnd && a != MoveReady && a != MoveUp && a != MoveDown &&
@@ -75,8 +75,7 @@ func TestHelpRowsAgreeWithTheClassifiers(t *testing.T) {
 		rows []render.KeyHelp
 		does func(string) bool
 	}{
-		{"hub typing", render.TypingKeys, typing},
-		{"hub moving", render.MovingKeys, moving},
+		{"hub typing", render.HelpRows(core.KeysTyping), typing},
 		{"inline typing", render.InlineTypingKeys, singleTyping},
 		{"inline moving", render.InlineMovingKeys, single},
 	} {
@@ -93,6 +92,15 @@ func TestHelpRowsAgreeWithTheClassifiers(t *testing.T) {
 		for _, k := range candidates() {
 			if c.does(k) && !slices.Contains(named(c.rows), alias(k, c.rows)) {
 				t.Errorf("%s: %q does something but no row names it", c.name, k)
+			}
+		}
+	}
+	for _, st := range core.KeyStates {
+		for _, r := range core.Keymap(st) {
+			for _, k := range r.Keys {
+				if cmd, _ := core.Classify(st, k); cmd != r.Cmd {
+					t.Errorf("%v: %q is %v, the row (%s) says %v", st, k, cmd, r.Help, r.Cmd)
+				}
 			}
 		}
 	}

@@ -416,3 +416,27 @@ func TestAPressAfterARevealWithNoKeyGoesThrough(t *testing.T) {
 		t.Fatalf("%d ops three seconds after the reveal", len(ops))
 	}
 }
+
+// Enter presses a button as Space does, so it is held to the same rule: a
+// quick Enter after the focus came to the button, and a replayed one, send
+// nothing (a field saved with Enter lands the focus on the next control).
+func TestEnterPressesOnlyFromAnArmedLiveKey(t *testing.T) {
+	enter := func(s Single, k KeyPressed) (Single, []SendCardOp, []Effect) {
+		s, fx := feedS(s, k, PaneKey{At: k.At, Action: PaneEnter, Card: onScreen()})
+		return s, effectsOf[SendCardOp](fx), fx
+	}
+	s := opened(buttonCard(10), 3)
+	s, ops, _ := enter(s, KeyPressed{At: t0.Add(ArmDelay - time.Millisecond)})
+	if len(ops) != 0 || s.State.Message.Text != TooSoonNote {
+		t.Fatalf("Enter within ArmDelay sent %v, note %q", ops, s.State.Message.Text)
+	}
+	s = opened(buttonCard(10), 3)
+	if _, ops, _ = enter(s, KeyPressed{At: t0.Add(ArmDelay)}); len(ops) != 1 {
+		t.Fatalf("%d ops from Enter at ArmDelay", len(ops))
+	}
+	s = opened(buttonCard(10), 3)
+	s, ops, _ = enter(s, KeyPressed{At: t0.Add(time.Hour), Replayed: true})
+	if len(ops) != 0 || s.State.Message.Text != ReplayedNote {
+		t.Fatalf("a replayed Enter pressed: %v, %q", ops, s.State.Message.Text)
+	}
+}

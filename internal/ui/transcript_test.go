@@ -69,7 +69,7 @@ func TestHelpOverlay(t *testing.T) {
 	h.waitIdle()
 	h.keys("?")
 	h.waitScreen("the keys", func(s string) bool { return strings.Contains(s, "any key closes this") })
-	h.keys("x")
+	h.keys(" ")
 	h.waitScreen("closed", func(s string) bool { return !strings.Contains(s, "any key closes this") })
 	if strings.Contains(h.screen(), "› x") {
 		t.Errorf("the key that closed the list was typed:\n%s", h.screen())

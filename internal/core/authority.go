@@ -171,7 +171,7 @@ func HubSurfaceID(h Hub) string {
 	case SurfaceEnd:
 		extra = h.EndSession
 	case SurfaceInput, SurfaceConversation:
-		extra = h.Focus
+		extra = h.ChatRole()
 	case SurfaceReadyLinkAsk:
 		extra = LinkAskID("ready", *h.Ready.Links.Ask)
 	}
@@ -207,7 +207,7 @@ func surfaceID(surf Surface, a App, extra string) string {
 func authorityOf(e Event, surf Surface, a App) authority {
 	switch e := e.(type) {
 	case PaneKey:
-		if surf.Kind == SurfacePane && e.Action == PaneMark && pressing(a) != "" {
+		if surf.Kind == SurfacePane && (e.Action == PaneMark || e.Action == PaneEnter) && pressing(a) != "" {
 			return needsArmed
 		}
 		if surf.Kind == SurfaceLinkAsk && e.Action == PaneYes && e.Hidden {

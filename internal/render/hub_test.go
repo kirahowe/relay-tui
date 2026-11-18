@@ -201,24 +201,18 @@ func TestHubConversationShowsWhatTheInlineViewShows(t *testing.T) {
 	}
 }
 
-// A display is in front of the operator on a wide screen without a key,
-// as in the single-session view, with its untrusted mark.
-func TestHubShowsTheDisplayBesideTheConversation(t *testing.T) {
+// What a tool showed is listed under the latest reply in the conversation,
+// at any width, with its untrusted mark: there is no pane beside it.
+func TestHubShowsTheDisplayUnderTheReply(t *testing.T) {
 	st := parityState()
 	st.Entries = st.Entries[:5]
-	inline := ansi.Strip(View(core.Single{App: parityApp, State: st}, "", "", t0, 159, 50).Content)
-	hub := ansi.Strip(HubView(hubOf(st), "", "", t0, 159, 50).Content)
-	for _, want := range []string{"Venues near the hall", "from outside"} {
-		if !strings.Contains(inline, want) {
-			t.Fatalf("the inline view lacks %q:\n%s", want, inline)
+	for _, w := range []int{99, 159} {
+		hub := ansi.Strip(HubView(hubOf(st), "", "", t0, w, 50).Content)
+		for _, want := range []string{"Venues near the hall", "from outside"} {
+			if !strings.Contains(hub, want) {
+				t.Errorf("%d wide: the hub view lacks %q:\n%s", w, want, hub)
+			}
 		}
-		if !strings.Contains(hub, want) {
-			t.Errorf("the hub view lacks %q:\n%s", want, hub)
-		}
-	}
-	// Narrower than that the pane waits for l, as inline.
-	if narrow := ansi.Strip(HubView(hubOf(st), "", "", t0, 99, 50).Content); strings.Contains(narrow, "Venues near the hall") {
-		t.Errorf("the pane stood beside a conversation too narrow for it:\n%s", narrow)
 	}
 }
 
@@ -346,30 +340,28 @@ func TestHubCursorIsOnTheInput(t *testing.T) {
 	}
 }
 
-// The board shows with no conversation open: beside the list on a wide
-// screen, and in the conversation's place once the pane has the keys.
-func TestHubShowsTheBoardWithNoConversation(t *testing.T) {
+// The board is a page: with no conversation open it opens from the pages
+// box and fills the main area, at any width.
+func TestHubShowsTheBoardPageWithNoConversation(t *testing.T) {
+	var ids []int64
+	for _, c := range weekBoard() {
+		ids = append(ids, c.ID)
+	}
 	h := hubStep(core.NewHub(""), core.HubConnected{At: t0, Agent: "relay"},
 		core.RosterUpdate{At: t0, Roles: rosterFixture()},
-		core.CardsLoaded{At: t0, Rev: 15, Cards: weekBoard()})
+		core.CardsLoaded{At: t0, Rev: 15, Cards: weekBoard(), Pages: []core.Page{
+			{ID: "board", Kind: core.PageBoard, Title: core.CardText{Text: "Board"}, Cards: ids}}})
 	if len(h.Convs) != 0 {
 		t.Fatalf("%d conversations", len(h.Convs))
 	}
-	wide := ansi.Strip(HubView(h, "", "", t0, 170, 40).Content)
-	for _, want := range []string{"Board 3", "This week", "Trip prep", "Monthly bills"} {
-		if !strings.Contains(wide, want) {
-			t.Errorf("the board lacks %q with no conversation:\n%s", want, wide)
-		}
-	}
-	// Garden planner has no conversation; the pane takes its place where
-	// it cannot stand beside it.
-	focused := hubStep(h, core.FocusIndex{At: t0, Index: 2}, core.PaneKey{At: t0, Action: core.PaneToggle},
-		core.PaneKey{At: t0, Action: core.PaneDown})
+	open := hubStep(h, core.FocusStep{At: t0, Intent: core.IntentBack}, core.FocusStep{At: t0, Intent: core.IntentDown},
+		core.FocusStep{At: t0, Intent: core.IntentEnter}, core.ListOpen{At: t0}, core.PaneKey{At: t0, Action: core.PaneDown})
 	for _, w := range []int{60, 100, 170} {
-		got := ansi.Strip(HubView(focused, "", "", t0, w, 40).Content)
-		if !strings.Contains(got, "Trip prep") || !strings.Contains(got, "x tick") && !strings.Contains(got, "enter open") ||
-			w < 170 && strings.Contains(got, "No conversation with") {
-			t.Errorf("%d wide: the board is not in front of the operator:\n%s", w, got)
+		got := ansi.Strip(HubView(open, "", "", t0, w, 40).Content)
+		for _, want := range []string{"Trip prep"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%d wide: the board lacks %q:\n%s", w, want, got)
+			}
 		}
 	}
 }

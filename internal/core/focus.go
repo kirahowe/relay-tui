@@ -1,0 +1,185 @@
+package core
+
+// Where the keys are, as a client that only presents and navigates. The
+// screen is four boxes placed on a grid:
+//
+//	Roles | Main
+//	Pages | Chat
+//
+// Main is the open page, or the conversation when no page is open. Chat
+// is the input under it. The keys are at one of two levels. Outside, they
+// move between boxes by position, and Enter goes into one. Inside, they
+// work on what the box holds, and Esc steps back out. Nothing here knows
+// what a box holds: a key becomes an intent (see package ui), an intent
+// moves the focus (Step), and the reducers apply the rest. No fact about
+// relay's data is worked out from this file.
+
+// Box is one of the boxes on screen.
+type Box int
+
+const (
+	BoxRoles Box = iota
+	BoxPages
+	BoxMain
+	BoxChat
+)
+
+// Boxes lists the boxes in reading order: left to right, top to bottom
+// in each column. Tab goes round them in this order.
+var Boxes = []Box{BoxRoles, BoxPages, BoxMain, BoxChat}
+
+func (b Box) String() string {
+	switch b {
+	case BoxRoles:
+		return "roles"
+	case BoxPages:
+		return "pages"
+	case BoxMain:
+		return "main"
+	case BoxChat:
+		return "chat"
+	}
+	return "?"
+}
+
+// Dir is a direction on the grid.
+type Dir int
+
+const (
+	DirLeft Dir = iota
+	DirRight
+	DirUp
+	DirDown
+)
+
+// Layout says which boxes are on screen. Roles and Main always are.
+type Layout struct {
+	// Pages says the Pages box is there: relay listed pages.
+	Pages bool
+	// Chat says the Chat box is there: there is a conversation to type in.
+	Chat bool
+}
+
+// Has says box b is on screen.
+func (l Layout) Has(b Box) bool {
+	switch b {
+	case BoxPages:
+		return l.Pages
+	case BoxChat:
+		return l.Chat
+	}
+	return true
+}
+
+// Neighbor is the box next to from in direction d, by position, or false
+// at the edge. The sidebar is the left column (Roles over Pages) and the
+// conversation the right (Main over Chat); left from Chat is the Pages box
+// beside it, or Roles when there are no pages.
+func (l Layout) Neighbor(from Box, d Dir) (Box, bool) {
+	var to Box
+	switch from {
+	case BoxRoles:
+		switch d {
+		case DirRight:
+			to = BoxMain
+		case DirDown:
+			to = BoxPages
+		default:
+			return from, false
+		}
+	case BoxPages:
+		switch d {
+		case DirRight:
+			to = BoxMain
+		case DirUp:
+			to = BoxRoles
+		default:
+			return from, false
+		}
+	case BoxMain:
+		switch d {
+		case DirLeft:
+			to = BoxRoles
+		case DirDown:
+			to = BoxChat
+		default:
+			return from, false
+		}
+	case BoxChat:
+		switch d {
+		case DirLeft:
+			to = BoxPages
+			if !l.Pages {
+				to = BoxRoles
+			}
+		case DirUp:
+			to = BoxMain
+		default:
+			return from, false
+		}
+	}
+	if !l.Has(to) {
+		return from, false
+	}
+	return to, true
+}
+
+// Place is where the keys are: a box, and whether they are inside it.
+type Place struct {
+	Box Box
+	In  bool
+}
+
+// Intent is what a key means for the focus. The shell turns a key into
+// one with a pure classifier of (the place, the key); Step applies it.
+type Intent int
+
+const (
+	IntentNone  Intent = iota
+	IntentLeft         // h, left
+	IntentRight        // l, right
+	IntentUp           // k, up
+	IntentDown         // j, down
+	IntentEnter        // enter: go into the box
+	IntentBack         // esc: out one level
+	IntentNext         // tab: the next box
+	IntentPrev         // shift+tab: the one before
+)
+
+// Step is where the focus goes for an intent. Outside a box, the
+// directions move between boxes and stay outside; at the edge they do
+// nothing. Enter goes in. Back goes out, and does nothing at the top
+// (outside). Tab goes round the boxes, outside. Directions inside a box
+// are not the focus's: they act on what the box holds, so Step leaves the
+// place as it is.
+func Step(l Layout, p Place, i Intent) Place {
+	switch i {
+	case IntentEnter:
+		if l.Has(p.Box) {
+			return Place{Box: p.Box, In: true}
+		}
+	case IntentBack:
+		return Place{Box: p.Box}
+	case IntentNext, IntentPrev:
+		step := 1
+		if i == IntentPrev {
+			step = len(Boxes) - 1
+		}
+		at := int(p.Box)
+		for n := 0; n < len(Boxes); n++ {
+			at = (at + step) % len(Boxes)
+			if l.Has(Boxes[at]) {
+				return Place{Box: Boxes[at]}
+			}
+		}
+	case IntentLeft, IntentRight, IntentUp, IntentDown:
+		if p.In {
+			return p
+		}
+		d := map[Intent]Dir{IntentLeft: DirLeft, IntentRight: DirRight, IntentUp: DirUp, IntentDown: DirDown}[i]
+		if to, ok := l.Neighbor(p.Box, d); ok {
+			return Place{Box: to}
+		}
+	}
+	return p
+}

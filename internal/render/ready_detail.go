@@ -144,7 +144,7 @@ func readyDetail(r core.Ready, it core.ReadyItem, live core.Links, now time.Time
 // ReadyDetailKeys is what the keys do in an item open whole.
 var ReadyDetailKeys = []KeyHelp{
 	{[]string{"up", "down", "k", "j"}, "scroll"},
-	{[]string{"pgup", "pgdown", "space", "g", "G", "home", "end"}, "page, top, bottom"},
+	{[]string{"pgup", "pgdown", "g", "G", "home", "end"}, "page, top, bottom"},
 	{[]string{"1-9"}, "pick a numbered item of a daily note"},
 	{[]string{"tab", "]", "shift+tab", "["}, "the next or the previous numbered item"},
 	{[]string{"v"}, "undo the picked change"},

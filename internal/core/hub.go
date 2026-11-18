@@ -104,6 +104,12 @@ type Hub struct {
 	// the role it last was on.
 	CursorPage string
 	List       bool
+	// Into says the keys are inside the box they are on (the roles, the
+	// pages, the conversation) rather than choosing between boxes; Chat
+	// says the chat box has them, and typing is the chat box entered
+	// (App.Moving false). A page open has its own flag, App.PaneFocus,
+	// for the keys inside it. See Place, which reads them as one.
+	Into, Chat bool
 	// EndAsk says the operator is being asked to confirm ending Focus's
 	// conversation. Ending says the request is out.
 	EndAsk, Ending bool
@@ -141,7 +147,7 @@ func (h Hub) noteEnded(session string) []string {
 
 // NewHub is the state at start: open names the role to focus, or "".
 func NewHub(open string) Hub {
-	return Hub{Open: open, List: open == "", App: App{Moving: true}}
+	return Hub{Open: open, List: open == "", Into: open == "", App: App{Moving: true}}
 }
 
 // PaneShown says the workspace pane has something to show: the
@@ -256,10 +262,41 @@ type (
 		At    time.Time
 		Delta int
 	}
-	// ListPanel is tab on the list: the cursor goes to the other panel,
-	// from the roles to the pages and back, and each panel keeps to its
-	// own rows.
-	ListPanel struct{ At time.Time }
+	// ListJump is g or G inside the roles or the pages: the first row, or
+	// the last.
+	ListJump struct {
+		At     time.Time
+		Bottom bool
+	}
+	// ConvMove is k or j inside the conversation: the cursor walks the
+	// items under the latest reply, then the lines scroll (Key).
+	ConvMove struct {
+		At    time.Time
+		Delta int
+		Key   TranscriptKey
+	}
+	// OpenReference is enter inside the conversation: the item the cursor
+	// is on opens in the main area.
+	OpenReference struct{ At time.Time }
+	// ItemScroll scrolls the open item: by Delta lines, or to the top or
+	// the bottom. Max is how far it can go, as drawn.
+	ItemScroll struct {
+		At          time.Time
+		Delta       int
+		Top, Bottom bool
+		Max         int
+	}
+	// ItemClose is esc on an open item.
+	ItemClose struct{ At time.Time }
+	// OpenConversation is pgup under an open page, or enter on the chat
+	// box under it: the whole conversation with the page's owner opens.
+	OpenConversation struct{ At time.Time }
+	// FocusStep is a key that moves the focus between the boxes, goes
+	// into one, or comes back out (see Step).
+	FocusStep struct {
+		At     time.Time
+		Intent Intent
+	}
 	// ListOpen is enter on the list: the role under the cursor, typing.
 	ListOpen          struct{ At time.Time }
 	StartConversation struct{ At time.Time }
@@ -278,7 +315,13 @@ func (e Replayed) at() time.Time          { return e.At }
 func (e ConversationEnded) at() time.Time { return e.At }
 func (e FocusIndex) at() time.Time        { return e.At }
 func (e ListMove) at() time.Time          { return e.At }
-func (e ListPanel) at() time.Time         { return e.At }
+func (e ListJump) at() time.Time          { return e.At }
+func (e FocusStep) at() time.Time         { return e.At }
+func (e ConvMove) at() time.Time          { return e.At }
+func (e OpenReference) at() time.Time     { return e.At }
+func (e ItemScroll) at() time.Time        { return e.At }
+func (e ItemClose) at() time.Time         { return e.At }
+func (e OpenConversation) at() time.Time  { return e.At }
 func (e ListOpen) at() time.Time          { return e.At }
 func (e StartConversation) at() time.Time { return e.At }
 func (e AskEnd) at() time.Time            { return e.At }
@@ -463,7 +506,7 @@ func (r *hubReducer) apply(e Event) {
 		r.askReady()
 		if h.Open != "" {
 			r.focus(h.Open, true, e.At)
-			h.App.Moving = false // opened to talk to it
+			r.goTo(Place{Box: BoxChat, In: true}, e.At) // opened to talk to it
 		}
 	case RosterUpdate:
 		r.roster(e)
@@ -517,23 +560,64 @@ func (r *hubReducer) apply(e Event) {
 	case Tick, TerminalReady, Printed, KeyPressed:
 	case FocusIndex:
 		if e.Index >= 0 && e.Index < len(h.Roles) {
+			typing := h.Place() == Place{Box: BoxChat, In: true}
 			r.focus(h.Roles[e.Index].ID, false, e.At)
+			if typing {
+				r.goTo(Place{Box: BoxChat, In: true}, e.At) // alt+N: still typing
+			}
 		}
 	case Move:
-		r.column(e.Delta, e.At)
+		// h and l of the single-session mode: left and right on the grid.
+		in := IntentRight
+		if e.Delta < 0 {
+			in = IntentLeft
+		}
+		if e.Delta != 0 {
+			r.focusStep(FocusStep{At: e.At, Intent: in})
+		}
+	case FocusStep:
+		r.focusStep(e)
+	case ConvMove:
+		r.convMove(e)
+	case OpenReference:
+		if st := r.focusedState(); st != nil && st.Pane.OnItem && SelectedIndex(*st) >= 0 {
+			st.Pane.Detail, st.Pane.Scroll = true, 0
+		}
+	case ItemScroll:
+		if st := r.focusedState(); st != nil && st.Pane.Detail {
+			p := &st.Pane
+			switch {
+			case e.Top:
+				p.Scroll = 0
+			case e.Bottom:
+				p.Scroll = max(e.Max, 0)
+			default:
+				p.Scroll = min(max(p.Scroll+e.Delta, 0), max(e.Max, 0))
+			}
+		}
+	case ItemClose:
+		if st := r.focusedState(); st != nil {
+			st.Pane.Detail, st.Pane.Scroll = false, 0
+		}
+	case OpenConversation:
+		if h.App.Board.OpenPage() != nil {
+			r.openConversation(false, e.At)
+		}
 	case Type:
 		r.startTyping(e.At)
 	case StopTyping:
-		h.App.Moving = true
+		if h.Chat {
+			r.goTo(Place{Box: BoxChat}, e.At)
+		}
 	case Unbound:
 		h.Notice = UnboundNote
 	case ListMove:
 		if h.List {
 			r.moveCursor(e.Delta)
 		}
-	case ListPanel:
+	case ListJump:
 		if h.List {
-			r.switchPanel()
+			r.jumpCursor(e.Bottom)
 		}
 	case ListOpen:
 		switch {
@@ -541,11 +625,11 @@ func (r *hubReducer) apply(e Event) {
 			r.openPage(h.CursorPage, e.At)
 		case h.List && h.RoleByID(h.Cursor) != nil:
 			r.focus(h.Cursor, false, e.At)
-			h.App.Moving = false
+			r.goTo(Place{Box: BoxChat, In: true}, e.At)
 		}
 	case StartConversation:
-		if h.Focus != "" && h.Focused() == nil && !h.List {
-			r.ensureAttached(h.Focus, true)
+		if role := h.ChatRole(); role != "" && h.ConvOf(role) == nil && !h.List {
+			r.ensureAttached(role, true)
 		}
 	case AskEnd:
 		if c := h.Focused(); c != nil && c.Attached && c.Session != "" && !h.Ending && !h.List {
@@ -563,26 +647,30 @@ func (r *hubReducer) apply(e Event) {
 	case ToggleHelp:
 		h.Help = !h.Help
 	case Pasted:
-		if h.Focus == "" || e.Text == "" || r.focusedExited() {
+		role := h.ChatRole()
+		if role == "" || e.Text == "" || r.chatExited() {
 			return // not at the input
 		}
-		p := r.draftOf(h.Focus).paste(e.Text)
-		r.emit(InsertInput{Role: h.Focus, Text: p.Token()})
+		p := r.draftOf(role).paste(e.Text)
+		r.emit(InsertInput{Role: role, Text: p.Token()})
 	case Submit:
-		if strings.TrimSpace(e.Text) == "" || h.Focus == "" || h.List {
+		role := h.ChatRole()
+		if strings.TrimSpace(e.Text) == "" || role == "" || h.List {
 			return
 		}
-		if h.RosterLoaded && h.RoleByID(h.Focus) == nil {
+		if h.RosterLoaded && h.RoleByID(role) == nil {
 			// The role has gone: nothing to send to. The text goes back.
-			h.Notice = "no role " + oneLineText(h.Focus) + ": nothing was sent"
-			r.emit(RestoreInput{Role: h.Focus, Text: e.Text})
+			h.Notice = "no role " + oneLineText(role) + ": nothing was sent"
+			r.emit(RestoreInput{Role: role, Text: e.Text})
 			return
 		}
-		if h.Focused() == nil {
-			r.ensureAttached(h.Focus, true)
+		if h.ConvOf(role) == nil {
+			r.ensureAttached(role, true)
 		}
-		e.Pastes = r.draftOf(h.Focus).take(e.Text) // the message carries its pastes
-		r.toFocused(e)
+		e.Pastes = r.draftOf(role).take(e.Text) // the message carries its pastes
+		r.toChat(e)
+	case ShowTools, ShowThinking:
+		r.toChat(e)
 	case Interrupt:
 		r.interrupt(e)
 	case EOF:
@@ -592,85 +680,150 @@ func (r *hubReducer) apply(e Event) {
 	}
 }
 
-// col is the column with the keys. With no role in focus there is no
-// conversation column, so the keys are in the list unless the pane has
-// them.
+// ChatRole is the role the chat box talks to: while a page is open, the
+// role relay says keeps the page (a page with no owner, the board, has
+// no one to talk to under it); otherwise the role in focus. Where a
+// message typed under a page goes is relay's to say, never worked out
+// from what is drawn.
+func (h Hub) ChatRole() string {
+	if pg := h.App.Board.OpenPage(); pg != nil {
+		if pg.Owner != "" && h.RoleByID(pg.Owner) != nil {
+			return pg.Owner
+		}
+		return ""
+	}
+	return h.Focus
+}
+
+// Layout is which boxes are on screen.
+func (h Hub) Layout() Layout {
+	return Layout{
+		Pages: h.App.Board.Loaded && !h.App.Board.Unavailable && len(h.App.Board.Pages) > 0,
+		Chat:  h.ChatRole() != "",
+	}
+}
+
+// Place is where the keys are, read from the flags the reducers keep.
+func (h Hub) Place() Place {
+	switch {
+	case h.List && h.CursorPage != "":
+		return Place{Box: BoxPages, In: h.Into}
+	case h.List:
+		return Place{Box: BoxRoles, In: h.Into}
+	case h.Chat:
+		return Place{Box: BoxChat, In: !h.App.Moving}
+	case h.App.PaneFocus:
+		return Place{Box: BoxMain, In: true}
+	}
+	return Place{Box: BoxMain, In: h.Into}
+}
+
+// col is the column with the keys, for the parts of the screen that still
+// ask where the keys are by column.
 func (h Hub) col() Column {
 	switch {
-	case h.List:
+	case h.List || h.Focus == "" && h.App.Board.OpenPage() == nil:
 		return ColumnList
 	case h.App.PaneFocus:
 		return ColumnPane
-	case h.Focus == "":
-		return ColumnList
 	}
 	return ColumnConversation
 }
 
-// has says a column has something in it: the conversation only with a
-// role in focus, the pane only with something to show.
-func (h Hub) has(col Column) bool {
-	switch col {
-	case ColumnList:
-		return true
-	case ColumnConversation:
-		return h.Focus != ""
-	case ColumnPane:
-		return h.PaneShown()
+// pageRows are the pages listed, as list rows.
+func (h Hub) pageRows() []ListRow {
+	var out []ListRow
+	for _, row := range h.ListRows() {
+		if row.Page {
+			out = append(out, row)
+		}
 	}
-	return false
+	return out
 }
 
-// column is h or l: the keys go to the next column with something in
-// it, delta's way, and stay put at the edge. The pane is entered and
-// left as a toggle, which drops what was unsent there and refuses while
-// a request has the keys.
-func (r *hubReducer) column(delta int, at time.Time) {
+// goTo puts the keys at p. A box that is not on screen is skipped to the
+// one that is, and everything but the chat box is moving.
+func (r *hubReducer) goTo(p Place, at time.Time) {
 	h := &r.h
+	l := h.Layout()
+	if !l.Has(p.Box) {
+		if p.Box == BoxPages {
+			p = Place{Box: BoxRoles, In: p.In}
+		} else {
+			p = Place{Box: BoxMain}
+		}
+	}
+	wasPane := h.App.PaneFocus
+	h.Into, h.Chat = false, false
+	h.App.PaneFocus = false
 	h.App.Moving = true
-	if delta == 0 {
-		return
+	switch p.Box {
+	case BoxRoles:
+		h.List, h.CursorPage, h.Into = true, "", p.In
+		r.clampCursor()
+	case BoxPages:
+		h.List, h.Into = true, p.In
+		if h.CursorPage == "" || h.App.Board.PageByID(h.CursorPage) == nil {
+			h.CursorPage = h.App.Board.Page
+			if h.App.Board.PageByID(h.CursorPage) == nil {
+				h.CursorPage = h.pageRows()[0].ID
+			}
+		}
+	case BoxMain:
+		h.List = false
+		if h.App.Board.OpenPage() != nil {
+			h.App.PaneFocus = p.In
+		} else {
+			h.Into = p.In
+		}
+	case BoxChat:
+		h.List, h.Chat = false, true
+		h.App.Moving = !p.In
 	}
-	step := Column(1)
-	if delta < 0 {
-		step = -1
+	if wasPane && !h.App.PaneFocus {
+		b := &h.App.Board
+		b.Confirm, b.ConfirmRev, b.Message, b.Failure = 0, 0, "", ""
+		if b.Links != nil && b.Links.Ask != nil {
+			ll := *b.Links
+			ll.Ask = nil
+			b.Links = &ll
+		}
 	}
-	to := h.col() + step
-	for to >= ColumnList && to <= ColumnPane && !h.has(to) {
-		to += step
-	}
-	if to < ColumnList || to > ColumnPane {
-		return
-	}
-	r.toColumn(to, at)
 }
 
-// toColumn gives the keys to column to.
-func (r *hubReducer) toColumn(to Column, at time.Time) {
+// focusStep applies an intent to the focus.
+func (r *hubReducer) focusStep(e FocusStep) {
 	h := &r.h
-	if h.App.PaneFocus && to != ColumnPane {
-		r.toApp(PaneKey{At: at, Action: PaneToggle}, true)
-		if h.App.PaneFocus {
-			return // the pane is waiting on relay, and keeps the keys
+	p, l := h.Place(), h.Layout()
+	if e.Intent == IntentEnter && p.Box == BoxChat && !p.In {
+		if h.App.Board.OpenPage() != nil {
+			r.openConversation(true, e.At)
+			return
 		}
 	}
-	switch to {
-	case ColumnList:
-		if !h.List {
-			h.List = true
-			// Coming to the list from a page leaves the cursor on it.
-			if h.CursorPage == "" && h.Focus != "" {
-				h.Cursor = h.Focus
-			}
-			r.clampCursor()
-		}
-	case ColumnConversation:
-		h.List = false
-	case ColumnPane:
-		h.List = false
-		if !h.App.PaneFocus {
-			r.toApp(PaneKey{At: at, Action: PaneToggle}, true)
-		}
+	if h.EndAsk && e.Intent != IntentNone {
+		return
+	}
+	r.goTo(Step(l, p, e.Intent), e.At)
+	if e.Intent == IntentEnter && h.Place().Box == BoxChat && h.Place().In {
+		r.ensureAttached(h.ChatRole(), false)
+	}
+}
+
+// openConversation opens the whole conversation with the page's owner, in
+// the main area: the page closes. Typing starts in it, or the keys are
+// inside it to scroll.
+func (r *hubReducer) openConversation(typing bool, at time.Time) {
+	h := &r.h
+	role := h.ChatRole()
+	if role == "" {
+		return
+	}
+	r.focus(role, true, at)
+	if typing {
+		r.goTo(Place{Box: BoxChat, In: true}, at)
+	} else {
+		r.goTo(Place{Box: BoxMain, In: true}, at)
 	}
 }
 
@@ -683,36 +836,112 @@ func (h Hub) hasConversation(role string) bool {
 	return r != nil && r.Conv != nil
 }
 
-// startTyping is i, or enter on the conversation: the keys go to the
-// conversation in focus, to type. With no role in focus there is
-// nothing to type into, and the status line says so.
+// startTyping is i: the keys go to the chat box, to type, from anywhere.
+// With no one to talk to there is nothing to type into, and the status
+// line says so.
 func (r *hubReducer) startTyping(at time.Time) {
 	h := &r.h
-	if h.Focus == "" {
-		h.Notice = "no role in focus: pick one first"
+	if h.ChatRole() == "" {
+		if h.App.Board.OpenPage() != nil {
+			h.Notice = "this page has no role to talk to: pick a role"
+		} else {
+			h.Notice = "no role in focus: pick one first"
+		}
 		return
 	}
-	r.toColumn(ColumnConversation, at)
-	if h.col() == ColumnConversation {
-		h.App.Moving = false
+	r.goTo(Place{Box: BoxChat, In: true}, at)
+	r.ensureAttached(h.ChatRole(), false)
+}
+
+// settleColumn keeps the keys somewhere they can be: with nothing in the
+// main area and no one to type to, the roles have them; the chat box
+// goes when there is no one to talk to; and anywhere but the typing chat
+// box is moving.
+func (r *hubReducer) settleColumn() {
+	h := &r.h
+	if h.Chat && h.ChatRole() == "" {
+		h.Chat = false
+		h.App.Moving = true
+	}
+	if !h.List && !h.Chat && h.Focus == "" && h.App.Board.OpenPage() == nil {
+		r.goTo(Place{Box: BoxRoles, In: true}, time.Time{})
+	}
+	if h.List {
+		h.App.PaneFocus, h.Chat = false, false // one box has the keys
+	}
+	if h.App.PaneFocus && h.App.Board.OpenPage() == nil {
+		h.App.PaneFocus = false
+	}
+	if !h.Chat {
+		h.App.Moving = true
 	}
 }
 
-// settleColumn keeps the keys somewhere they can be: with no role in
-// focus there is no conversation to have them, so the list does; and
-// anywhere but the conversation is moving.
-func (r *hubReducer) settleColumn() {
-	h := &r.h
-	if h.Focus == "" && !h.List && !h.App.PaneFocus {
-		h.List = true
-		r.clampCursor()
+// focusedState is the state of the conversation in focus, to change in
+// place, or nil.
+func (r *hubReducer) focusedState() *State {
+	if i := r.convIndex(r.h.Focus); i >= 0 {
+		return &r.h.Convs[i].State
 	}
-	if h.List {
-		h.App.PaneFocus = false // one column has the keys
+	return nil
+}
+
+// convMove is k or j inside the conversation. The items listed under the
+// latest reply are reached first: k from the bottom puts the cursor on
+// the last of them, and k and j walk them; past the first, k scrolls
+// the conversation up, and past the last, j returns to the lines. With
+// no items, they only scroll.
+func (r *hubReducer) convMove(e ConvMove) {
+	st := r.focusedState()
+	if st == nil || r.h.App.Board.OpenPage() != nil {
+		return
 	}
-	if h.List || h.App.PaneFocus || h.Focus == "" {
-		h.App.Moving = true
+	p := &st.Pane
+	n := len(PaneItems(*st))
+	switch {
+	case p.Detail:
+		return
+	case p.OnItem && n > 0:
+		sel := SelectedIndex(*st) + e.Delta
+		switch {
+		case sel < 0:
+			p.OnItem = false
+			r.toChat2(e.Key)
+		case sel >= n:
+			p.OnItem = false
+		default:
+			p.Sel, p.SelKey = sel, PaneItems(*st)[sel].Key()
+		}
+	case e.Delta < 0 && n > 0 && st.Transcript.Scroll == 0:
+		p.OnItem, p.Sel = true, n-1
+		p.SelKey = PaneItems(*st)[n-1].Key()
+	default:
+		r.toChat2(e.Key)
 	}
+}
+
+// toChat2 scrolls the conversation in focus.
+func (r *hubReducer) toChat2(e Event) {
+	if i := r.convIndex(r.h.Focus); i >= 0 {
+		r.toConv(i, e, true)
+	}
+}
+
+// toChat applies a single-session event to the conversation the chat box
+// talks to: the page owner's under an open page, else the one in focus.
+func (r *hubReducer) toChat(e Event) {
+	if r.h.List {
+		return
+	}
+	if i := r.convIndex(r.h.ChatRole()); i >= 0 {
+		r.toConv(i, e, true)
+	}
+}
+
+// chatExited says the conversation the chat box talks to has exited.
+func (r *hubReducer) chatExited() bool {
+	c := r.h.ConvOf(r.h.ChatRole())
+	return c != nil && c.State.Phase == Exited
 }
 
 // toFocused applies a single-session event to the conversation in focus.
@@ -786,7 +1015,7 @@ func oneLineText(s string) string { return strings.Join(strings.Fields(s), " ") 
 // focus, here or on another device, and otherwise quits.
 func (r *hubReducer) interrupt(e Interrupt) {
 	h := &r.h
-	c := h.Focused()
+	c := h.ConvOf(h.ChatRole())
 	if c == nil && !h.List && !e.InputEmpty {
 		return // Ctrl-C clears the line; there is nothing else to stop
 	}
@@ -794,7 +1023,7 @@ func (r *hubReducer) interrupt(e Interrupt) {
 		r.emit(Quit{}) // detach
 		return
 	}
-	if role := h.RoleByID(h.Focus); c.State.Phase == Idle && e.InputEmpty && role != nil && role.Conv != nil &&
+	if role := h.RoleByID(h.ChatRole()); c.State.Phase == Idle && e.InputEmpty && role != nil && role.Conv != nil &&
 		role.Conv.Session == c.Session && role.Conv.Turn != TurnIdle && role.Conv.Turn != "" {
 		// A turn another device started, or a prompt waiting its turn.
 		r.emit(ForSession{Session: c.Session, Effect: SendCancel{}})
@@ -804,7 +1033,7 @@ func (r *hubReducer) interrupt(e Interrupt) {
 	if (st.Phase == Busy && !st.Turn.Cancelling) || (st.Phase == Idle && !e.InputEmpty) {
 		// A turn of ours is stopped, on purpose and in view (its own
 		// requests are cancelled with it), or the line is cleared.
-		r.toFocused(e)
+		r.toChat(e)
 		return
 	}
 	// Quitting only detaches. No request in any conversation is answered:
@@ -864,7 +1093,7 @@ func (h Hub) cursorRow(rows []ListRow) int {
 
 // moveCursor moves the cursor within its own panel and stops at the
 // ends: the roles and the pages are two lists, and a key that goes past
-// the last role does not land on a page. ListPanel moves between them.
+// the last role does not land on a page. Tab (a step to the next box) moves between them.
 func (r *hubReducer) moveCursor(delta int) {
 	h := &r.h
 	var group []ListRow
@@ -893,28 +1122,27 @@ func (r *hubReducer) moveCursor(delta int) {
 	}
 }
 
-// switchPanel puts the cursor on the other panel: the roles' on the
-// open page or the first page, and the pages' on the role in focus or the
-// first role. With nothing in the other panel it stays.
-func (r *hubReducer) switchPanel() {
+// jumpCursor puts the cursor on the first or the last row of its own
+// panel.
+func (r *hubReducer) jumpCursor(bottom bool) {
 	h := &r.h
-	if h.CursorPage != "" {
-		if len(h.Roles) > 0 {
-			h.CursorPage = ""
-			if h.RoleByID(h.Cursor) == nil || h.Cursor == "" {
-				h.Cursor = h.Roles[0].ID
-			}
+	var group []ListRow
+	for _, row := range h.ListRows() {
+		if row.Page == (h.CursorPage != "") {
+			group = append(group, row)
 		}
+	}
+	if len(group) == 0 {
 		return
 	}
-	var pages []ListRow
-	for _, row := range h.ListRows() {
-		if row.Page {
-			pages = append(pages, row)
-		}
+	to := group[0]
+	if bottom {
+		to = group[len(group)-1]
 	}
-	if len(pages) > 0 {
-		h.CursorPage = pages[0].ID
+	if to.Page {
+		h.CursorPage = to.ID
+	} else {
+		h.Cursor = to.ID
 	}
 }
 
@@ -948,7 +1176,12 @@ func (r *hubReducer) openPage(id string, at time.Time) {
 		}
 	}
 	h.CursorPage = id
-	r.toColumn(ColumnPane, at)
+	r.goTo(Place{Box: BoxMain, In: true}, at)
+	// The chat under the page shows its owner's latest reply, so the
+	// owner's live conversation, if relay lists one, is attached.
+	if owner := h.ChatRole(); owner != "" {
+		r.ensureAttached(owner, false)
+	}
 }
 
 // clampPageCursor puts the list's cursor back on a role when the page it
@@ -960,40 +1193,41 @@ func (r *hubReducer) clampPageCursor() {
 	}
 }
 
-// settlePage keeps the open page true to what is on screen, whatever
-// caused it: a page is open only while the pane has the keys and relay
-// still lists it. When it closes, the cursor goes back to its row if the
-// list has the keys, and a page's surface no longer fills the board's
-// pane.
+// settlePage keeps the open page true to what relay lists: a page stays
+// open, under the keys or beside them, until another role or page takes
+// the main area or relay stops listing it.
 func (r *hubReducer) settlePage() {
+	b := &r.h.App.Board
+	if b.Page == "" || b.OpenPage() != nil {
+		return
+	}
+	r.closePage()
+}
+
+// closePage closes the open page: the main area shows the conversation
+// again, and a page's surface no longer fills the board's pane.
+func (r *hubReducer) closePage() {
 	h := &r.h
 	b := &h.App.Board
 	if b.Page == "" {
 		return
 	}
 	pg := b.OpenPage()
-	if h.App.PaneFocus && pg != nil {
-		return
-	}
-	if pg != nil && h.List {
-		h.CursorPage = pg.ID
-	} else if !h.List {
-		h.CursorPage = ""
+	if h.App.PaneFocus {
+		r.goTo(Place{Box: BoxMain}, time.Time{})
 	}
 	if pg == nil || pg.Kind == PagePage {
 		b.Detail, b.Box = false, nil
 		b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
 	}
 	b.Page = ""
+	b.Input, b.Confirm = nil, 0
 	// The board is drawn again: what a key acts on is a card it lists.
 	if !b.onBoard(b.SelID) {
 		b.SelID = 0
 		if l := b.Shown(PageBoard); len(l) > 0 {
 			b.SelID = l[0].ID
 		}
-	}
-	if pg == nil && h.App.PaneFocus {
-		h.App.PaneFocus = false
 	}
 }
 
@@ -1012,16 +1246,14 @@ func (r *hubReducer) clampCursor() {
 // relay lists one. force opens one when there is none.
 func (r *hubReducer) focus(role string, force bool, at time.Time) {
 	h := &r.h
-	// The operator came to the role for its conversation: the keys go to
-	// it, not to the pane or the list they left. The board keeps its
-	// place; what was unsent in the pane goes, as leaving it with h does.
-	if h.App.PaneFocus {
-		r.toApp(PaneKey{At: at, Action: PaneToggle}, true)
-		h.App.PaneFocus = false
-	}
-	h.Focus, h.Cursor, h.CursorPage, h.List = role, role, "", false
+	// The operator came to the role for its conversation: it takes the
+	// main area, and a page that was open there closes. The board keeps
+	// its place.
+	r.closePage()
+	h.Focus, h.Cursor, h.CursorPage = role, role, ""
 	h.EndAsk, h.Ending = false, false
 	r.ensureAttached(role, force)
+	r.goTo(Place{Box: BoxMain}, at)
 }
 
 // ensureAttached makes sure a conversation is attached or attaching for
@@ -1134,8 +1366,8 @@ func (r *hubReducer) dropConv(i int) {
 		q := joinQueued(c.State.Queue)
 		r.giveBack(c.Role, RestoreInput{Text: q.Text, Pastes: q.Pastes})
 	}
-	if c.Role == r.h.Focus && r.h.Focused() == nil && !r.h.App.Pressed {
-		r.h.App.Moving = true
+	if c.Role == r.h.Focus && r.h.Focused() == nil && !r.h.App.Pressed && r.h.Chat {
+		r.goTo(Place{Box: BoxChat}, time.Time{})
 	}
 }
 
@@ -1250,6 +1482,9 @@ func (r *hubReducer) reconcile(old []Role) {
 	if h.Focus != "" && !h.List {
 		r.ensureAttached(h.Focus, false)
 	}
+	if owner := h.ChatRole(); owner != "" && owner != h.Focus {
+		r.ensureAttached(owner, false)
+	}
 }
 
 // markSeen tells relay the operator has seen the conversation in focus
@@ -1257,7 +1492,7 @@ func (r *hubReducer) reconcile(old []Role) {
 // is attached, shown, scrolled to its end, and no turn runs.
 func (r *hubReducer) markSeen(time.Time) {
 	h := &r.h
-	if h.List || h.Focus == "" {
+	if h.List || h.Focus == "" || h.App.Board.OpenPage() != nil {
 		return
 	}
 	i := r.convIndex(h.Focus)

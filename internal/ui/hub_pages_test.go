@@ -44,15 +44,17 @@ func TestAPageIsListedAndOpensAtFullWidth(t *testing.T) {
 	if strings.Contains(s, "Grant applications") {
 		t.Errorf("a card on a page is on the board too:\n%s", s)
 	}
-	// esc to move, h to the list, then down onto the pages.
+	// esc stops typing, h goes to the pages box (left of the chat), enter
+	// goes into it, j goes down from the Board to Grants, and enter opens it.
 	h.keys("\x1b")
 	h.waitScreen("moving", contains("MOVING"))
 	h.keys("h")
-	h.waitScreen("the list has the keys", contains("enter open"))
-	h.keys("\tj") // the pages, then down from the Board to Grants
+	h.waitScreen("the boxes", contains("enter in"))
 	h.keys("\r")
+	h.waitScreen("inside the pages", contains("enter open"))
+	h.keys("j\r")
 	s = h.waitScreen("the page", contains("Where each application stands."))
-	for _, want := range []string{"Harbor Fund sent", "esc back"} {
+	for _, want := range []string{"Harbor Fund sent", "esc out"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("%q missing:\n%s", want, s)
 		}
@@ -60,13 +62,11 @@ func TestAPageIsListedAndOpensAtFullWidth(t *testing.T) {
 	if strings.Contains(s, "hello from dev") {
 		t.Errorf("the conversation shows beside the page:\n%s", s)
 	}
-	// The conversation is still reachable: esc, and it is back.
-	h.keys("\x1b")
+	// A role by number takes the main area back: the conversation is there.
+	h.keys("1")
 	h.waitScreen("the conversation", contains("hello from dev"))
 	// A role by number, from the page.
-	h.keys("h")
-	h.waitScreen("the list", contains("enter open"))
-	h.keys("\tj\r")
+	h.keys("hj\rj\r") // the roles, the pages, in, down to Grants, open
 	h.waitScreen("the page again", contains("Where each application stands."))
 	h.keys("2")
 	h.waitScreen("mail", contains("No conversation with Mail"))
@@ -82,4 +82,47 @@ func TestAPageThatAppearsLaterIsListed(t *testing.T) {
 	}
 	h.say("set-pages [" + pageGrants + "]")
 	h.waitScreen("the new page", contains("Grants"))
+}
+
+const pageOwnedByDev = `{"id": "page-42", "kind": "page", "title": {"text": "Grants", "outsider": false}, "cards": [41], "owner": "dev"}`
+
+// The chat stays under an open page. It shows the latest reply of the role
+// relay says keeps the page, and what is typed there goes to that role,
+// whichever role was in focus, with the page still open.
+func TestTheChatUnderAPageTalksToTheRoleRelaySaysKeepsIt(t *testing.T) {
+	cfg := threeRoles()
+	cfg.Cards = append(cfg.Cards, json.RawMessage(cardTrip), json.RawMessage(cardGrants))
+	cfg.Pages = []json.RawMessage{json.RawMessage(pageOwnedByDev)}
+	h := startHub(t, cfg, 120, 30, "")
+	h.waitScreen("the pages", contains("Grants"))
+	h.keys("2") // Mail is in focus, with no conversation; Dev keeps the page
+	h.waitScreen("mail", contains("No conversation with Mail"))
+	h.keys("hj\rj\r") // the roles, the pages, in, down to Grants, open
+	s := h.waitScreen("the page with its owner's reply under it", contains("hello from dev"))
+	for _, want := range []string{"Where each application stands.", "Chat", "Dev"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("%q missing:\n%s", want, s)
+		}
+	}
+	// i types in the chat under the page, and the message goes to Dev.
+	h.keys("i")
+	h.waitScreen("typing", contains("TYPING"))
+	h.keys("add a field\r")
+	h.waitLog("prompt fh-dev-1")
+	if opened := h.logged("new "); len(opened) != 0 {
+		t.Errorf("a conversation with Mail was started: %q", opened)
+	}
+	s = h.screen()
+	if !strings.Contains(s, "Where each application stands.") {
+		t.Errorf("the page closed when a message was sent:\n%s", s)
+	}
+	// Esc stops typing and the keys are outside the chat; enter there, with
+	// the page open, opens the whole conversation with its owner.
+	h.keys("\x1b")
+	h.waitScreen("moving", contains("MOVING"))
+	h.keys("\r")
+	s = h.waitScreen("the whole conversation", func(s string) bool { return !strings.Contains(s, "Where each application stands.") })
+	if !strings.Contains(s, "hello from dev") {
+		t.Errorf("the owner's conversation did not open:\n%s", s)
+	}
 }

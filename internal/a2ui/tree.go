@@ -97,6 +97,11 @@ func (s Surface) Walk(visit func(Node)) {
 type Focus struct {
 	ID    string
 	Scope Scope
+	// Opt is the option of a focused ChoicePicker that is highlighted.
+	Opt int
+	// Edit, when set, is the text being typed in the focused TextField,
+	// drawn in place of its value with a caret.
+	Edit *string
 }
 
 // Focusables lists, in drawing order, what the keys can land on: every

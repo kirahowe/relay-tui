@@ -78,6 +78,7 @@ func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 const (
 	chunkLinksKey        = "relay/links"
 	chunkLinksLeftOutKey = "relay/linksLeftOut"
+	chunkRefsKey         = "relay/refs"
 )
 
 // Update translates one session/update notification.
@@ -90,7 +91,7 @@ func Update(n acp.SessionNotification, at time.Time) core.Event {
 		// are: a list that cannot be read costs the chunk its links and
 		// nothing else. Only a message chunk carries them.
 		links, leftOut := rawLinks{Links: c.Meta[chunkLinksKey], LinksLeftOut: c.Meta[chunkLinksLeftOutKey]}.links()
-		return core.TextChunk{At: at, MessageID: messageID(c.MessageId), Text: blockText(c.Content), Links: links, LinksLeftOut: leftOut}
+		return core.TextChunk{At: at, MessageID: messageID(c.MessageId), Text: blockText(c.Content), Links: links, LinksLeftOut: leftOut, Refs: refList(c.Meta[chunkRefsKey])}
 	case u.UserMessageChunk != nil:
 		c := u.UserMessageChunk
 		return core.UserChunk{At: at, MessageID: messageID(c.MessageId), Text: blockText(c.Content)}

@@ -21,19 +21,10 @@ func SidebarWidth(width int) int { return min(max(width/4, 22), 30) }
 // and the workspace pane when there is room for it.
 func HubMainWidth(width int) int { return width - SidebarWidth(width) }
 
-// hubColumns is how wide the conversation's panel and the pane beside it
-// are, in wide hub mode, with a column between them; pane is 0 when the
-// pane is not beside the conversation.
-func hubColumns(h core.Hub, width int) (conv, pane int) {
-	mw := HubMainWidth(width)
-	// An open page has the whole main area: the pane is drawn where the
-	// conversation was, at full width.
-	if paneShown(h) && Side(mw) && h.App.Board.OpenPage() == nil {
-		pane = PaneWidth(mw)
-		return mw - pane - 1, pane
-	}
-	return mw, 0
-}
+// hubColumns is how wide the main area is: the page or the conversation,
+// and the chat under it. There is no pane beside it: a page is drawn in the
+// main area, and what a reply cites is listed under the reply.
+func hubColumns(h core.Hub, width int) (conv, pane int) { return HubMainWidth(width), 0 }
 
 // paneShown says the workspace pane has something to show (see
 // core.Hub.PaneShown).
@@ -69,41 +60,23 @@ type HubFrame struct {
 	AskShown bool
 	// title and right are the header's parts, for a panel's top border.
 	title, right string
+	// bottom is the chat box's rows: the queue, a note, the reply under a
+	// page, the input and the status line. inputAt is the input's first
+	// row in them.
+	bottom  []string
+	inputAt int
+	// chatTitle names who the chat box talks to.
+	chatTitle string
 }
 
-// TypingKeys is what the keys do while typing in hub mode, in the list
-// of keys. Every other key is typed.
-var TypingKeys = []KeyHelp{
-	{[]string{"enter"}, "send"},
-	{[]string{"shift+enter", "ctrl+j"}, "new line"},
-	{[]string{"esc"}, "stop typing; what you typed stays"},
-	{[]string{"alt+1"}, "role 1 (alt+2 for 2, up to 9), still typing"},
-	{[]string{"pgup", "pgdown"}, "scroll the conversation"},
-	{[]string{"ctrl+t"}, "show or hide tool calls"},
-	{[]string{"ctrl+o"}, "show or hide thinking"},
-	{[]string{"ctrl+c"}, "stop the turn, clear, or quit"},
-	{[]string{"ctrl+d"}, "quit, from an empty input"},
-	{[]string{"?"}, "these keys, from an empty input"},
-}
-
-// MovingKeys is what the keys do while moving in hub mode. Nothing is
-// typed.
-var MovingKeys = []KeyHelp{
-	{[]string{"h", "l", "left", "right"}, "roles, conversation, pane"},
-	{[]string{"k", "j", "up", "down"}, "move in the list, or scroll"},
-	{[]string{"pgup", "pgdown", "g", "G", "home", "end"}, "page, top, bottom"},
-	{[]string{"enter"}, "open the role and type, or a page, or type"},
-	{[]string{"tab"}, "in the list: roles, or pages"},
-	{[]string{"i"}, "type in the conversation"},
-	{[]string{"1", "alt+1"}, "role 1 (2 for 2, up to 9)"},
-	{[]string{"X"}, "end this conversation, after asking"},
-	{[]string{"R"}, "what is ready for you"},
-	{[]string{"esc"}, "back to the conversation"},
-	{[]string{"ctrl+t"}, "show or hide tool calls"},
-	{[]string{"ctrl+o"}, "show or hide thinking"},
-	{[]string{"ctrl+c"}, "stop the turn, or quit"},
-	{[]string{"ctrl+d"}, "quit, from an empty input"},
-	{[]string{"?"}, "these keys"},
+// HelpRows are the rows of the help screen for a state of the keys: the
+// keymap's own, so the help cannot say what the classifier does not do.
+func HelpRows(st core.KeyState) []KeyHelp {
+	var out []KeyHelp
+	for _, r := range core.Keymap(st) {
+		out = append(out, KeyHelp{Keys: r.Keys, What: r.Help})
+	}
+	return out
 }
 
 // hubLegend explains the marks beside a role.
@@ -276,21 +249,31 @@ func hubScreen(h core.Hub, input, hint string, now time.Time, width, height int)
 func withHelp(h core.Hub, input, hint string, now time.Time, width, height int) HubFrame {
 	cw, _ := hubColumns(h, width)
 	mw := framed(cw)
-	moving := !core.HubSurface(h).Covered().Typing()
-	rows, title := TypingKeys, "typing keys"
-	if moving {
-		rows, title = MovingKeys, "moving keys"
-	}
-	help := helpBox(title, rows, mw)
+	st := helpState(core.HubSurface(h).Covered().Kind)
+	help := helpBox(st.String()+" · keys", HelpRows(st), mw)
 	var legend []string
-	if moving {
-		legend = append(legend, styled(faint, truncate(paneHelp, InputWidth(mw))))
-	}
 	for _, l := range hubLegend {
 		legend = append(legend, styled(faint, truncate(l, InputWidth(mw))))
 	}
 	help = append(help, legend...)
 	return panels(h, input, hint, now, width, height, help)
+}
+
+// helpState is the state of the keys the help lists for a surface.
+func helpState(k core.SurfaceKind) core.KeyState {
+	switch k {
+	case core.SurfaceInput:
+		return core.KeysTyping
+	case core.SurfaceList:
+		return core.KeysList
+	case core.SurfaceConversation:
+		return core.KeysConversation
+	case core.SurfaceEditor:
+		return core.KeysField
+	case core.SurfacePane, core.SurfaceArchive, core.SurfaceLinkAsk:
+		return core.KeysPage
+	}
+	return core.KeysOuter
 }
 
 // elsewhere summarises the other roles that want the operator, for the
@@ -314,7 +297,7 @@ func elsewhere(h core.Hub) string {
 
 // hubConv draws the conversation at width, inside its panel: the header
 // goes to the panel's border, and the input is a prompt under a rule.
-func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, help []string, beside bool) HubFrame {
+func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, help []string) HubFrame {
 	role := h.RoleByID(h.Focus)
 	conv := h.Focused()
 	var s core.State
@@ -364,7 +347,6 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	if h.Notice != "" {
 		bottom = append(bottom, styled(faint, truncate("! "+said(h.Notice), width)))
 	}
-	bottom = append(bottom, "")
 	inputAt := 0
 	showInput := false
 	active := core.SurfaceConversation
@@ -373,13 +355,15 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 		ask := fmt.Sprintf("End the conversation with %s? y to end it, n to keep it", title)
 		bottom = append(bottom, box("end conversation", wrap(ask, InputWidth(width)), width)...)
 		active = core.SurfaceEnd
-	case page != nil:
-		// The page has the keys, and nothing is typed under it.
-	case h.Focus == "":
-		// No role in focus, so nothing to type into.
+	case h.ChatRole() == "":
+		// No role to talk to, so nothing to type into.
 	default:
 		if surf.Kind == core.SurfaceInput {
 			active = core.SurfaceInput
+		}
+		if page != nil {
+			// Under a page: the owner's latest reply, a few lines of it.
+			bottom = append(bottom, miniReply(h, width, now)...)
 		}
 		bottom = append(bottom, styled(faint, strings.Repeat("─", width)))
 		inputAt = len(bottom)
@@ -387,8 +371,10 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 		showInput = true
 	}
 	var status string
-	if page != nil {
-		status = styled(faint, truncate("  esc back · h roles · ? keys", width))
+	if page != nil && h.ChatRole() == "" {
+		status = styled(faint, truncate("  this page has no role to talk to · ? keys", width))
+	} else if page != nil {
+		status = styled(faint, truncate("  i to type to "+chatName(h)+" · ? keys", width))
 	} else if h.Focus == "" {
 		status = styled(faint, truncate("  no role in focus · h roles · ? keys", width))
 	} else if conv == nil {
@@ -406,7 +392,7 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 				st.Remote = role.Conv.Turn
 			}
 		}
-		st.PaneHint = st.PaneItems > 0 && !beside && surf.Column != core.ColumnPane
+		st.PaneHint = false
 		st.ShowMode = false // the panels name it in the row of keys
 		st.Moving = moving
 		status = StatusText(st, hint, now, width)
@@ -418,8 +404,8 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	// bottom alone is taller than the screen, and what the pane is owed is
 	// counted from there: counted from zero, a note above a tall draft
 	// pushed the first row of the pane's question off the top.
-	free := height - len(bottom)
-	if surf.Column == core.ColumnPane && !beside && showInput {
+	free := height - len(bottom) - 2 // the chat box has a frame of its own
+	if page != nil && h.App.PaneFocus && showInput {
 		// The pane covers the conversation and needs room for its question:
 		// a tall draft gives up its top rows, down to one, as in View.
 		if need := paneNeed(h.App, s, now, width); free < need {
@@ -449,12 +435,13 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	mx, shown := 0, false
 	var detail paneDrawn
 	switch {
-	case surf.Column == core.ColumnPane && !beside:
-		// The pane covers the conversation, or the place of one: the board
-		// works with none open.
+	case page != nil:
+		// The page is drawn in the main area, with the keys or without.
 		lines, detail = paneRender(h.App, s, now, width, room)
 		shown = askShown(boardAsk(h.App), lines)
-		active = paneActive(h.App, s)
+		if h.App.PaneFocus {
+			active = paneActive(h.App, s)
+		}
 	case h.Focus == "":
 		lines = []string{styled(faint, "No role in focus. Pick one from the roles.")}
 	case conv == nil:
@@ -462,14 +449,25 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	default:
 		ex := expand{tools: s.Transcript.Tools, thinking: s.Transcript.Thinking}
 		lines = entriesAs(nil, namedCards(s.Entries, h.App.Board), ex, h.App.Links, width, now)
+		lines = append(lines, citedBelow(s, width)...)
+		if s.Pane.Detail && core.SelectedIndex(s) >= 0 {
+			// An item opened from under the reply fills the area.
+			body := detailBody(core.PaneItems(s)[core.SelectedIndex(s)], width)
+			detail.Max = max(len(body)-room, 0)
+			from := min(max(s.Pane.Scroll, 0), detail.Max)
+			lines = body[from:min(from+room, len(body))]
+			right = "item · esc closes"
+		}
 		if conv.Truncated {
 			// relay's word, not the agent's: set apart by a rule on each
 			// side, in italics, where no agent text is.
 			lines = append([]string{styled(faint|italic, truncate("— relay: earlier history is not shown —", width)), ""}, lines...)
 		}
-		mx = max(len(lines)-room, 0)
-		scroll = min(s.Transcript.Scroll, mx)
-		lines = lines[:len(lines)-scroll]
+		if !(s.Pane.Detail && core.SelectedIndex(s) >= 0) {
+			mx = max(len(lines)-room, 0)
+			scroll = min(s.Transcript.Scroll, mx)
+			lines = lines[:len(lines)-scroll]
+		}
 	}
 	if scroll > 0 {
 		right = strings.TrimPrefix(right+fmt.Sprintf(" · ↓ %d more", scroll), " · ")
@@ -482,20 +480,91 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 		lines = lines[len(lines)-room:]
 	}
 	pad := make([]string, max(room-len(lines), 0))
-	all := append(append(pad, lines...), bottom...)
-	y := len(pad) + len(lines) + inputAt
-	if over := len(all) - height; over > 0 { // a screen too short for the bottom: the top goes
-		all = all[over:]
-		y -= over
+	all := append(pad, lines...)
+	if len(all) > room {
+		all = all[len(all)-room:]
 	}
 	for i := range all {
 		all[i] = truncate(all[i], width)
 	}
+	for i := range bottom {
+		bottom[i] = truncate(bottom[i], width)
+	}
 	return HubFrame{
 		Content: strings.Join(all, "\n"), Max: mx, Page: max(room-1, 1), DetailMax: detail.Max, Card: detail.Card, AskShown: shown,
-		Cursor: showInput && surf.Kind == core.SurfaceInput && y >= 0, InputY: max(y, 0),
+		Cursor: showInput && surf.Kind == core.SurfaceInput, InputY: inputAt,
 		title: panelTitle, right: styled(faint, right), Active: active,
+		bottom: bottom, inputAt: inputAt, chatTitle: chatName(h),
 	}
+}
+
+// chatName is who the chat box talks to, as text that may be shown.
+func chatName(h core.Hub) string {
+	if r := h.RoleByID(h.ChatRole()); r != nil {
+		return roleName(*r)
+	}
+	return paneLine(h.ChatRole(), true)
+}
+
+// latestTurn is what the conversation holds since the operator last spoke:
+// the owner's tool calls, thinking and reply, in order.
+func latestTurn(s core.State) []core.Entry {
+	from := 0
+	for i := len(s.Entries) - 1; i >= 0; i-- {
+		if s.Entries[i].Kind == core.User {
+			from = i + 1
+			break
+		}
+	}
+	return s.Entries[from:]
+}
+
+// miniLines is how many rows of the owner's latest turn show under a page.
+const miniLines = 3
+
+// miniReply is the end of the page owner's latest turn, a few rows of it,
+// drawn as the conversation draws it: ctrl+t and ctrl+o show the tool
+// calls and the thinking in full, here as there.
+func miniReply(h core.Hub, width int, now time.Time) []string {
+	c := h.ConvOf(h.ChatRole())
+	if c == nil {
+		return []string{styled(faint, truncate("no conversation with "+chatName(h)+" yet · type to start one", width))}
+	}
+	es := latestTurn(c.State)
+	if len(es) == 0 {
+		return []string{styled(faint, truncate("nothing from "+chatName(h)+" yet", width))}
+	}
+	ex := expand{tools: c.State.Transcript.Tools, thinking: c.State.Transcript.Thinking}
+	lines := entriesAs(nil, es, ex, h.App.Links, width, now)
+	if len(lines) > miniLines {
+		lines = append([]string{styled(faint, truncate("… pgup opens the whole conversation", width))}, lines[len(lines)-miniLines+1:]...)
+	}
+	return lines
+}
+
+// citedBelow is what the latest reply cites and what a tool showed, listed
+// under the reply, with the cursor on the item it is on.
+func citedBelow(s core.State, width int) []string {
+	refs := core.LatestRefs(s)
+	items := core.PaneItems(s)
+	if len(refs) == 0 && len(items) == 0 {
+		return nil
+	}
+	out := []string{""}
+	if len(refs) > 0 {
+		out = append(out, styled(faint, fmt.Sprintf("cited in this reply (%d)", len(refs))))
+		for _, ref := range refs {
+			out = append(out, citationBlock(s, ref, width)...)
+		}
+	}
+	if len(items) > 0 {
+		out = append(out, styled(faint, fmt.Sprintf("shown (%d) · k reaches them · enter opens one", len(items))))
+		sel := core.SelectedIndex(s)
+		for i, it := range items {
+			out = append(out, listBlock(it, s.Pane.OnItem && i == sel, width)...)
+		}
+	}
+	return out
 }
 
 // prompt is the input as drawn in a panel: the text area's rows, with
@@ -513,66 +582,35 @@ func prompt(rows []string) []string {
 	return out
 }
 
-// panels is wide hub mode: a top bar, the roles and the conversation in
-// panels, the workspace pane beside them when there is room, and a row of
-// key hints along the bottom.
+// panels is the whole screen in hub mode: a top bar, the boxes (the roles
+// and the pages in the sidebar, the page or the conversation beside them
+// with the chat under it) and a row of key hints along the bottom. The box
+// that has the keys has its frame in the accent colour.
 func panels(h core.Hub, input, hint string, now time.Time, width, height int, help []string) HubFrame {
 	mid := max(height-2, 2)
 	sw := SidebarWidth(width)
-	cw, pw := hubColumns(h, width)
-	conv := h.Focused()
-	var s core.State
-	if conv != nil {
-		s = conv.State
-	}
+	cw, _ := hubColumns(h, width)
 	surf := core.HubSurface(h)
-	convKeys := surf.Column == core.ColumnConversation || h.App.Board.OpenPage() != nil
+	pl := h.Place()
 
-	f := hubConv(h, input, hint, now, framed(cw), mid-2, help, pw > 0)
-	main := panel(f.title, f.right, "", strings.Split(f.Content, "\n"), cw, mid, convKeys)
+	f := hubConv(h, input, hint, now, framed(cw), mid-2, help)
+	chatH := min(len(f.bottom)+2, max(mid-2, 2))
+	mainH := mid - chatH
+	main := panel(f.title, f.right, "", strings.Split(f.Content, "\n"), cw, mainH, pl.Box == core.BoxMain)
+	chatTitle := styled(bold, "Chat")
+	if h.ChatRole() != "" {
+		chatTitle += styled(faint, " · "+chatName(h))
+	}
+	main = append(main, panel(chatTitle, "", "", f.bottom, cw, chatH, pl.Box == core.BoxChat)...)
 	side := sidebarPanels(h, now, sw, mid)
-	keys := ""
-	if pw > 0 {
-		pane, mx, pk := paneRenderKeys(h.App, s, now, pw, mid)
-		for i := range main {
-			main[i] += " " + pane[i]
-		}
-		f.DetailMax, f.Card = mx.Max, mx.Card
-		f.AskShown = askShown(boardAsk(h.App), pane)
-		keys = pk
-		if surf.Column == core.ColumnPane && help == nil {
-			f.Active = paneActive(h.App, s) // the pane is drawn with the keys
+
+	if help == nil {
+		switch surf.Kind {
+		case core.SurfaceOuter, core.SurfaceList, core.SurfaceConversation:
+			f.Active = surf.Kind // what the frame drew as having the keys
 		}
 	}
-	if surf.Column == core.ColumnList && help == nil {
-		f.Active = core.SurfaceList
-	}
-	right := ""
-	switch {
-	case h.Focus != "":
-		right = " · l conversation"
-	case paneShown(h):
-		right = " · l " + paneView(h.App)
-	}
-	pane := ""
-	if paneShown(h) {
-		pane = " · l " + paneView(h.App)
-	}
-	switch under := surf.Covered().Kind; {
-	case under == core.SurfaceList:
-		keys = "enter open · ↑↓ move · tab roles/pages" + right + " · 1 role · " + readyKey(h) + " · ? keys"
-	case surf.Column == core.ColumnPane && pw > 0:
-	case surf.Column == core.ColumnPane:
-		keys = "" // the pane, in the conversation's place, lists its own
-	case under == core.SurfaceEnd:
-		keys = "y end it · n keep it"
-	case under == core.SurfaceConversation && conv != nil:
-		keys = "i type · h roles" + pane + " · ↑↓ scroll · X end · " + readyKey(h) + " · ? keys"
-	case under == core.SurfaceConversation:
-		keys = "i type · h roles" + pane + " · " + readyKey(h) + " · ? keys"
-	default:
-		keys = "enter send · esc move · alt+1 role · ctrl+t details · ? keys"
-	}
+	keys := hubKeys(h, surf)
 	rows := []string{topBar(h, now, width)}
 	for i := 0; i < mid; i++ {
 		rows = append(rows, side[i]+sgr(0)+main[i])
@@ -583,8 +621,36 @@ func panels(h core.Hub, input, hint string, now time.Time, width, height int, he
 	}
 	f.Content = strings.Join(rows[:min(len(rows), height)], "\n")
 	f.InputX += sw + 2
-	f.InputY += 2 // the top bar and the panel's top border
+	f.InputY = 1 + mainH + 1 + f.inputAt // the top bar, the main panel, the chat panel's border
 	return f
+}
+
+// hubKeys is the row of hints for where the keys are, from the keymap.
+func hubKeys(h core.Hub, surf core.Surface) string {
+	var st core.KeyState
+	switch under := surf.Covered().Kind; under {
+	case core.SurfaceEnd:
+		return "y end it · n keep it"
+	case core.SurfaceInput:
+		st = core.KeysTyping
+	case core.SurfaceList:
+		st = core.KeysList
+	case core.SurfaceConversation:
+		st = core.KeysConversation
+	case core.SurfaceEditor:
+		st = core.KeysField
+	case core.SurfacePane, core.SurfaceArchive, core.SurfaceLinkAsk:
+		st = core.KeysPage
+	default:
+		st = core.KeysOuter
+	}
+	hints := core.KeyHints(st)
+	for i, x := range hints {
+		if x == "R ready" {
+			hints[i] = readyKey(h) // with how many things wait
+		}
+	}
+	return strings.Join(hints, " · ")
 }
 
 // readyKey is how the keys row names the ready view: R ready, with how
@@ -683,7 +749,7 @@ func pagesPanel(h core.Hub, width, height int) []string {
 		if fresh {
 			name += " " + styled(accent, newMark)
 		}
-		if h.List && p.ID == h.CursorPage {
+		if h.List && h.Into && p.ID == h.CursorPage {
 			name = barRow(name, inner)
 			sel = i
 		}
@@ -694,7 +760,7 @@ func pagesPanel(h core.Hub, width, height int) []string {
 	if n := len(b.Pages); n > 1 {
 		count = styled(faint, fmt.Sprint(n-1)) // the board is not counted
 	}
-	return panel(styled(bold, "Pages"), count, "", lines, width, height, core.HubSurface(h).Column == core.ColumnList && h.CursorPage != "")
+	return panel(styled(bold, "Pages"), count, "", lines, width, height, h.Place().Box == core.BoxPages)
 }
 
 // rolesPanel is the sidebar as a panel: one row per role, the one in
@@ -721,7 +787,7 @@ func rolesPanel(h core.Hub, now time.Time, width, height int) []string {
 			title = styled(faint, title)
 		}
 		l := title + strings.Repeat(" ", max(inner-Method.StringWidth(title)-Method.StringWidth(m), 1)) + m
-		if (h.List && h.CursorPage == "" && r.ID == h.Cursor) || (!h.List && inFocus) {
+		if (h.List && h.Into && h.CursorPage == "" && r.ID == h.Cursor) || inFocus {
 			l = barRow(l, inner)
 		}
 		rows = append(rows, l)
@@ -731,5 +797,5 @@ func rolesPanel(h core.Hub, now time.Time, width, height int) []string {
 	if len(h.Roles) > 0 {
 		count = styled(faint, fmt.Sprint(len(h.Roles)))
 	}
-	return panel(styled(bold, "Roles"), count, "", lines, width, height, core.HubSurface(h).Column == core.ColumnList && h.CursorPage == "")
+	return panel(styled(bold, "Roles"), count, "", lines, width, height, h.Place().Box == core.BoxRoles)
 }

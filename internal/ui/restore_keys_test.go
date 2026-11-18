@@ -49,12 +49,12 @@ func TestTypingWhileConnectingLandsOnTheRestoredScreen(t *testing.T) {
 		t.Fatalf("hub: the letter was handled before the roster: known %v held %d", m.Known(), len(m.held))
 	}
 	m = update(m, ev(core.RosterUpdate{At: now, Roles: restoreRoles}))
-	if !m.hub.App.PaneFocus || m.hub.Focus != "mail" || m.hub.Notice != core.UnboundNote {
+	if m.hub.Focus != "mail" || m.hub.Notice != core.UnboundNote {
 		t.Fatalf("hub: pane %v focus %q notice %q", m.hub.App.PaneFocus, m.hub.Focus, m.hub.Notice)
 	}
 	// The letter came after the roster but before the board: the card is
 	// not put back over it.
-	m = update(m, ev(core.CardsLoaded{At: now, Rev: 2, Cards: navCards()}))
+	m = update(m, ev(core.CardsLoaded{At: now, Rev: 2, Cards: navCards(), Pages: boardOnly(navCards())}))
 	if m.hub.App.Board.Detail {
 		t.Fatal("hub: the card came back over a key")
 	}
@@ -194,7 +194,7 @@ func TestAReplayedKeyAuthorizesNothing(t *testing.T) {
 		clock = clock.Add(time.Duration(rapid.IntRange(0, 2000).Draw(rt, "wait")) * time.Millisecond)
 		roles := []core.Role{{ID: "dev", Title: "Dev", Conv: &core.RosterConv{Session: "s1", Turn: core.TurnIdle}}, {ID: "mail", Title: "Mail"}}
 		m = update(m, ev(core.HubConnected{At: clock}), ev(core.Attached{At: clock, Role: "dev", Session: "s1"}),
-			ev(core.CardsLoaded{At: clock, Rev: 2, Cards: navCards()}), ev(core.RosterUpdate{At: clock, Roles: roles}))
+			ev(core.CardsLoaded{At: clock, Rev: 2, Cards: navCards(), Pages: boardOnly(navCards())}), ev(core.RosterUpdate{At: clock, Roles: roles}))
 		for _, c := range calls {
 			if authorized(c) {
 				rt.Fatalf("a replayed key authorized %+v (all %+v)", c, calls)
@@ -214,7 +214,7 @@ func TestHeldXAndYArchiveNothing(t *testing.T) {
 	m.clock = func() time.Time { return clock }
 	m = update(m, tea.WindowSizeMsg{Width: 140, Height: 30}, key("X"), key("y"))
 	clock = clock.Add(2 * time.Second)
-	m = update(m, ev(core.HubConnected{At: clock}), ev(core.CardsLoaded{At: clock, Rev: 2, Cards: navCards()}),
+	m = update(m, ev(core.HubConnected{At: clock}), ev(core.CardsLoaded{At: clock, Rev: 2, Cards: navCards(), Pages: boardOnly(navCards())}),
 		ev(core.RosterUpdate{At: clock, Roles: roles}))
 	if len(calls) != 0 {
 		t.Fatalf("calls %+v", calls)
@@ -309,7 +309,7 @@ func heldHub(t *testing.T, calls *[]call, clock *time.Time, cards []core.Card, h
 		m = update(m, k)
 	}
 	*clock = clock.Add(2 * time.Second)
-	return update(m, ev(core.HubConnected{At: *clock}), ev(core.CardsLoaded{At: *clock, Rev: 2, Cards: cards}),
+	return update(m, ev(core.HubConnected{At: *clock}), ev(core.CardsLoaded{At: *clock, Rev: 2, Cards: cards, Pages: boardOnly(cards)}),
 		ev(core.RosterUpdate{At: *clock, Roles: roles}))
 }
 
@@ -343,11 +343,11 @@ func TestALiveXRightAfterTheScreenAppearsDoesNotPressAHeldFocus(t *testing.T) {
 		t.Fatalf("the held keys did not focus the button: %+v", m.app().Board.Line)
 	}
 	clock = clock.Add(50 * time.Millisecond)
-	if m = update(m, letter('x')); len(calls) != 0 {
+	if m = update(m, letter(' ')); len(calls) != 0 {
 		t.Fatalf("a live x 50ms after the screen appeared pressed: %+v", calls)
 	}
 	clock = clock.Add(core.ArmDelay)
-	if m = update(m, letter('x')); len(calls) != 1 || calls[0].option != "press" {
+	if m = update(m, letter(' ')); len(calls) != 1 || calls[0].option != "press" {
 		t.Fatalf("a live x once armed: %+v", calls)
 	}
 }

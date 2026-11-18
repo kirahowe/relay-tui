@@ -35,6 +35,8 @@ type View struct {
 	// PaneFocus says the pane had the keys; Items, that it showed the
 	// workspace items rather than the board.
 	PaneFocus, Items bool
+	// Page is the id of the page that was open in the main area, or "".
+	Page string
 	// Card is the selected card (0 for none); Detail says it was open,
 	// with Line and Col the selected line and tracker column.
 	Card      int64
@@ -68,6 +70,9 @@ type Draft struct {
 type Restore struct {
 	View                  View
 	Layout, Board, Drafts bool
+	// Page says the page that was open waits for the board, which says
+	// what pages there are.
+	Page bool
 	// Moved says the operator pressed a key while it waited.
 	Moved bool
 }
@@ -83,7 +88,7 @@ func (RestoreDraft) effect() {}
 func fromOperator(e Event) bool {
 	switch e.(type) {
 	case KeyPressed, Submit, Interrupt, EOF, Pasted, PaneKey, ShowTools, ShowThinking, TranscriptKey, ToggleHelp,
-		FocusIndex, Move, Type, StopTyping, Unbound, ListMove, ListPanel, ListOpen, StartConversation, AskEnd, ConfirmEnd,
+		FocusIndex, Move, Type, StopTyping, Unbound, ListMove, ListJump, FocusStep, OpenConversation, ConvMove, OpenReference, ItemScroll, ItemClose, ListOpen, StartConversation, AskEnd, ConfirmEnd,
 		ReadyOpen, ReadyKey:
 		return true
 	}
@@ -99,19 +104,20 @@ func pending(rs *Restore, e Event) *Restore {
 	}
 	out := *rs
 	if fromOperator(e) {
-		out.Layout, out.Board, out.Moved = false, false, true
+		out.Layout, out.Board, out.Page, out.Moved = false, false, false, true
 	}
 	return &out
 }
 
-func (rs *Restore) done() bool { return !rs.Layout && !rs.Board && !rs.Drafts }
+func (rs *Restore) done() bool { return !rs.Layout && !rs.Board && !rs.Drafts && !rs.Page }
 
 // RestoreHub hands a saved view to the hub at the start. Which view the
 // pane shows is put back at once; the rest waits (see ReduceHub). A role
 // named by --open wins over the saved focus, list and pane.
 func RestoreHub(h Hub, v View) Hub {
 	h.App = restoreItems(h.App, v)
-	h.Restore = &Restore{View: v, Layout: v.Hub != nil && h.Open == "", Board: v.Card != 0, Drafts: len(v.Drafts) > 0}
+	h.Restore = &Restore{View: v, Layout: v.Hub != nil && h.Open == "", Board: v.Card != 0, Drafts: len(v.Drafts) > 0,
+		Page: v.Hub != nil && h.Open == "" && (v.Page != "" || v.PaneFocus)}
 	if h.Restore.done() {
 		h.Restore = nil
 	}
@@ -159,6 +165,12 @@ func (r *hubReducer) restoreHub(at time.Time) {
 			rs.Layout = false
 			r.restoreLayout(rs.View, at)
 		}
+		// The page needs the board, which says what pages there are, and
+		// comes once the focus is back: a role in focus closes a page.
+		if b := h.App.Board; rs.Page && !rs.Layout && (b.Loaded || b.Unavailable) {
+			rs.Page = false
+			r.restorePage(rs.View, at)
+		}
 	}
 	if rs.done() {
 		h.Restore = nil
@@ -195,18 +207,30 @@ func (r *hubReducer) restoreLayout(v View, at time.Time) {
 	} else {
 		r.clampCursor()
 	}
-	h.List = hv.List || h.Focus == ""
+	if hv.List || h.Focus == "" {
+		r.goTo(Place{Box: BoxRoles}, at)
+	}
 	// A start is not a moment when Kira is mid-sentence: the view always
 	// reopens moving, so a key meant for the dashboard (R) is not typed
 	// into a conversation's input. A saved draft stays in the input; i or
 	// enter resumes it.
 	h.App.Moving = true
-	if !v.PaneFocus || h.Focus != hv.Focus || !h.PaneShown() {
-		// The pane had the keys over a role that has gone, or has
-		// nothing to show.
-		return
+}
+
+// restorePage opens the page that was open, as it was left: its card and
+// line as restoreCard put them, the keys inside it only if they were.
+func (r *hubReducer) restorePage(v View, at time.Time) {
+	h := &r.h
+	page := v.Page
+	if page == "" && v.PaneFocus {
+		page = PageBoard // a view saved before the board was a page
 	}
-	h.App.PaneFocus, h.List = true, false
+	if page == "" || h.App.Board.PageByID(page) == nil || (v.Hub != nil && h.Focus != v.Hub.Focus) {
+		return // the page has gone, or the role it was over has, or none was open
+	}
+	h.App.Board.Page = page
+	h.CursorPage = page
+	r.goTo(Place{Box: BoxMain, In: v.PaneFocus}, at)
 }
 
 // restoreDrafts puts back the drafts of the roles still in the roster:
@@ -339,7 +363,7 @@ func referenced(ps []Paste, text string) []Paste {
 // appView is the app's part of a saved view.
 func appView(a App) View {
 	b := a.Board
-	v := View{PaneFocus: a.PaneFocus, Items: b.Items && !b.Unavailable}
+	v := View{PaneFocus: a.PaneFocus, Items: b.Items && !b.Unavailable, Page: b.Page}
 	if c, i := BoardCard(b); b.Loaded && i >= 0 {
 		v.Card, v.Detail, v.Line, v.Col = c.ID, b.Detail, BoardLine(b, c), max(BoardCol(b, c), 0)
 	}
@@ -354,7 +378,7 @@ func carry(v View, rs *Restore) View {
 		return v
 	}
 	if rs.Layout {
-		v.Hub, v.PaneFocus = rs.View.Hub, rs.View.PaneFocus
+		v.Hub, v.PaneFocus, v.Page = rs.View.Hub, rs.View.PaneFocus, rs.View.Page
 	}
 	if rs.Board {
 		v.Card, v.Detail, v.Line, v.Col = rs.View.Card, rs.View.Detail, rs.View.Line, rs.View.Col

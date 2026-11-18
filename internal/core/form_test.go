@@ -120,38 +120,42 @@ func TestAFieldFromOutsideStartsEmpty(t *testing.T) {
 	}
 }
 
-func TestAChoiceCyclesWithXAndMovesWithTheArrows(t *testing.T) {
-	pick := func(s Single, a PaneAction) (Single, []SendCardOp) {
-		s, fx := boardKeys(s, a)
-		return s, effectsOf[SendCardOp](fx)
-	}
+// A choice is a list of options: up and down move the highlight and never
+// change the choice, and space or enter chooses the highlighted one.
+func TestAChoiceIsWalkedWithTheArrowsAndChosenWithSpace(t *testing.T) {
 	want := func(v string) SendCardOp {
 		return SendCardOp{Card: 10, Op: CardOp{Op: "input", Path: strp("/form/status"), Value: []string{v}, Seen: int64p(10)}}
 	}
-	s := opened(formCard(10, ""), 2)
-	if _, ops := pick(s, PaneMark); len(ops) != 1 || !reflect.DeepEqual(ops[0], want("not started")) {
-		t.Fatalf("x on none: %+v", ops)
+	s := opened(formCard(10, "", "drafting"), 2)
+	s, fx := boardKeys(s, PaneDown, PaneDown, PaneUp, PaneDown)
+	if ops := effectsOf[SendCardOp](fx); len(ops) != 0 {
+		t.Fatalf("moving the highlight sent %+v", ops)
 	}
-	s = opened(formCard(10, "", "sent"), 2)
-	if _, ops := pick(s, PaneMark); len(ops) != 1 || !reflect.DeepEqual(ops[0], want("not started")) {
-		t.Fatalf("x past the last goes round: %+v", ops)
+	if s.Board.Opt != 2 || BoardLine(s.Board, mustCard(s)) != 2 {
+		t.Fatalf("highlight on %d, line %d", s.Board.Opt, BoardLine(s.Board, mustCard(s)))
 	}
-	s = opened(formCard(10, "", "drafting"), 2)
-	if _, ops := pick(s, PaneRight); len(ops) != 1 || !reflect.DeepEqual(ops[0], want("sent")) {
-		t.Fatalf("right: %+v", ops)
+	for _, a := range []PaneAction{PaneMark, PaneEnter} {
+		if _, fx := boardKeys(s, a); !reflect.DeepEqual(effectsOf[SendCardOp](fx), []SendCardOp{want("sent")}) {
+			t.Fatalf("%v chose %+v", a, effectsOf[SendCardOp](fx))
+		}
 	}
-	if _, ops := pick(s, PaneLeft); len(ops) != 1 || !reflect.DeepEqual(ops[0], want("not started")) {
-		t.Fatalf("left: %+v", ops)
+	// Past the last option the focus goes on to the next control, and back.
+	n, _ := boardKeys(s, PaneDown)
+	if BoardLine(n.Board, mustCard(n)) != 3 {
+		t.Fatalf("down past the options: line %d", BoardLine(n.Board, mustCard(n)))
 	}
-	s = opened(formCard(10, "", "sent"), 2)
-	if _, ops := pick(s, PaneRight); len(ops) != 0 {
-		t.Fatalf("right at the end sends %+v", ops)
+	b, _ := boardKeys(n, PaneUp)
+	if BoardLine(b.Board, mustCard(b)) != 2 || b.Board.Opt != 2 {
+		t.Fatalf("up from below: line %d highlight %d", BoardLine(b.Board, mustCard(b)), b.Board.Opt)
 	}
-	s = opened(formCard(10, "", "not started"), 2)
-	if _, ops := pick(s, PaneLeft); len(ops) != 0 {
-		t.Fatalf("left at the start sends %+v", ops)
+	// Choosing what is already chosen sends nothing.
+	c := opened(formCard(10, "", "not started"), 2)
+	if _, fx := boardKeys(c, PaneMark); len(effectsOf[SendCardOp](fx)) != 0 {
+		t.Fatalf("the choice was sent again: %+v", effectsOf[SendCardOp](fx))
 	}
 }
+
+func mustCard(s Single) Card { c, _ := BoardCard(s.Board); return c }
 
 func TestLeftAndRightPickOnlyOnAChoice(t *testing.T) {
 	for _, line := range []int{0, 1, 3} {
@@ -240,4 +244,32 @@ func TestKeysOnAFormOnlySendWhatTheCardHas(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Tab while typing in a field saves it and moves on, as Enter does, and
+// shift+Tab saves it and goes back: neither leaves the typing in place.
+func TestTabInAFieldSavesItAndMovesOn(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  PaneAction
+		line func(int) bool
+	}{
+		{"tab", PaneTab, func(l int) bool { return l == 2 }},
+		{"shift+tab", PaneBackTab, func(l int) bool { return l != 1 }},
+	} {
+		s := opened(formCard(10, ""), 1)
+		s, _ = boardKeys(s, PaneEnter)
+		s = typeText(s, "Harbor Fund")
+		s, fx := boardKeys(s, tc.key)
+		ops := effectsOf[SendCardOp](fx)
+		if len(ops) != 1 || ops[0].Op.Value != "Harbor Fund" {
+			t.Fatalf("%s: ops %+v", tc.name, ops)
+		}
+		if s.Board.Input != nil {
+			t.Fatalf("%s: still typing: %+v", tc.name, s.Board.Input)
+		}
+		if l := BoardLine(s.Board, mustCard(s)); !tc.line(l) {
+			t.Fatalf("%s: focus on line %d", tc.name, l)
+		}
+	}
 }

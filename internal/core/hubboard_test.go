@@ -16,9 +16,32 @@ func boardHub(t testing.TB, cards ...Card) Hub {
 	if len(cards) == 0 {
 		cards = []Card{checklist(10, 10, false, false), tracker(20, 20), checklist(30, 30)}
 	}
+	var ids []int64
+	for _, c := range cards {
+		ids = append(ids, c.ID)
+	}
 	h, _ := apply(t, NewHub(""), HubConnected{At: t0},
 		RosterUpdate{At: t0, Roles: []Role{role("dev", "s1"), role("mail", "")}},
-		CardsLoaded{At: t0, Rev: 100, Cards: cards})
+		CardsLoaded{At: t0, Rev: 100, Cards: cards, Pages: []Page{boardPage(ids...)}})
+	return h
+}
+
+// openPage drives the keys, as a person would, to the pages box and opens
+// page id: the keys are then inside it.
+func openPage(t testing.TB, h Hub, id string) Hub {
+	t.Helper()
+	h, _ = apply(t, h, StopTyping{At: t0})
+	for i := 0; i < len(Boxes) && h.Place().Box != BoxPages; i++ {
+		h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentNext})
+	}
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentEnter})
+	for i := 0; i < 20 && h.CursorPage != id; i++ {
+		h, _ = apply(t, h, ListMove{At: t0, Delta: 1})
+	}
+	h, _ = apply(t, h, ListOpen{At: t0})
+	if h.App.Board.Page != id || !h.App.PaneFocus {
+		t.Fatalf("page %q not open with the keys inside: %q pane %v", id, h.App.Board.Page, h.App.PaneFocus)
+	}
 	return h
 }
 
@@ -26,8 +49,9 @@ func boardHub(t testing.TB, cards ...Card) Hub {
 // the pane the keys.
 func focusMail(t testing.TB, h Hub) Hub {
 	t.Helper()
-	h, fx := apply(t, h, FocusIndex{At: t0, Index: 1}, PaneKey{At: t0, Action: PaneToggle})
-	if len(attachesIn(fx)) != 0 || h.Focused() != nil || !h.App.PaneFocus {
+	h, fx := apply(t, h, FocusIndex{At: t0, Index: 1})
+	h = openPage(t, h, "board")
+	if len(attachesIn(fx)) != 0 || h.Focused() != nil {
 		t.Fatalf("focus %q, conversation %v, pane %v, effects %v", h.Focus, h.Focused(), h.App.PaneFocus, fx)
 	}
 	return h
@@ -76,11 +100,7 @@ func TestHubBoardIsTheSameWhicheverRoleIsInFocus(t *testing.T) {
 	if h.App.PaneFocus {
 		t.Fatal("the pane kept the keys on another role")
 	}
-	h, _ = apply(t, h, PaneKey{At: t0, Action: PaneToggle}, PaneKey{At: t0, Action: PaneUp})
-	if h.App.Board.SelID != 30 || h.App.Board.Line != 0 {
-		t.Fatalf("keys on dev's pane moved the card's line, not the card: %+v", h.App.Board)
-	}
-	h, _ = apply(t, h, FocusIndex{At: t0, Index: 1}, Move{At: t0, Delta: -1}, ListMove{At: t0, Delta: -1})
+	h, _ = apply(t, h, FocusIndex{At: t0, Index: 1}, FocusStep{At: t0, Intent: IntentLeft}, FocusStep{At: t0, Intent: IntentEnter}, ListMove{At: t0, Delta: -1})
 	if h.App.Board.SelID != 30 || !h.App.Board.Detail || len(h.App.Board.cards) != 3 {
 		t.Fatalf("on the list: %+v", h.App.Board)
 	}
@@ -142,20 +162,15 @@ func TestHubOnlyTheConversationOnScreenMovesThePane(t *testing.T) {
 	}
 }
 
-// With no role in focus there is no conversation column, so l on the
-// list goes straight to the board: card ops work with no role focused
-// at all, and esc or h gives the keys back to the list, where the cursor
-// was.
-func TestHubListMovesToTheBoard(t *testing.T) {
+// With no role in focus the board page still opens: card ops work with no
+// role focused at all, and esc steps back out, one level at a time.
+func TestHubBoardPageWorksWithNoRoleInFocus(t *testing.T) {
 	h, _ := apply(t, boardHub(t), ListMove{At: t0, Delta: 1})
-	if !h.List || h.Focus != "" || h.Cursor != "mail" || !h.App.Moving {
-		t.Fatalf("start: list %v focus %q cursor %q moving %v", h.List, h.Focus, h.Cursor, h.App.Moving)
+	h = openPage(t, h, "board")
+	if h.Focus != "" || !h.App.PaneFocus || h.List {
+		t.Fatalf("open: focus %q pane %v list %v", h.Focus, h.App.PaneFocus, h.List)
 	}
-	h, fx := apply(t, h, Move{At: t0, Delta: 1})
-	if h.List || !h.App.PaneFocus || h.Focus != "" || len(fx) != 0 {
-		t.Fatalf("l: list %v pane %v focus %q effects %v", h.List, h.App.PaneFocus, h.Focus, fx)
-	}
-	h, fx = apply(t, h, PaneKey{At: t0, Action: PaneEnter}, PaneKey{At: t0, Action: PaneDown}, PaneKey{At: t0, Action: PaneMark})
+	h, fx := apply(t, h, PaneKey{At: t0, Action: PaneEnter}, PaneKey{At: t0, Action: PaneDown}, PaneKey{At: t0, Action: PaneMark})
 	ops := effectsOf[SendCardOp](fx)
 	if len(ops) != 1 || ops[0].Card != 10 || ops[0].Op.Op != "tick" || *ops[0].Op.Item != 1 {
 		t.Fatalf("tick: %v", fx)
@@ -163,33 +178,19 @@ func TestHubListMovesToTheBoard(t *testing.T) {
 	if len(attachesIn(fx)) != 0 || len(h.Convs) != 0 || len(effectsOf[ForSession](fx)) != 0 {
 		t.Fatalf("an op opened or named a conversation: %v", fx)
 	}
-	// esc closes the card, then gives the keys back to the list.
+	// esc closes the card, then steps out of the page, which stays open.
 	h, _ = apply(t, h, PaneKey{At: t0, Action: PaneEsc})
-	if h.List || !h.App.PaneFocus {
-		t.Fatal("the first esc left the pane")
+	if !h.App.PaneFocus {
+		t.Fatal("the first esc left the page")
 	}
 	h, _ = apply(t, h, PaneKey{At: t0, Action: PaneEsc})
-	if !h.List || h.App.PaneFocus || h.Cursor != "mail" {
-		t.Fatalf("esc: list %v pane %v cursor %q", h.List, h.App.PaneFocus, h.Cursor)
+	if h.App.PaneFocus || h.App.Board.Page != "board" || h.Place() != (Place{Box: BoxMain}) {
+		t.Fatalf("esc: pane %v page %q place %+v", h.App.PaneFocus, h.App.Board.Page, h.Place())
 	}
-	// l there and h back end on the list too; another l at the pane, the
-	// right edge, stays.
-	g, _ := apply(t, h, Move{At: t0, Delta: 1}, Move{At: t0, Delta: 1})
-	if g.List || !g.App.PaneFocus {
-		t.Errorf("l at the edge: list %v pane %v", g.List, g.App.PaneFocus)
-	}
-	g, _ = apply(t, g, Move{At: t0, Delta: -1})
-	if !g.List || g.App.PaneFocus || g.Cursor != "mail" {
-		t.Errorf("h: list %v pane %v cursor %q", g.List, g.App.PaneFocus, g.Cursor)
-	}
-	// h at the list, the left edge, stays.
-	if g, _ = apply(t, g, Move{At: t0, Delta: -1}); !g.List {
-		t.Error("h at the edge left the list")
-	}
-	// A role from the board gives the keys to its conversation, moving.
-	g, _ = apply(t, h, Move{At: t0, Delta: 1}, FocusIndex{At: t0, Index: 1})
-	if g.List || g.App.PaneFocus || g.Focus != "mail" || !g.App.Moving {
-		t.Errorf("2: list %v pane %v focus %q moving %v", g.List, g.App.PaneFocus, g.Focus, g.App.Moving)
+	// A role from the sidebar takes the main area and closes the page.
+	g, _ := apply(t, h, FocusIndex{At: t0, Index: 1})
+	if g.App.PaneFocus || g.App.Board.Page != "" || g.Focus != "mail" || !g.App.Moving {
+		t.Errorf("2: pane %v page %q focus %q moving %v", g.App.PaneFocus, g.App.Board.Page, g.Focus, g.App.Moving)
 	}
 }
 

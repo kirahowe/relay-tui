@@ -339,10 +339,9 @@ func TestKeepingALinkFromTheBoard(t *testing.T) {
 		"text": "Card 7"}`)}
 	h := startHub(t, cfg, 170, 40, "dev")
 	h.waitScreen("dev", contains("hello from dev"))
-	h.waitScreen("the board beside it", contains("Grants to apply for"))
 	h.escape()
-	h.keys("l")
-	h.waitScreen("the pane's keys", contains("L links"))
+	h.keys("h\r\r") // the pages box, in, and open the board
+	h.waitScreen("the board's keys", contains("enter act"))
 	h.keys("L")
 	h.waitScreen("the list", func(s string) bool {
 		return strings.Contains(s, "1 live · 1 broken") && strings.Contains(s, "enter keep")

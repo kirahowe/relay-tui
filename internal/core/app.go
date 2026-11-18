@@ -34,8 +34,10 @@ type App struct {
 	// them: the only addresses in outside text that are drawn so a
 	// terminal can follow them (see links.go).
 	Links Links
-	// PaneFocus says the workspace pane has the keys. On a screen too
-	// narrow for the pane beside the conversation, it is then the screen.
+	// PaneFocus says the keys are inside the open page (hub mode), or that
+	// the workspace pane has them (against a single agent, which still has
+	// a pane beside the chat). On a screen too narrow for the pane beside
+	// the conversation, it is then the screen.
 	PaneFocus bool
 	// Moving says the operator is moving about the screen; otherwise
 	// they are typing in the conversation in focus. Only the

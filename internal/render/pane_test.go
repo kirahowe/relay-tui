@@ -126,15 +126,17 @@ func genPaneState(t *rapid.T) core.Single {
 	s.Pane.Detail = rapid.Bool().Draw(t, "detail")
 	s.Pane.Scroll = rapid.IntRange(0, 30).Draw(t, "scroll")
 	refs := ""
+	var listed []string
 	for range rapid.IntRange(0, 3).Draw(t, "refs") {
 		ref := "[[" + rapid.SampledFrom([]string{"fact", "doc", "web"}).Draw(t, "kind") + ":" + rapid.StringMatching(`[a-z0-9:/.%\x00-\x1f]{1,12}`).Draw(t, "id") + "]]"
 		refs += ref + " "
+		listed = append(listed, ref)
 		if rapid.Bool().Draw(t, "resolved") {
 			s.Pane.Cites = append(s.Pane.Cites, core.Citation{Ref: ref, Status: rapid.SampledFrom([]string{"", "ok", "missing", "external"}).Draw(t, "status"),
 				Title: paneText0(t, "ctitle"), Target: paneText0(t, "target"), Labels: core.Labels{Contaminated: rapid.Bool().Draw(t, "cc")}})
 		}
 	}
-	s.Entries = []core.Entry{{Kind: core.Agent, ID: "m", Final: true, Text: refs}}
+	s.Entries = []core.Entry{{Kind: core.Agent, ID: "m", Final: true, Text: refs, Refs: listed}}
 	return s
 }
 
@@ -217,7 +219,7 @@ func TestPaneNeverEmitsRawControls(t *testing.T) {
 
 func TestPaneShowsMissingInReverse(t *testing.T) {
 	s := paneState(false)
-	s.Entries = []core.Entry{{Kind: core.Agent, ID: "m", Final: true, Text: "[[doc:gone]] [[fact:1]]"}}
+	s.Entries = []core.Entry{{Kind: core.Agent, ID: "m", Final: true, Text: "[[doc:gone]] [[fact:1]]", Refs: []string{"[[doc:gone]]", "[[fact:1]]"}}}
 	s.Pane.Cites = []core.Citation{{Ref: "[[doc:gone]]", Status: core.CiteMissing}}
 	out := strings.Join(PaneLines(s.App, s.State, t0, 50, 12), "\n")
 	if !strings.Contains(out, sgr(reverse)+" missing ") {
@@ -259,7 +261,8 @@ func paneBodyTail(s core.Single) []string {
 func TestPaneGolden(t *testing.T) {
 	list := paneState(true, fromMail, fromWeb, ownItem)
 	list.Pane.Sel, list.Pane.SelKey = 1, fromWeb.Key()
-	list.Entries = []core.Entry{{Kind: core.Agent, ID: "m", Final: true, Text: "The hall seats 900 [[fact:12]], see [[doc:gone]], [[web:https://x.test/a]] and [[note:later]]."}}
+	list.Entries = []core.Entry{{Kind: core.Agent, ID: "m", Final: true, Text: "The hall seats 900 [[fact:12]], see [[doc:gone]], [[web:https://x.test/a]] and [[note:later]].",
+		Refs: []string{"[[fact:12]]", "[[doc:gone]]", "[[web:https://x.test/a]]", "[[note:later]]"}}}
 	list.Pane.Cites = []core.Citation{
 		{Ref: "[[fact:12]]", Kind: "fact", Status: core.CiteOK, Title: "Fact 12 [venues]"},
 		{Ref: "[[doc:gone]]", Kind: "doc", Status: core.CiteMissing},

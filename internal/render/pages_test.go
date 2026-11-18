@@ -24,7 +24,7 @@ func pagesHubFixture(t testing.TB, title string) core.Hub {
 }
 
 func openGrants(h core.Hub) core.Hub {
-	return hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.ListPanel{At: t0}, core.ListMove{At: t0, Delta: 1}, core.ListOpen{At: t0})
+	return hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.FocusStep{At: t0, Intent: core.IntentEnter}, core.ListMove{At: t0, Delta: 1}, core.ListOpen{At: t0})
 }
 
 func TestThePagesAreListedInTheSidebar(t *testing.T) {
@@ -77,7 +77,7 @@ func TestAnOpenPageFillsTheMainAreaWithItsSurface(t *testing.T) {
 
 func TestTheBoardPageDrawsTheBoardAtFullWidthWithoutPlacedCards(t *testing.T) {
 	h := pagesHubFixture(t, "Grants")
-	h = hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.ListPanel{At: t0}, core.ListOpen{At: t0})
+	h = hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.FocusStep{At: t0, Intent: core.IntentEnter}, core.ListOpen{At: t0})
 	if pg := h.App.Board.OpenPage(); pg == nil || pg.Kind != core.PageBoard {
 		t.Fatalf("page %+v", pg)
 	}
@@ -194,7 +194,7 @@ func TestANewPageIsMarkedUntilItIsOpened(t *testing.T) {
 	if !strings.Contains(plain, "Trips new") || strings.Contains(plain, "Grants new") {
 		t.Fatalf("only the new page is marked:\n%s", plain)
 	}
-	h = hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.ListPanel{At: t0},
+	h = hubStep(h, core.StopTyping{At: t0}, core.Move{At: t0, Delta: -1}, core.FocusStep{At: t0, Intent: core.IntentEnter},
 		core.ListMove{At: t0, Delta: 2}, core.ListOpen{At: t0}) // the last page, Trips
 	plain = ansi.Strip(HubView(h, "", "", t0, 120, 24).Content)
 	if strings.Contains(plain, "Trips new") {
@@ -222,7 +222,7 @@ func TestTheTitleBarAndTheRolesPanelFollowAnOpenPage(t *testing.T) {
 		}
 	}
 	// Back to the conversation, the bar names the role again.
-	h = hubStep(h, core.PaneKey{At: t0, Action: core.PaneEsc})
+	h = hubStep(h, core.FocusIndex{At: t0, Index: 0})
 	top = ansi.Strip(strings.Split(HubView(h, "", "", t0, 100, 24).Content, "\n")[0])
 	if !strings.Contains(top, "Dev") || strings.Contains(top, "Grants") {
 		t.Errorf("title bar after esc %q", top)

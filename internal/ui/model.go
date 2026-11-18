@@ -446,14 +446,18 @@ func (m *Model) key(k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.Cmd) {
 	return m.routeKey(core.SingleSurface(m.one), k, now)
 }
 
-// pasted is the event for a paste: into the input while typing there,
-// and a word on how to type otherwise, so nothing pasted is lost unseen.
-// The board's editor takes no paste (core.EditorPasteNote).
+// pasted is the event for a paste: into the input while typing there, into
+// the field being edited (as the keys that typed it would, so it is one
+// line and capped like them), and a word on how to type otherwise, so
+// nothing pasted is lost unseen.
 func pasted(surf core.Surface, now time.Time, text string) core.Event {
-	if surf.Kind != core.SurfaceInput {
-		return core.Unbound{At: now}
+	switch surf.Kind {
+	case core.SurfaceInput:
+		return core.Pasted{At: now, Text: text}
+	case core.SurfaceEditor:
+		return core.PaneKey{At: now, Action: core.PaneChar, Text: text}
 	}
-	return core.Pasted{At: now, Text: text}
+	return core.Unbound{At: now}
 }
 
 // transcriptKey is the event for a key pressed in the transcript view.

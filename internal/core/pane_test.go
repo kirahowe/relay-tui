@@ -3,7 +3,6 @@ package core
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -38,28 +37,19 @@ func focused(items ...Item) Single {
 	return s
 }
 
-func TestParseRefs(t *testing.T) {
-	got := ParseRefs("see [[fact:12]] and [[doc:a b/c.md]], again [[fact:12]]; not [[nope:1]] or [[fact:]] or [[fact:a\nb]] or [fact:1]")
-	want := []string{"[[fact:12]]", "[[doc:a b/c.md]]"}
-	if !slices.Equal(got, want) {
+// The references of a reply are the ones relay listed for its chunks,
+// once each, in the order they came; the words are never read for them.
+func TestLatestRefsAreRelaysNotTheWords(t *testing.T) {
+	s := busySingle()
+	s, _ = feed(s, TextChunk{At: t0, MessageID: "m", Text: "see [[fact:9]] in the words", Refs: []string{"[[fact:12]]"}})
+	s, _ = feed(s, TextChunk{At: t0, MessageID: "m", Text: " more", Refs: []string{"[[fact:12]]", "[[doc:a b/c.md]]"}})
+	if got, want := LatestRefs(s.State), []string{"[[fact:12]]", "[[doc:a b/c.md]]"}; !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-}
-
-// Any id, once its brackets, newline and percent are escaped, is found
-// whole in the middle of prose.
-func TestParseRefsFindsEscapedIDs(t *testing.T) {
-	kinds := []string{"fact", "doc", "note", "memo", "journal", "rem", "file", "web", "shown", "report"}
-	rapid.Check(t, func(t *rapid.T) {
-		kind := rapid.SampledFrom(kinds).Draw(t, "kind")
-		raw := rapid.StringN(1, 20, -1).Draw(t, "id")
-		id := strings.NewReplacer("%", "%25", "[", "%5B", "]", "%5D", "\n", "%0A").Replace(raw)
-		ref := "[[" + kind + ":" + id + "]]"
-		got := ParseRefs("before " + ref + " after")
-		if !slices.Equal(got, []string{ref}) {
-			t.Fatalf("ParseRefs found %q in %q", got, ref)
-		}
-	})
+	s, _ = feed(s, TextChunk{At: t0, MessageID: "m2", Text: "[[fact:1]] and nothing listed"})
+	if got := LatestRefs(s.State); len(got) != 0 {
+		t.Fatalf("a reply relay listed none for has refs %q", got)
+	}
 }
 
 func displayEvent(id, title string, labels Labels) ToolUpdated {
@@ -197,8 +187,14 @@ func TestCitationsAreResolvedOnce(t *testing.T) {
 	s := busySingle()
 	var all []Effect
 	var fx []Effect
-	for _, chunk := range []string{"The hall [[fa", "ct:12]] seats 900, ", "[[fact:12]] and [[web:https://x.test/a]].\n\n", "More [[fact:12]]."} {
-		s, fx = feed(s, TextChunk{At: t0, MessageID: "m", Text: chunk})
+	chunks := []TextChunk{
+		{Text: "The hall seats 900, ", Refs: []string{"[[fact:12]]"}},
+		{Text: "and more ", Refs: []string{"[[fact:12]]", "[[web:https://x.test/a]]"}},
+		{Text: "More.", Refs: []string{"[[fact:12]]"}},
+	}
+	for _, chunk := range chunks {
+		chunk.At, chunk.MessageID = t0, "m"
+		s, fx = feed(s, chunk)
 		all = append(all, fx...)
 	}
 	var refs []string
@@ -216,7 +212,7 @@ func TestCitationsAreResolvedOnce(t *testing.T) {
 		t.Errorf("resolved citation %+v", c)
 	}
 	// Only the latest message's references are the current ones.
-	s, _ = feed(s, TextChunk{At: t0, MessageID: "m2", Text: "Now [[doc:b]]."})
+	s, _ = feed(s, TextChunk{At: t0, MessageID: "m2", Text: "Now [[doc:b]].", Refs: []string{"[[doc:b]]"}})
 	if got := LatestRefs(s.State); !slices.Equal(got, []string{"[[doc:b]]"}) {
 		t.Errorf("latest refs %q", got)
 	}

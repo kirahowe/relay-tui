@@ -90,9 +90,7 @@ func (r *savedRun) quit() {
 	if strings.Contains(r.screen(), "TYPING") {
 		r.escape()
 	}
-	r.keys("hh") // from the pane or the conversation; the list is the edge
-	r.waitScreen("the list", contains("enter open"))
-	r.keys("\x03")
+	r.keys("\x03") // ctrl+c quits from wherever the keys are, when no turn runs
 	select {
 	case <-r.final:
 	case <-time.After(8 * time.Second):
@@ -106,7 +104,7 @@ func (r *savedRun) quit() {
 func TestHubSavedViewComesBack(t *testing.T) {
 	base, state := t.TempDir(), filepath.Join(t.TempDir(), "state")
 	r := startSaved(t, base, state, boardRoles(), 170, 40)
-	r.waitScreen("the board", contains("Board 3"))
+	r.waitScreen("the pages", contains("Pages"))
 	r.keys("3") // News, no conversation
 	r.waitScreen("news", contains("No conversation with News"))
 	r.keys("i")
@@ -117,7 +115,7 @@ func TestHubSavedViewComesBack(t *testing.T) {
 	r.keys(bracketed("my own words"))
 	r.waitScreen("two placeholders", contains("[pasted 1 line #2]"))
 	r.escape()
-	r.keys("l\rj") // the board, Trip prep, open, its first item
+	r.keys("h\r\r\rj") // the pages box, in, open the board, open Trip prep, its first item
 	r.waitScreen("the item", func(string) bool { return r.emu.selected("Renew passport") })
 	r.quit()
 
@@ -127,13 +125,13 @@ func TestHubSavedViewComesBack(t *testing.T) {
 	}
 
 	r = startSaved(t, base, state, boardRoles(), 170, 40)
-	r.waitScreen("the list over news", func(s string) bool {
-		return strings.Contains(s, "enter open") && strings.Contains(s, "No conversation with News")
-	})
-	r.keys("ll") // to the conversation, then the pane with the card still open
+	// The board page comes back open with the keys inside it and the card
+	// still open; the draft is News's, under its conversation.
 	r.waitScreen("the open card with the keys", func(s string) bool {
-		return strings.Contains(s, "x tick") && r.emu.selected("Renew passport")
+		return strings.Contains(s, "space tick") && r.emu.selected("Renew passport")
 	})
+	r.keys("3") // News takes the main area back, with its draft
+	r.waitScreen("news", contains("No conversation with News"))
 	s := r.screen()
 	for _, want := range []string{"draft for news", "[pasted 1 line #1]", "[pasted 1 line #2]"} {
 		if !strings.Contains(s, want) {
@@ -141,7 +139,7 @@ func TestHubSavedViewComesBack(t *testing.T) {
 		}
 	}
 	// Sent, both pastes go as text.
-	r.keys("hi")
+	r.keys("i")
 	r.waitScreen("the input has the keys", contains("enter send"))
 	r.keys("\r")
 	line := r.waitLog("prompt ")
@@ -159,7 +157,7 @@ func TestHubSavedViewComesBack(t *testing.T) {
 func TestHubSavedViewWithARoleRemoved(t *testing.T) {
 	base, state := t.TempDir(), filepath.Join(t.TempDir(), "state")
 	r := startSaved(t, base, state, boardRoles(), 170, 40)
-	r.waitScreen("the board", contains("Board 3"))
+	r.waitScreen("the pages", contains("Pages"))
 	r.keys("2") // Mail
 	r.waitScreen("mail", contains("No conversation with Mail"))
 	r.keys("i")

@@ -43,7 +43,11 @@ func boardRoles() fakehub.Config {
 // was no board. Here none is ever opened.
 func TestHubBoardShowsBeforeAnyConversation(t *testing.T) {
 	h := startHub(t, boardRoles(), 170, 40, "")
-	s := h.waitScreen("the board beside the roles", contains("Board 3"))
+	h.waitScreen("the pages", contains("Pages"))
+	h.keys("\x1b") // out of the roles
+	h.waitScreen("outside the boxes", contains("enter in"))
+	h.keys("j\r\r") // down to the pages, in, and open the board
+	s := h.waitScreen("the board", contains("Board 3"))
 	for _, want := range []string{"Trip prep", "Where the statements are", "From a web page", "News"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("%q not on screen:\n%s", want, s)
@@ -63,23 +67,23 @@ func TestHubBoardShowsBeforeAnyConversation(t *testing.T) {
 // the board keeps its selection whichever role is in focus.
 func TestHubBoardWorksWithNoConversationOpen(t *testing.T) {
 	h := startHub(t, boardRoles(), 170, 40, "")
-	h.waitScreen("the board", contains("Board 3"))
+	h.waitScreen("the pages", contains("Pages"))
 	h.keys("2") // Mail, which has no conversation; still moving
 	h.waitScreen("mail", contains("No conversation with Mail"))
-	h.keys("l")
-	h.waitScreen("the pane has the keys", contains("↑↓ select"))
+	h.keys("hj\r\r") // to the roles, down to the pages, in, and open the board
+	h.waitScreen("the page has the keys", contains("enter act"))
 	h.keys("\r") // Trip prep
-	h.waitScreen("the checklist", contains("x tick"))
+	h.waitScreen("the checklist", contains("space tick"))
 	h.keys("jj") // Book the kennel
 	h.waitScreen("item 2", func(string) bool { return h.emu.selected("Book the kennel") })
-	h.keys("x")
+	h.keys(" ")
 	h.waitScreen("the tick", contains("✓ Book the kennel"))
 	if calls := h.logged("card-op "); len(calls) != 1 || calls[0] != `card-op {"card":14,"item":2,"op":"tick"}` {
 		t.Errorf("op calls %q", calls)
 	}
 	// A card archived elsewhere leaves the board, with nothing open.
 	h.keys("\x1b") // back to the list of cards
-	h.waitScreen("the list", contains("enter open"))
+	h.waitScreen("the list", contains("enter act"))
 	h.say("archive-card 12")
 	s := h.waitScreen("the change", contains("Board 2"))
 	if strings.Contains(s, "Where the statements are") {
@@ -92,8 +96,8 @@ func TestHubBoardWorksWithNoConversationOpen(t *testing.T) {
 	// where it was, so enter opens Trip prep.
 	h.keys("1") // Dev
 	h.waitScreen("dev", contains("hello from dev"))
-	h.keys("l")
-	h.waitScreen("dev's pane", contains("↑↓ select"))
+	h.keys("hj\r\r")
+	h.waitScreen("dev's page", contains("enter act"))
 	h.keys("\r")
 	h.waitScreen("Trip prep", contains("✓ Book the kennel"))
 	if n := len(h.logged("cards ")); n != 1 {
@@ -105,9 +109,11 @@ func TestHubBoardWorksWithNoConversationOpen(t *testing.T) {
 // moment after the question came up, archives it at the rev shown.
 func TestHubArchivesACardAfterAsking(t *testing.T) {
 	h := startHub(t, boardRoles(), 170, 40, "")
-	h.waitScreen("the board", contains("From a web page"))
-	h.keys("l")
-	h.waitScreen("the pane has the keys", contains("↑↓ select"))
+	h.waitScreen("the pages", contains("Pages"))
+	h.keys("\x1b")
+	h.waitScreen("outside the boxes", contains("enter in"))
+	h.keys("j\r\r")
+	h.waitScreen("the page has the keys", contains("enter act"))
 	h.keys("X")
 	h.waitScreen("the question", contains("y archive"))
 	h.keys("n")
@@ -124,33 +130,6 @@ func TestHubArchivesACardAfterAsking(t *testing.T) {
 	h.waitLog("card-op ")
 	if calls := h.logged("card-op "); len(calls) != 1 || !strings.Contains(calls[0], `"op":"archive"`) || !strings.Contains(calls[0], `"seen":`) {
 		t.Errorf("op calls %q", calls)
-	}
-}
-
-// With no role in focus, l from the list gives the board the keys: a
-// card is ticked with no role focused, and esc goes back to the list.
-func TestHubListMovesToTheBoard(t *testing.T) {
-	h := startHub(t, boardRoles(), 170, 40, "")
-	h.waitScreen("the board beside the list", contains("l board"))
-	h.keys("l")
-	h.waitScreen("the pane has the keys", contains("↑↓ select"))
-	h.keys("\r")
-	h.waitScreen("the checklist", contains("x tick"))
-	h.keys("jj")
-	h.waitScreen("item 2", func(string) bool { return h.emu.selected("Book the kennel") })
-	h.keys("x")
-	h.waitScreen("the tick", contains("✓ Book the kennel"))
-	if calls := h.logged("card-op "); len(calls) != 1 || calls[0] != `card-op {"card":14,"item":2,"op":"tick"}` {
-		t.Errorf("op calls %q", calls)
-	}
-	h.keys("\x1b")
-	h.waitScreen("the list of cards", contains("enter open"))
-	h.keys("\x1b")
-	h.waitScreen("the list has the keys", contains("l board"))
-	h.keys("j\r") // the list moves and opens: the keys are the list's
-	h.waitScreen("mail", contains("No conversation with Mail"))
-	if opened := append(h.logged("new "), h.logged("load ")...); len(opened) != 0 {
-		t.Errorf("a conversation was opened: %q", opened)
 	}
 }
 
@@ -186,14 +165,16 @@ func surfaceRoles(t *testing.T) (fakehub.Config, int64) {
 func TestHubTicksASurfaceCardsBox(t *testing.T) {
 	cfg, rev := surfaceRoles(t)
 	h := startHub(t, cfg, 170, 40, "")
-	h.waitScreen("the board", contains("Board 1"))
-	h.keys("l")
-	h.waitScreen("the pane has the keys", contains("↑↓ select"))
+	h.waitScreen("the pages", contains("Pages"))
+	h.keys("\x1b")
+	h.waitScreen("outside the boxes", contains("enter in"))
+	h.keys("j\r\r")
+	h.waitScreen("the page has the keys", contains("enter act"))
 	h.keys("\r")
-	h.waitScreen("the surface", contains("x tick"))
+	h.waitScreen("the surface", contains("space tick"))
 	h.keys("\t\t\t")
 	h.waitScreen("the third box", func(string) bool { return h.emu.selected("Camp stove") })
-	h.keys("x")
+	h.keys(" ")
 	h.waitScreen("the tick", contains("✓ Camp stove"))
 	calls := h.logged("card-op ")
 	if len(calls) != 1 {
@@ -216,7 +197,7 @@ func TestHubTicksASurfaceCardsBox(t *testing.T) {
 	h.say("bump-card 21")
 	h.keys("\t")
 	h.waitScreen("the fourth box", func(string) bool { return h.emu.selected("Paper map") })
-	h.keys("x")
+	h.keys(" ")
 	s := h.waitScreen("the refusal", contains("Refused."))
 	s = h.waitScreen("relay's reason", contains("has changed since rev"))
 	if strings.Contains(s, "✓ Paper map") {
@@ -246,21 +227,23 @@ func buttonRoles(t *testing.T) fakehub.Config {
 // it is refused with relay's words until the role has taken it up.
 func TestHubPressesAButton(t *testing.T) {
 	h := startHub(t, buttonRoles(t), 170, 40, "")
-	h.waitScreen("the board", contains("Board 1"))
-	h.keys("l")
-	h.waitScreen("the pane has the keys", contains("↑↓ select"))
+	h.waitScreen("the pages", contains("Pages"))
+	h.keys("\x1b")
+	h.waitScreen("outside the boxes", contains("enter in"))
+	h.keys("j\r\r")
+	h.waitScreen("the page has the keys", contains("enter act"))
 	h.keys("\r")
-	h.waitScreen("the surface", contains("x tick/press"))
+	h.waitScreen("the surface", contains("space tick"))
 	// done__0 is the second line: the box, then its button.
 	h.keys("\t\t")
 	h.waitScreen("the button", func(string) bool { return h.emu.selected("Packed") })
-	h.keys("x")
+	h.keys(" ")
 	h.waitScreen("the note", contains("too soon"))
 	if calls := h.logged("card-op "); len(calls) != 0 {
 		t.Fatalf("a press went out too soon: %q", calls)
 	}
 	time.Sleep(core.ArmDelay + 100*time.Millisecond)
-	h.keys("x")
+	h.keys(" ")
 	h.waitScreen("the box ticked", contains("✓ Boots"))
 	calls := h.logged("card-op ")
 	if len(calls) != 1 || calls[0] != `card-op {"card":1840,"component":"done__0","op":"press","seen":1840}` {
@@ -270,7 +253,7 @@ func TestHubPressesAButton(t *testing.T) {
 	h.keys("\t")
 	h.waitScreen("the event button", func(string) bool { return h.emu.selected("Remove Boots") })
 	time.Sleep(core.ArmDelay + 100*time.Millisecond)
-	h.keys("x")
+	h.keys(" ")
 	deadline := time.Now().Add(5 * time.Second)
 	for len(h.logged("card-op ")) < 2 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
@@ -279,11 +262,11 @@ func TestHubPressesAButton(t *testing.T) {
 		t.Fatalf("op calls %q", calls)
 	}
 	time.Sleep(core.ArmDelay + 100*time.Millisecond)
-	h.keys("x")
+	h.keys(" ")
 	h.waitScreen("relay's refusal", contains("has not yet taken up your last press"))
 	h.say("take-up 1840")
 	time.Sleep(core.ArmDelay + 100*time.Millisecond)
-	h.keys("x")
+	h.keys(" ")
 	deadline = time.Now().Add(5 * time.Second)
 	for len(h.logged("card-op ")) < 4 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)

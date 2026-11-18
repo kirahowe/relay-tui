@@ -14,38 +14,43 @@ func where(h Hub) (string, bool) {
 	return [...]string{"list", "conv", "pane"}[h.col()], h.App.Moving
 }
 
-func TestHubColumnsLeftToRight(t *testing.T) {
+func TestHubBoxesByPosition(t *testing.T) {
 	h := boardHub(t)
 	if c, moving := where(h); c != "list" || !moving {
 		t.Fatalf("start: %s moving %v", c, moving)
 	}
-	// With no role in focus there is no conversation column: l goes to
-	// the pane, h comes back.
-	g, _ := apply(t, h, Move{At: t0, Delta: 1})
-	if c, _ := where(g); c != "pane" {
-		t.Fatalf("l with no role: %s", c)
-	}
-	// Enter on the list opens the role and types in it.
+	// The roles list holds the keys, entered; enter opens the role and
+	// types in its chat box.
 	h, _ = apply(t, h, ListOpen{At: t0})
-	if c, moving := where(h); c != "conv" || moving || h.Focus != "dev" {
-		t.Fatalf("enter: %s moving %v focus %q", c, moving, h.Focus)
+	if p := h.Place(); p != (Place{Box: BoxChat, In: true}) || h.Focus != "dev" {
+		t.Fatalf("enter: %+v focus %q", p, h.Focus)
 	}
+	// Esc stops typing, leaving the keys outside the chat box. Up is the
+	// conversation, left the pages box beside the chat (the roles with no
+	// pages), and so on by position.
 	h, _ = apply(t, h, StopTyping{At: t0})
 	for _, step := range []struct {
-		delta int
-		want  string
-	}{{1, "pane"}, {1, "pane"}, {-1, "conv"}, {-1, "list"}, {-1, "list"}, {1, "conv"}} {
-		h, _ = apply(t, h, Move{At: t0, Delta: step.delta})
-		if c, moving := where(h); c != step.want || !moving {
-			t.Fatalf("move %+d: %s moving %v, want %s", step.delta, c, moving, step.want)
+		in   Intent
+		want Place
+	}{
+		{IntentUp, Place{Box: BoxMain}},
+		{IntentUp, Place{Box: BoxMain}},
+		{IntentLeft, Place{Box: BoxRoles}},
+		{IntentLeft, Place{Box: BoxRoles}},
+		{IntentDown, Place{Box: BoxPages}},
+		{IntentRight, Place{Box: BoxMain}},
+		{IntentDown, Place{Box: BoxChat}},
+		{IntentLeft, Place{Box: BoxPages}},
+	} {
+		h, _ = apply(t, h, FocusStep{At: t0, Intent: step.in})
+		if p := h.Place(); p != step.want || !h.App.Moving {
+			t.Fatalf("%v: %+v moving %v, want %+v", step.in, p, h.App.Moving, step.want)
 		}
 	}
-	// i from the pane or the list types in the conversation.
-	for _, from := range [][]Event{{Move{At: t0, Delta: 1}}, {Move{At: t0, Delta: -1}}} {
-		g, _ := apply(t, h, append(from, Type{At: t0})...)
-		if c, moving := where(g); c != "conv" || moving {
-			t.Errorf("i after %v: %s moving %v", from, c, moving)
-		}
+	// i from anywhere types in the chat box.
+	g, _ := apply(t, h, Type{At: t0})
+	if p := g.Place(); p != (Place{Box: BoxChat, In: true}) || g.App.Moving {
+		t.Errorf("i: %+v moving %v", p, g.App.Moving)
 	}
 }
 

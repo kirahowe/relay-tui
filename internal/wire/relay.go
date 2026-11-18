@@ -429,6 +429,7 @@ type rawPage struct {
 	Kind  string   `json:"kind"`
 	Title *rawText `json:"title"`
 	Cards []int64  `json:"cards"`
+	Owner string   `json:"owner"`
 }
 
 // pageList reads the arrangement. A page of a kind this client does not
@@ -444,7 +445,7 @@ func pageList(raw []json.RawMessage) []core.Page {
 		if p.Kind != core.PageBoard && p.Kind != core.PagePage {
 			continue
 		}
-		out = append(out, core.Page{ID: p.ID, Kind: p.Kind, Title: p.Title.text(), Cards: p.Cards})
+		out = append(out, core.Page{ID: p.ID, Kind: p.Kind, Title: p.Title.text(), Cards: p.Cards, Owner: p.Owner})
 	}
 	return out
 }
@@ -503,4 +504,33 @@ func CardsChanged(params json.RawMessage, at time.Time) (core.CardsChanged, bool
 		return core.CardsChanged{}, false
 	}
 	return core.CardsChanged{At: at, Rev: r.Rev, Cards: cardList(r.Cards), Pages: pageList(r.Pages), HasPages: r.Pages != nil}, true
+}
+
+// maxRefs is the most references one chunk may list, and maxRefLen the
+// longest one.
+const (
+	maxRefs   = 64
+	maxRefLen = 400
+)
+
+// refList reads relay's list of the references a chunk cites. An entry
+// that is not a [[kind:id]] on one line, or is too long, is dropped, and a
+// list that cannot be read is none.
+func refList(raw json.RawMessage) []string {
+	var in []string
+	if raw == nil || strictjson.Unmarshal(raw, &in) != nil {
+		return nil
+	}
+	var out []string
+	for _, r := range in {
+		if len(out) == maxRefs {
+			break
+		}
+		if len(r) > maxRefLen || !strings.HasPrefix(r, "[[") || !strings.HasSuffix(r, "]]") ||
+			strings.ContainsFunc(r, func(c rune) bool { return c < ' ' || c == 0x7f }) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
 }

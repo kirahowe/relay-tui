@@ -164,6 +164,15 @@ func (d *surfaceDraw) node(ch a2ui.Child, width, depth int) (lines []string, sel
 		}
 	}
 	if d.focus != nil && d.focus.ID == c.ID && d.focus.Scope == ch.Scope {
+		if d.s.Kind(c) == "ChoicePicker" {
+			// Only the highlighted option is on the bar: the options are a
+			// list of their own, walked with the arrows.
+			opt := d.optionRow(c, ch.Scope, d.focus.Opt, width)
+			if opt >= 0 && opt < len(lines) {
+				lines[opt] = barRow(lines[opt], width)
+				return lines, opt, opt + 1
+			}
+		}
 		for i, l := range lines {
 			lines[i] = barRow(l, width)
 		}
@@ -188,7 +197,7 @@ func (d *surfaceDraw) leaf(ch a2ui.Child, width int) []string {
 		done, _ := d.s.Bool(ch.Scope, c.Props["value"])
 		return checkLines(core.CardElem{CardText: core.CardText{Text: label, Outsider: d.outsider}, Done: done}, d.live, width)
 	case "TextField":
-		return d.textField(c, ch.Scope, width)
+		return d.textField(c, ch.Scope, width, d.focus != nil && d.focus.ID == c.ID && d.focus.Scope == ch.Scope && d.focus.Edit != nil)
 	case "ChoicePicker":
 		return d.choices(c, ch.Scope, width)
 	}
@@ -679,9 +688,27 @@ const emptyField = 16
 // textField draws a label and the field's value in brackets: a faint
 // placeholder when it is empty, dots for an obscured field, and a box for
 // long text.
-func (d *surfaceDraw) textField(c a2ui.Component, sc a2ui.Scope, width int) []string {
+func (d *surfaceDraw) textField(c a2ui.Component, sc a2ui.Scope, width int, editing bool) []string {
 	label := d.line(d.s.String(sc, c.Props["label"]))
 	value := d.text(d.s.String(sc, c.Props["value"]))
+	if editing {
+		// Typing in place: the text so far and a caret, on one line.
+		typed := strings.ReplaceAll(cardLine(*d.focus.Edit, false, core.Links{}), "\n", " ")
+		head := styled(bold, label+" ") + styled(faint, "[")
+		room := width - Method.StringWidth(label+" [") - 2 // the caret and the closing bracket
+		if Method.StringWidth(ansiPlain(typed)) <= room {
+			return []string{truncate(head+typed+styled(reverse, " ")+styled(faint, "]"), width)}
+		}
+		// Too long for the line with its label: the label goes above, and
+		// the field shows the end of the text, where the caret is.
+		plain := ansiPlain(typed)
+		room = max(width-4, 1) // "[", "…", the caret and "]"
+		tail := Method.TruncateLeft(plain, max(Method.StringWidth(plain)-room, 0), "")
+		return []string{
+			truncate(styled(bold, label), width),
+			truncate(styled(faint, "[…")+tail+styled(reverse, " ")+styled(faint, "]"), width),
+		}
+	}
 	variant, _ := c.Props["variant"].(string)
 	shown := value
 	if variant == "obscured" {
@@ -761,6 +788,31 @@ func (d *surfaceDraw) choices(c a2ui.Component, sc a2ui.Scope, width int) []stri
 		out = append(out, wrap(strings.Join(chipText, "  "), width)...)
 	}
 	return out
+}
+
+// optionRow is the row of the lines choices draws that option opt is on,
+// or -1: the label is the first row when there is one, and an option that
+// wraps takes more than one.
+func (d *surfaceDraw) optionRow(c a2ui.Component, sc a2ui.Scope, opt, width int) int {
+	row := 0
+	if label := d.line(d.s.String(sc, c.Props["label"])); label != "" {
+		row++
+	}
+	if v, _ := c.Props["displayStyle"].(string); v == "chips" {
+		return -1
+	}
+	opts, _ := c.Props["options"].([]any)
+	for i, o := range opts {
+		if i >= a2ui.MaxItems {
+			break
+		}
+		if i == opt {
+			return row
+		}
+		m, _ := o.(map[string]any)
+		row += len(hang("( ) ", d.line(d.s.String(sc, m["label"])), width))
+	}
+	return -1
 }
 
 // OutsideLine is s as one line of outside text, safe to print: what does

@@ -152,6 +152,10 @@ type Page struct {
 	ID, Kind string
 	Title    CardText
 	Cards    []int64
+	// Owner is the role that keeps the page, as relay says (empty for
+	// the board, and for a page whose role is not there to be told).
+	// What is typed under the page goes to this role.
+	Owner string
 }
 
 // CardOp is an op as relay takes it: one flat shape for every kind. Nil
@@ -216,6 +220,9 @@ type Board struct {
 	Detail bool
 	Line   int
 	Col    int
+	// Opt is the option of a focused choice that is highlighted. Moving
+	// it never changes what is chosen: space or enter chooses it.
+	Opt int
 	// Box is the copy of a surface card on which a key press put the
 	// cursor on a box. A box has no id and a line number is only a
 	// position in a copy, so a line means a box only on that copy (see
@@ -349,9 +356,83 @@ func (r *reducer) focusNext(c Card, d int, v *CardScroll) {
 	b := &r.a.Board
 	n := c.Lines()
 	b.Line = ((BoardLine(*b, c)+d)%n + n) % n
-	b.Box = nil
+	b.Box, b.Opt = nil, 0
 	if c.Kind == CardSurface && b.Line > 0 {
 		b.Box = c.Surface
+	}
+	b.ScrollCard, b.Follow = c.ID, true
+	if v != nil && v.Card == c.ID {
+		b.Scroll = v.Top
+	}
+}
+
+// moveControl moves the focus through the controls of an open page (a
+// surface card): the lines are the title and then each input in drawing
+// order. Up and down move one step, and on a choice they first move the
+// highlight through its options, so a list of options is walked like any
+// other and then left past either end. They stop at the ends of the page
+// (the page does not wrap); tab goes round. Moving the highlight never
+// changes what is chosen. The window follows the focused line.
+func (r *reducer) moveControl(c Card, e PaneKey) {
+	b := &r.a.Board
+	n := c.Lines()
+	line := BoardLine(*b, c)
+	opt := b.Opt
+	switch e.Action {
+	case PaneUp, PaneDown:
+		d := 1
+		if e.Action == PaneUp {
+			d = -1
+		}
+		if line > 0 {
+			if in := c.Inputs()[line-1]; in.Kind == a2ui.KindChoice && len(in.Options) > 0 {
+				if next := min(max(opt+d, 0), len(in.Options)-1); next != opt && opt >= 0 && opt < len(in.Options) {
+					b.Opt, b.ScrollCard, b.Follow = next, c.ID, true
+					if v := e.Card; v != nil && v.Card == c.ID {
+						b.Scroll = v.Top
+					}
+					return
+				}
+			}
+		}
+		to := min(max(line+d, 0), n-1)
+		if to == line {
+			// Past the last control (or with none), up and down scroll
+			// the page a row, so what is below the last control, or all
+			// of a page of text, can be read with the same keys. A focus
+			// scrolled out of sight is brought back first.
+			if v := e.Card; v != nil && v.Card == c.ID && !v.Shown && line > 0 {
+				b.ScrollCard, b.Follow, b.Scroll = c.ID, true, v.Top
+				return
+			}
+			r.scrollCard(c, e)
+			return
+		}
+		r.focusLine(c, to, d < 0, e.Card)
+	case PaneTab, PaneBackTab:
+		d := 1
+		if e.Action == PaneBackTab {
+			d = -1
+		}
+		r.focusNext(c, d, e.Card)
+	case PaneTop:
+		r.focusLine(c, 0, false, e.Card)
+	case PaneBottom:
+		r.focusLine(c, n-1, true, e.Card)
+	}
+}
+
+// focusLine puts the focus on line to of the open page. Arriving on a
+// choice from below puts the highlight on its last option, from above on
+// its first, so the options are walked in order either way.
+func (r *reducer) focusLine(c Card, to int, fromBelow bool, v *CardScroll) {
+	b := &r.a.Board
+	b.Line, b.Opt, b.Box = to, 0, nil
+	if c.Kind == CardSurface && to > 0 {
+		b.Box = c.Surface
+		if in := c.Inputs()[to-1]; in.Kind == a2ui.KindChoice && fromBelow && len(in.Options) > 0 {
+			b.Opt = len(in.Options) - 1
+		}
 	}
 	b.ScrollCard, b.Follow = c.ID, true
 	if v != nil && v.Card == c.ID {
@@ -915,12 +996,18 @@ func (r *reducer) boardKey(e PaneKey) {
 		b.Asked = false
 		r.askLinks()
 		r.askCards()
-	case PaneUp, PaneDown, PagePrev, PageNext, PaneTab, PaneBackTab:
+	case PaneUp, PaneDown, PagePrev, PageNext, PaneTab, PaneBackTab, PaneTop, PaneBottom:
 		d := map[PaneAction]int{PaneUp: -1, PaneDown: 1, PagePrev: -scrollPage, PageNext: scrollPage, PaneTab: 1, PaneBackTab: -1}[e.Action]
 		tab := e.Action == PaneTab || e.Action == PaneBackTab
 		page := e.Action == PagePrev || e.Action == PageNext
+		ends := e.Action == PaneTop || e.Action == PaneBottom
 		switch {
 		case i < 0:
+		case b.Detail && c.Kind == CardSurface && (ends || !page):
+			// A page of controls: up and down (j and k) move through every
+			// control, and the window follows the focused one; tab moves
+			// the same way round the ring; home and end go to the ends.
+			r.moveControl(c, e)
 		case b.Detail && (page || c.Scrolls() && !tab):
 			// The page keys scroll every open card, and up and down scroll
 			// one read like a page. The focus stays where it is.
@@ -932,10 +1019,13 @@ func (r *reducer) boardKey(e PaneKey) {
 			// A list: up, down and tab move the selection, and the window
 			// follows it.
 			b.Line = min(max(BoardLine(*b, c)+d, 0), c.Lines()-1)
-			b.Box = nil
-			if c.Kind == CardSurface && b.Line > 0 {
-				b.Box = c.Surface
+			if ends {
+				b.Line = 0
+				if e.Action == PaneBottom {
+					b.Line = c.Lines() - 1
+				}
 			}
+			b.Box = nil
 			b.ScrollCard, b.Follow = c.ID, true
 			if v := e.Card; v != nil && v.Card == c.ID {
 				b.Scroll = v.Top
@@ -947,21 +1037,21 @@ func (r *reducer) boardKey(e PaneKey) {
 			l := b.Shown(PageBoard)
 			if len(l) > 0 {
 				k := max(slices.IndexFunc(l, func(x Card) bool { return x.ID == c.ID }), 0)
-				b.SelID = l[min(max(k+d, 0), len(l)-1)].ID
+				to := min(max(k+d, 0), len(l)-1)
+				switch e.Action {
+				case PaneTop:
+					to = 0
+				case PaneBottom:
+					to = len(l) - 1
+				}
+				b.SelID = l[to].ID
 			}
 		}
 	case PaneLeft, PaneRight:
-		if b.Detail && c.Kind == CardSurface && i >= 0 {
-			// On a choice they pick the option before or after, as x does
-			// the next: only while the choice is on the screen.
-			if line := BoardLine(*b, c); line > 0 && c.Inputs()[line-1].Kind == a2ui.KindChoice {
-				d := 1
-				if e.Action == PaneLeft {
-					d = -1
-				}
-				r.lineKey(c, e, d)
-			}
-		} else if b.Detail && c.Kind == CardTracker && len(c.Columns) > 0 {
+		// Only a tracker's columns move sideways; on a page of controls
+		// they do nothing (a choice is a vertical list, picked with
+		// space or enter).
+		if b.Detail && c.Kind == CardTracker && len(c.Columns) > 0 {
 			d := 1
 			if e.Action == PaneLeft {
 				d = -1
@@ -972,9 +1062,10 @@ func (r *reducer) boardKey(e PaneKey) {
 		if i >= 0 && !b.Detail {
 			b.SelID, b.Detail, b.Line, b.Col, b.Box = c.ID, true, 0, 0, nil
 			b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
-		} else if i >= 0 && c.Kind == CardSurface && BoardLine(*b, c) > 0 {
-			// On a surface's input, enter does what x does: a form is filled
-			// in with enter.
+		} else if i >= 0 && b.Detail && BoardLine(*b, c) > 0 {
+			// On a control or a line, enter does what space does: ticks,
+			// chooses the highlighted option, starts typing in a field,
+			// presses a button.
 			r.lineKey(c, e, 0)
 		}
 	case PaneEsc:
@@ -1221,31 +1312,20 @@ func (r *reducer) startField(c Card, in a2ui.Input) {
 	b.Input = field
 }
 
-// pick picks an option of a choice of the open surface card: the next one
-// for d 0 (round to the first), or the one before or after the picked for
-// -1 and 1, stopping at the ends. relay is asked for it and the card is
-// drawn as relay answers.
-func (r *reducer) pick(c Card, in a2ui.Input, d int) {
+// pick chooses the highlighted option of a choice of the open surface
+// card. relay is asked for it and the card is drawn as relay answers. An
+// option that is already the choice changes nothing.
+func (r *reducer) pick(c Card, in a2ui.Input) {
 	n := len(in.Options)
 	if n == 0 {
 		return
 	}
-	at := -1
-	if len(in.Picked) > 0 {
-		at = slices.IndexFunc(in.Options, func(o a2ui.Option) bool { return o.Value == in.Picked[0] })
-	}
-	next := 0
-	switch d {
-	case 0:
-		next = (at + 1) % n
-	default:
-		next = min(max(at+d, 0), n-1)
-	}
-	if next == at {
+	opt := min(max(r.a.Board.Opt, 0), n-1)
+	if len(in.Picked) == 1 && in.Picked[0] == in.Options[opt].Value {
 		return
 	}
 	op := opOn("input")
-	op.Path, op.Value, op.Seen = strp(in.Path), []string{in.Options[next].Value}, int64p(c.Rev)
+	op.Path, op.Value, op.Seen = strp(in.Path), []string{in.Options[opt].Value}, int64p(c.Rev)
 	r.sendOp(c.ID, op)
 }
 
@@ -1279,11 +1359,8 @@ func (r *reducer) markWith(c Card, d int) {
 			break
 		}
 		if in.Kind == a2ui.KindChoice {
-			r.pick(c, in, d)
+			r.pick(c, in)
 			break
-		}
-		if d != 0 {
-			break // left and right pick; they tick nothing
 		}
 		on := !in.On
 		op := opOn("input")
@@ -1399,14 +1476,34 @@ func (r *reducer) inputKey(e PaneKey, in *BoardInput) {
 		if b.Message == refusedNotice {
 			b.Message, b.Failure = "", ""
 		}
-	case PaneEnter:
+	case PaneEnter, PaneTab, PaneBackTab:
 		if !slices.ContainsFunc(b.cards, func(c Card) bool { return c.ID == in.Card }) {
 			b.Message, b.Failure = editorGoneNote(in.Card), "" // nothing to send it to
+			return
+		}
+		// A field is saved and the focus moves on to the next control (tab
+		// goes back with shift+tab). Only a field moves on: the board's
+		// other one-line inputs end where they are.
+		field := in.Op.Op == "input"
+		move := func() {
+			if !field {
+				return
+			}
+			if c, ok := b.Card(in.Card); ok && c.Kind == CardSurface {
+				d := 1
+				if e.Action == PaneBackTab {
+					d = -1
+				}
+				r.focusNext(c, d, nil)
+			}
+		}
+		if e.Action != PaneEnter && !field {
 			return
 		}
 		if in.Was != "" && in.Text == in.Was {
 			b.Input = nil
 			b.Message = "Unchanged."
+			move()
 			return
 		}
 		if r.busy() {
@@ -1414,13 +1511,14 @@ func (r *reducer) inputKey(e PaneKey, in *BoardInput) {
 		}
 		b.Input = nil
 		op := in.Op
-		if op.Op == "input" {
+		if field {
 			op.Value = in.Text // a field's text is its value, empty included
 		} else {
 			op.Text = strp(in.Text)
 		}
 		r.sendOp(in.Card, op)
 		b.Sent = in
+		move()
 	}
 }
 

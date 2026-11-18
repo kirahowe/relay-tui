@@ -405,7 +405,11 @@ func cardLinesFor(b core.Board, c core.Card, live core.Links, width int, full, f
 		}
 		var f *a2ui.Focus
 		if full && focus && line > 0 {
-			f = &a2ui.Focus{ID: c.Inputs()[line-1].ID}
+			f = &a2ui.Focus{ID: c.Inputs()[line-1].ID, Opt: b.Opt}
+			if in := b.Input; in != nil && in.Card == c.ID && in.Op.Op == "input" {
+				edit := in.Text
+				f.Edit = &edit
+			}
 		}
 		lines, a, z := surfaceRows(c.Surface.A2UI, c.Surface.Outsider, live, width, f)
 		if f != nil {
@@ -567,6 +571,11 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 		pr.keys = PaneKey + " to focus, then b for the workspace"
 	case b.Input != nil:
 		in := b.Input
+		if in.Op.Op == "input" {
+			// A field is typed in where it is drawn.
+			pr.foot = hint("typing · enter save and next · tab save and move on · esc cancel")
+			break
+		}
 		pr.foot = hang("", styled(bold, cardLine(in.Prompt, false, live)+" › ")+cardLine(in.Text, false, live)+styled(reverse, " "), width)
 		pr.foot = append(pr.foot, hint("enter send · esc cancel")...)
 	case b.Confirm != 0:
@@ -608,6 +617,12 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 		pr.keys = "b workspace · esc back"
 	default:
 		pr.keys = "r reload · b workspace · esc back"
+	}
+	if b.OpenPage() != nil && !listing {
+		// An open page is the main area: the row of hints along the bottom
+		// of the screen, and the help, say what its keys do. The list of a
+		// card's links is the page's own and keeps its hints.
+		pr.keys = ""
 	}
 	if b.Message != "" {
 		msg := wrap(styled(bold, cardLine(b.Message, false, live)), width)

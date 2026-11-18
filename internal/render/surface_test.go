@@ -742,3 +742,27 @@ func TestAButtonsLabelCannotReadAsTwoButtons(t *testing.T) {
 		}
 	})
 }
+
+// Typing past the width of a field never hides what is being typed: the end
+// of the text and the caret are on screen at any width, the label above
+// when it all does not fit on a line.
+func TestATextFieldBeingTypedInShowsTheEndOfItsText(t *testing.T) {
+	rapid.Check(t, func(rt *rapid.T) {
+		width := rapid.IntRange(20, 120).Draw(rt, "width")
+		label := rapid.StringMatching(`[A-Za-z ()]{1,40}`).Draw(rt, "label")
+		text := rapid.StringMatching(`[a-z0-9]{1,30}`).Draw(rt, "text") + " " + rapid.StringMatching(`[a-z0-9]{6,60}`).Draw(rt, "end")
+		s := surfaceOf(t, a2ui.RelayCatalogID,
+			`[{"id":"root","component":"TextField","label":`+strconv.Quote(label)+`,"value":{"@path":"/f"}}]`, `{"f":""}`)
+		rows, _, _ := surfaceRows(s, false, core.Links{}, width, &a2ui.Focus{ID: "root", Edit: &text})
+		plain := ansi.Strip(strings.Join(rows, "\n"))
+		tail := text[max(len(text)-6, 0):]
+		if !strings.Contains(plain, tail) {
+			rt.Fatalf("width %d: the end of %q is not on screen:\n%s", width, text, plain)
+		}
+		for _, r := range rows {
+			if w := ansi.StringWidth(r); w > width {
+				rt.Fatalf("a row is %d wide, past %d: %q", w, width, ansi.Strip(r))
+			}
+		}
+	})
+}
