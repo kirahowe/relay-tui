@@ -102,6 +102,12 @@ type Focus struct {
 	// Edit, when set, is the text being typed in the focused TextField,
 	// drawn in place of its value with a caret.
 	Edit *string
+	// EditAt is the cursor in Edit, as a number of characters from its start.
+	EditAt int
+	// Armed and Unarmed say whether a press of a focused Button is taken
+	// yet (neither is set when the caller does not know): an unarmed button
+	// says it is ready in a moment, and an armed one is lit.
+	Armed, Unarmed bool
 }
 
 // Focusables lists, in drawing order, what the keys can land on: every

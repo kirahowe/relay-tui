@@ -367,9 +367,10 @@ func surfaceRun(rt *rapid.T, hub bool) {
 		if !keptAll(before, after, m.inputRole) || (was.Kind != core.SurfaceInput && !grew()) {
 			rt.Fatalf("step %d: %T changed the drafts from %q to %q", step, msg, before, after)
 		}
-		// A paste is typed into the field: it only adds to the end.
-		_, isPaste := msg.(tea.PasteMsg)
-		if now, open := editorText(m); edOpen && (!open || (now != edText && !(isPaste && strings.HasPrefix(now, edText)))) {
+		// A paste is typed into the field at its cursor: it only adds text,
+		// wherever the cursor is.
+		paste, isPaste := msg.(tea.PasteMsg)
+		if now, open := editorText(m); edOpen && (!open || (now != edText && !(isPaste && insertedAnywhere(edText, now, strings.Join(strings.Fields(paste.Content), " "))))) {
 			rt.Fatalf("step %d: %T changed the editor from %q to %q", step, msg, edText, now)
 		}
 		track()
@@ -377,25 +378,25 @@ func surfaceRun(rt *rapid.T, hub bool) {
 	}
 	// Ways to the surfaces a random key rarely reaches.
 	macros := [][]string{
-		{"esc", "l"},                     // the pane
-		{"esc", "l", "e"},                // a card's title in the editor
-		{"esc", "l", "enter", "j", "e"},  // an item's text in the editor
-		{"esc", "l", "X"},                // the archive question
-		{"esc", "l", "X", "y"},           // archived
-		{"esc", "l", "enter", "j", "x"},  // a tick
-		{"esc", "l", "L", "enter"},       // the pane's question: keep a link
-		{"esc", "l", "L", "enter", "y"},  // kept
-		{"esc", "l", "L", "k", "d"},      // the pane's question: drop a link
-		{"esc", "l", "L", "k", "d", "y"}, // dropped
-		{"esc", "R", "L", "enter"},       // the ready view's question: keep a link
-		{"esc", "R", "L", "enter", "y"},  // kept
-		{"esc", "R", "L", "k", "d", "y"}, // dropped
-		{"y"},                            // a yes to whatever is asked
-		{"esc", "h"},                     // the list
-		{"esc", "?"},                     // the help
-		{"esc", "X"},                     // the end question
-		{"i", "w", "o", "r", "d", "s"},   // typing
-		{"esc", "l", "e", "a", "b", "c"}, // typing in the editor
+		{"esc", "l"},                              // the pane
+		{"esc", "l", "e", "enter"},                // a card's title in the editor
+		{"esc", "l", "enter", "j", "e", "enter"},  // an item's text in the editor
+		{"esc", "l", "X"},                         // the archive question
+		{"esc", "l", "X", "y"},                    // archived
+		{"esc", "l", "enter", "j", "x"},           // a tick
+		{"esc", "l", "L", "enter"},                // the pane's question: keep a link
+		{"esc", "l", "L", "enter", "y"},           // kept
+		{"esc", "l", "L", "k", "d"},               // the pane's question: drop a link
+		{"esc", "l", "L", "k", "d", "y"},          // dropped
+		{"esc", "R", "L", "enter"},                // the ready view's question: keep a link
+		{"esc", "R", "L", "enter", "y"},           // kept
+		{"esc", "R", "L", "k", "d", "y"},          // dropped
+		{"y"},                                     // a yes to whatever is asked
+		{"esc", "h"},                              // the list
+		{"esc", "?"},                              // the help
+		{"esc", "X"},                              // the end question
+		{"i", "w", "o", "r", "d", "s"},            // typing
+		{"esc", "l", "e", "enter", "a", "b", "c"}, // typing in the editor
 		{"i", "a", "ctrl+j", "b", "ctrl+j", "c", "ctrl+j", "d", "ctrl+j", "e"}, // a tall draft
 	}
 	if hub {
@@ -465,7 +466,7 @@ func TestAnArchivedCardLeavesItsEditorTyping(t *testing.T) {
 			clock := time.Date(2026, 10, 24, 9, 0, 0, 0, time.UTC)
 			var calls []call
 			m := surfaceHub(&calls, &clock)
-			m = update(m, key("esc"), key("h"), key("enter"), key("enter"), key("e"), key("x"))
+			m = update(m, key("esc"), key("h"), key("enter"), key("enter"), key("e"), key("enter"), key("x"))
 			gone := navCards()[0]
 			gone.Rev, gone.Status = 9, core.CardArchived
 			m = update(m, ev(core.CardsChanged{At: clock, Rev: 9, Cards: []core.Card{gone}}))
@@ -605,4 +606,15 @@ func TestAQueuedMessageIsGivenBackWhenItsRoleLeaves(t *testing.T) {
 	if got := drafts(m)["mail"]; got != "" {
 		t.Fatalf("mail's draft is %q", got)
 	}
+}
+
+// insertedAnywhere says now is edText with ins put in at some position.
+func insertedAnywhere(edText, now, ins string) bool {
+	rs := []rune(edText)
+	for i := 0; i <= len(rs); i++ {
+		if string(rs[:i])+ins+string(rs[i:]) == now {
+			return true
+		}
+	}
+	return false
 }

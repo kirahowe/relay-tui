@@ -65,10 +65,14 @@ func HelpRows(st core.KeyState) []KeyHelp {
 	return out
 }
 
-// hubLegend explains the marks beside a role.
+// hubLegend explains, in plain words, the marks beside a role, what the
+// status line means by working, and the words a press goes through.
 var hubLegend = []string{
-	"▶ replying   … waiting for scheduled work",
-	"~ scheduled work runs   ● unread",
+	"● unread: new since you last looked",
+	"▶ replying now   … queued behind its scheduled work",
+	"~ working: its scheduled work is running",
+	"working in the status line: it is running a tool",
+	"a press goes Sent, working on it, done",
 }
 
 // roleName is a role's title as text that may be shown. relay sends it
@@ -311,8 +315,21 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 		showInput = true
 	}
 	var status string
+	chatConv := h.ConvOf(h.ChatRole())
 	if page != nil && h.ChatRole() == "" {
 		status = styled(faint, truncate("  this page has no role to talk to · ? keys", width))
+	} else if page != nil && surf.Kind == core.SurfaceInput {
+		// Typing in the chat under the page: the status is the typing state's,
+		// as the conversation view's is, and never an invitation to type.
+		status = styled(faint, truncate("  typing to "+chatName(h)+" · "+hint+" · ? keys", width))
+		if chatConv != nil {
+			cs := core.Status(h.App, chatConv.State, now)
+			if r := h.RoleByID(h.ChatRole()); r != nil && r.Conv != nil && r.Conv.Session == chatConv.Session {
+				cs.Remote = r.Conv.Turn
+			}
+			cs.ShowMode, cs.Moving = false, false
+			status = StatusText(cs, hint, now, width)
+		}
 	} else if page != nil {
 		status = styled(faint, truncate("  i to type to "+chatName(h)+" · ? keys", width))
 	} else if h.Focus == "" {
@@ -347,7 +364,7 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	if page != nil && h.App.PaneFocus && showInput {
 		// The pane covers the conversation and needs room for its question:
 		// a tall draft gives up its top rows, down to one, as in View.
-		if need := paneNeed(h.App, s, now, width); free < need {
+		if need := paneNeed(withPressNames(h), s, now, width); free < need {
 			rows := len(strings.Split(input, "\n"))
 			cut := min(need-free, rows-1)
 			bottom = append(bottom[:inputAt], bottom[inputAt+cut:]...)
@@ -376,7 +393,7 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	switch {
 	case page != nil:
 		// The page is drawn in the main area, with the keys or without.
-		lines, detail = paneRender(h.App, s, now, width, room)
+		lines, detail = paneRender(withPressNames(h), s, now, width, room)
 		shown = askShown(boardAsk(h.App), lines)
 		if h.App.PaneFocus {
 			active = paneActive(h.App, s)
@@ -513,20 +530,40 @@ func citedBelow(s core.State, width int) []string {
 func pressLines(h core.Hub, pg core.Page, width int) []string {
 	var out []string
 	for _, p := range pg.Presses {
-		// The role as the roster names it, or by the id relay sent, made safe
-		// to print as a role's title is.
-		name := roleName(core.Role{Title: p.To})
-		if r := h.RoleByID(p.To); r != nil {
-			name = roleName(*r)
+		if p.State == core.PressDone {
+			continue // told beside the button, not again here
 		}
-		name = truncate(oneLine(name), max(width-20, 4))
-		text := "Sent to " + name
-		if p.State == core.PressWorking {
-			text = name + " is working on it"
-		}
-		out = append(out, truncate(styled(accent, "● ")+styled(bold, text), width))
+		out = append(out, truncate(styled(accent, "● ")+styled(bold, pressWords(p, pressName(named(h, p)))), width))
 	}
 	return out
+}
+
+// named is press p with the name of the role it went to, as the roster
+// names it, made safe to print as a role's title is.
+func named(h core.Hub, p core.Press) core.Press {
+	name := roleName(core.Role{Title: p.To})
+	if r := h.RoleByID(p.To); r != nil {
+		name = roleName(*r)
+	}
+	p.Name = name
+	return p
+}
+
+// withPressNames is the app with each press of the pages named for who it
+// went to, as the roster names them. It is a copy for drawing: the board
+// holds only what relay sent.
+func withPressNames(h core.Hub) core.App {
+	a := h.App
+	pages := make([]core.Page, len(a.Board.Pages))
+	for i, pg := range a.Board.Pages {
+		pages[i] = pg
+		pages[i].Presses = make([]core.Press, len(pg.Presses))
+		for j, p := range pg.Presses {
+			pages[i].Presses[j] = named(h, p)
+		}
+	}
+	a.Board.Pages = pages
+	return a
 }
 
 // prompt is the input as drawn in a panel: the text area's rows, with
@@ -637,7 +674,7 @@ func hubKeys(h core.Hub, surf core.Surface) string {
 	default:
 		st = core.KeysOuter
 	}
-	hints := core.KeyHints(st)
+	hints := h.Hints(st)
 	for i, x := range hints {
 		if x == "R ready" {
 			hints[i] = readyKey(h) // with how many things wait

@@ -93,7 +93,7 @@ func TestRealRelayArchivesACardAfterAsking(t *testing.T) {
 	h.waitScreen("outside the boxes", contains("enter in"))
 	h.keys("j\r\r") // down to the pages, in, and open the board
 	h.waitScreen("the board", func(s string) bool {
-		return strings.Contains(s, "Pack for the trip") && strings.Contains(s, "enter act")
+		return strings.Contains(s, "Pack for the trip") && strings.Contains(s, "Page:")
 	})
 	h.keys("j")
 	time.Sleep(200 * time.Millisecond)

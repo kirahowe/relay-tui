@@ -317,7 +317,11 @@ func trackerGrid(c core.Card, live core.Links, width int, line, col int, focus b
 // board's list (full false) a long checklist or note is cut short. In a
 // card's detail (full true) everything shows, and with focus the selected
 // line is on a tinted bar; selA and selB are its rows.
-func cardLinesFor(b core.Board, c core.Card, live core.Links, width int, full, focus bool) (out []string, selA, selB, sticky int) {
+func cardLinesFor(b core.Board, c core.Card, live core.Links, width int, full, focus bool, pv ...pageView) (out []string, selA, selB, sticky int) {
+	var view pageView
+	if len(pv) > 0 {
+		view = pv[0]
+	}
 	live = live.Of(c.Links)
 	line := core.BoardLine(b, c)
 	col := core.BoardCol(b, c)
@@ -405,10 +409,10 @@ func cardLinesFor(b core.Board, c core.Card, live core.Links, width int, full, f
 		}
 		var f *a2ui.Focus
 		if full && focus && line > 0 {
-			f = &a2ui.Focus{ID: c.Inputs()[line-1].ID, Opt: b.Opt}
+			f = &a2ui.Focus{ID: c.Inputs()[line-1].ID, Opt: b.Opt, Armed: view.armed, Unarmed: view.unarmed}
 			if in := b.Input; in != nil && in.Card == c.ID && in.Op.Op == "input" {
 				edit := in.Text
-				f.Edit = &edit
+				f.Edit, f.EditAt = &edit, in.At
 			}
 		}
 		// An open page keeps a gutter of two columns, so the focused control
@@ -419,7 +423,7 @@ func cardLinesFor(b core.Board, c core.Card, live core.Links, width int, full, f
 		if gutter {
 			w = width - 2
 		}
-		lines, a, z := surfaceRows(c.Surface.A2UI, c.Surface.Outsider, live, w, f)
+		lines, a, z := surfaceRowsNoted(c.Surface.A2UI, c.Surface.Outsider, live, w, f, view.notes)
 		if gutter {
 			for i := range lines {
 				mark := "  "
@@ -450,8 +454,8 @@ func cardLinesFor(b core.Board, c core.Card, live core.Links, width int, full, f
 // cardPanel is a card in its panel, width wide, as tall as it needs. Its
 // frame is in the accent colour when it has the keys; in a card's detail,
 // with the title the selected line, the title sits on a tinted bar.
-func cardPanel(b core.Board, c core.Card, live core.Links, width int, full, focus bool) (out []string, selA, selB int) {
-	f := cardFrame(b, c, live, width, full, focus)
+func cardPanel(b core.Board, c core.Card, live core.Links, width int, full, focus bool, pv ...pageView) (out []string, selA, selB int) {
+	f := cardFrame(b, c, live, width, full, focus, pv...)
 	out = panel(f.title, f.right, f.foot, f.body, width, len(f.body)+2, focus)
 	if full && focus {
 		if core.BoardLine(b, c) == 0 {
@@ -474,9 +478,9 @@ type openCard struct {
 	sticky int
 }
 
-func cardFrame(b core.Board, c core.Card, live core.Links, width int, full, focus bool) openCard {
+func cardFrame(b core.Board, c core.Card, live core.Links, width int, full, focus bool, pv ...pageView) openCard {
 	live = live.Of(c.Links)
-	body, a, z, sticky := cardLinesFor(b, c, live, framed(width), full, focus)
+	body, a, z, sticky := cardLinesFor(b, c, live, framed(width), full, focus, pv...)
 	title := cardTitle(c, live)
 	right := cardRight(b, c)
 	if c.Kind == core.CardSurface && c.Surface != nil {
@@ -562,7 +566,7 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 		// The open card's frame stays in place and its body scrolls
 		// inside it, so the title, the owner and where the text came from
 		// are always on the screen.
-		f := cardFrame(b, c, live, width, true, focus)
+		f := cardFrame(b, c, live, width, true, focus, pageViewOf(a, c, now))
 		pr.card, pr.cardID, pr.body = &f, c.ID, f.body
 		pr.top, pr.follow = core.BoardScroll(b, c)
 		if core.BoardLine(b, c) > 0 {
@@ -592,7 +596,12 @@ func boardParts(a core.App, s core.State, now time.Time, width int) parts {
 			pr.foot = hint("typing · enter save and next · tab save and move on · esc cancel")
 			break
 		}
-		pr.foot = hang("", styled(bold, cardLine(in.Prompt, false, live)+" › ")+cardLine(in.Text, false, live)+styled(reverse, " "), width)
+		// The cursor is drawn where the next key lands (Left/Right/Home/End
+		// move it), in the same cell style a field uses.
+		lead := cardLine(in.Prompt, false, live) + " › "
+		typed := []rune(in.Text)
+		at := min(max(in.At, 0), len(typed))
+		pr.foot = []string{styled(bold, lead) + editedText(typed, at, max(width-Method.StringWidth(lead), 1))}
 		pr.foot = append(pr.foot, hint("enter send · esc cancel")...)
 	case b.Confirm != 0:
 		pr.foot = hang("", styled(bold, "Archive "+cardName(b, b.Confirm)+"?"), width)
@@ -691,4 +700,68 @@ func paneHead(name string, count int, focus bool, width int) []string {
 		title += styled(faint, fmt.Sprintf(" %d", count))
 	}
 	return []string{truncate(title, width)}
+}
+
+// pageView is what the page drawn adds to a card beyond the card itself:
+// relay's word on the presses of its buttons, drawn beside each button, and
+// whether a press of the focused button is armed yet.
+type pageView struct {
+	// notes are the words after each button, by its component id.
+	notes map[string]string
+	// armed and unarmed say a press of the focused button is taken, or is not
+	// yet; both are false when the focus is not on a button.
+	armed, unarmed bool
+}
+
+// pageViewOf is the page view of card c in app a at now.
+func pageViewOf(a core.App, c core.Card, now time.Time) pageView {
+	var v pageView
+	if pg := a.Board.OpenPage(); pg != nil {
+		for _, p := range pg.Presses {
+			if p.Card == c.ID && p.Component != "" {
+				if v.notes == nil {
+					v.notes = map[string]string{}
+				}
+				v.notes[p.Component] = pressNote(p)
+			}
+		}
+	}
+	if a.PaneFocus {
+		if on, armed := core.PressArming(a, now); on {
+			v.armed, v.unarmed = armed, !armed
+		}
+	}
+	return v
+}
+
+// pressWords is what relay says about a press, as words: who it went to and
+// where it stands. name is the role as it is to be shown.
+func pressWords(p core.Press, name string) string {
+	switch p.State {
+	case core.PressWorking:
+		return name + " is working on it"
+	case core.PressDone:
+		return name + " is done"
+	}
+	return "Sent to " + name
+}
+
+// pressName is who a press went to, as text safe to print: the name the
+// caller gave it, else the role's id as relay sent it.
+func pressName(p core.Press) string {
+	name := p.Name
+	if name == "" {
+		name = roleName(core.Role{Title: p.To})
+	}
+	return truncate(oneLine(name), 24)
+}
+
+// pressNote is a press drawn after its button: a mark and the words.
+func pressNote(p core.Press) string {
+	mark := styled(accent, "●")
+	words := styled(bold, pressWords(p, pressName(p)))
+	if p.State == core.PressDone {
+		mark, words = styled(okColour, "✓"), styled(faint, pressWords(p, pressName(p)))
+	}
+	return mark + " " + words
 }

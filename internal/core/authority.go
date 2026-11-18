@@ -152,6 +152,18 @@ func pressing(a App) string {
 	return ""
 }
 
+// PressArming says the keys are on a button, and whether a press of it is
+// armed yet: it is from ArmDelay after the focus came to it (or the card
+// changed), and until then a press is refused. The screen says which, so a
+// refused press is never silent. It is pure.
+func PressArming(a App, now time.Time) (onButton, armed bool) {
+	id := pressing(a)
+	if id == "" {
+		return false, false
+	}
+	return true, a.Became.Surface == id && now.Sub(a.Became.At) >= ArmDelay
+}
+
 // InputID names the input of role ("" against a single agent).
 func InputID(role string) string { return fmt.Sprintf("input/%q", role) }
 

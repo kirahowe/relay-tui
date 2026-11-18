@@ -455,6 +455,11 @@ func (m *Model) hubTick(now time.Time) tea.Cmd {
 			busy = true
 		}
 	}
+	// A button just reached is "ready in a moment" until a press of it is
+	// armed: the screen redraws until then, so the word goes when it is true.
+	if on, armed := core.PressArming(m.hub.App, now); on && !armed && m.hub.App.PaneFocus {
+		busy = true
+	}
 	if !busy {
 		return nil
 	}

@@ -94,11 +94,16 @@ option, except that on a control scrolled out of view it brings the
 control into view without acting. Ctrl+C stops a running turn.
 
 Typing is never a surprise. It starts in three ways only: Enter on a
-text field, `i` from anywhere, and the Enter that saves a text field and
-moves on to another text field, which then opens for typing, so a form
-fills in with Enter alone. Landing on a field with j and k, opening a role
-with Enter, starting relay-tui on a role and going to a box with the
-arrows never start it. While typing, every key you press is typed apart
+text field (or on a card's title line, which retitles it), `i` from
+anywhere, and the Enter that saves a text field and moves on to another
+text field, which then opens for typing, so a form fills in with Enter
+alone. No letter ever opens an editor: on the board `a`, `A`, `e` and `E`
+only get one ready ("Ready to type new item: enter to type it"), and the
+Enter after them opens it; any other key drops it. Landing on a field with
+j and k, opening a role with Enter, starting relay-tui on a role and going
+to a box with the arrows never start it. j and k at the first or last
+line of a box stop there: they never carry the keys to another box, and
+leaving a box is Esc. While typing, every key you press is typed apart
 from the few below, and Esc or Tab leaves it (a send stays in it). You
 can always tell: the box you are typing in has a double border and a
 cursor, and the row at the bottom says `TYPING to Dev` or `TYPING in
@@ -227,7 +232,7 @@ On a page:
 | `G`, `end` | the last line |
 | `pgup` | scroll a page up |
 | `pgdown` | scroll a page down |
-| `enter` | tick, choose, press, or type in the field |
+| `enter` | tick, choose, press, retitle on the title line, or type in the field |
 | `space` | tick, choose, or press |
 | `tab` | the next control |
 | `shift+tab` | the control before |
@@ -236,10 +241,10 @@ On a page:
 | `1`, `alt+1` | role 1 (2 for 2, up to 9) |
 | `R` | what is ready for you |
 | `r` | load the board again |
-| `a` | add an item or a row (board) |
-| `A` | add a column (board) |
-| `e` | edit the line, or retitle (board) |
-| `E` | rename the column (board) |
+| `a` | get ready to add an item or a row (board); enter then types it |
+| `A` | get ready to add a column (board); enter then types it |
+| `e` | get ready to edit the line (board); enter then types it |
+| `E` | get ready to rename the column (board); enter then types it |
 | `L` | the links in the card |
 | `d` | drop the link (in the links list) |
 | `X` | archive the card, after asking |
@@ -260,7 +265,12 @@ Typing in a field:
 | `tab` | save, and go to the next control |
 | `shift+tab` | save, and go to the control before |
 | `esc` | stop typing; the field keeps what it had |
-| `backspace` | delete |
+| `left`, `ctrl+b` | move left in the text |
+| `right`, `ctrl+f` | move right in the text |
+| `home`, `ctrl+a` | to the start of the text |
+| `end`, `ctrl+e` | to the end of the text |
+| `backspace`, `ctrl+h` | delete before the cursor |
+| `delete` | delete at the cursor |
 
 In the Roles and Pages boxes, j and k move the cursor and stop at the
 ends, Enter opens the row, and 1 to 9 jump to a role from anywhere. Inside
@@ -480,16 +490,25 @@ either sets the box the button names or tells the role that owns the card,
 which costs it a model turn. A press is therefore taken like a yes to an
 archive question: only from a key you pressed live, at least
 `core.ArmDelay` after the focus came to that button on that copy of the
-card, and never from a key held while connecting. A key that comes sooner
-says so and does nothing. If relay refuses a press, for instance because
+card, and never from a key held while connecting. Until then the focused
+button reads "ready in a moment" and its frame is faint; once a press is
+taken the frame is lit. A key that comes sooner says so and does nothing:
+the word stays on the button. relay answers every press with its state,
+which the page draws beside the button that was pressed, in relay's words
+and never worked out from the keys sent: `Sent to Steward` while the role
+has not taken it up, `Steward is working on it` while it has, and `Steward
+is done` once it has finished, until the button is pressed again. The first
+two show in the Chat box under the page too. If relay refuses a press, for instance because
 the role has not yet read your last press of that button, the refusal is
 shown as relay wrote it.
 
 A form is a surface with text fields, choice pickers and a button whose event
 names them. j and k, or tab, move the focus to a field; landing on one
 never starts typing. On a text field, enter starts typing in place: the
-field shows what you type with a caret, and every key you press types
-(hjkl too), enter saves the field and goes on to the next control, tab
+field shows what you type with a cursor cell (bold, underlined and
+reversed, so it shows on the focused line's bar), and every key you press
+types (hjkl too) at the cursor, which left, right, home, end, ctrl+b,
+ctrl+f, ctrl+a and ctrl+e move, while backspace and delete edit at it. Enter saves the field and goes on to the next control, tab
 saves and goes on, and esc stops without saving. A field takes one line of
 at most 200 characters (empty to start with when the card came from
 outside). A choice is a vertical list of options, `(•)` for the one

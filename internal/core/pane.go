@@ -187,6 +187,7 @@ const (
 	PaneBackTab    // shift+tab: focus the one before
 	PaneTop        // g, home: the first line
 	PaneBottom     // G, end: the last line
+	PaneDelete     // delete: the character at the input's cursor
 )
 
 // scrollPage is how far a page key scrolls the detail view.

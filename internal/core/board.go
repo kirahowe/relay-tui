@@ -170,17 +170,24 @@ const (
 	PressSent PressState = "sent"
 	// PressWorking is a press its owner has taken up.
 	PressWorking PressState = "working"
+	// PressDone is a press its owner has finished. relay keeps saying so
+	// until the button is pressed again.
+	PressDone PressState = "done"
 )
 
-// Press is a press of a button that relay has not seen finished: the card
-// and button, the role it went to, since when, and its state. relay
-// removes it from the page when the role finishes.
+// Press is the latest press of a button, as relay says it stands: the card
+// and button, the role it went to, since when, and its state. relay says it
+// is done when the role finishes, and drops it when the button is pressed
+// again.
 type Press struct {
 	Card      int64
 	Component string
 	To        string
 	Since     time.Time
 	State     PressState
+	// Name is who the press went to, in words, set by whoever draws it on a
+	// copy of the board; the wire never carries it.
+	Name string
 }
 
 // CardOp is an op as relay takes it: one flat shape for every kind. Nil
@@ -212,11 +219,23 @@ type BoardInput struct {
 	Prompt string
 	Text   string
 	Was    string
+	// At is the cursor: the character (not the byte) the next typed text goes
+	// before. It is the end of Text when the input opens.
+	At int
 	// Chained says a field opened for typing while the op that saved the
 	// one before it was still on its way (Enter that saves a field moves on
 	// to the next one, and opens it). Its Seen is the card's rev once
 	// relay answers that op: the only change since is the operator's own.
 	Chained bool
+}
+
+// cursor is the input's cursor kept inside its text.
+func (in BoardInput) cursor() int { return min(max(in.At, 0), len([]rune(in.Text))) }
+
+// edited is the input with its text and cursor as given.
+func (in BoardInput) edited(text string, at int) *BoardInput {
+	in.Text, in.At = text, at
+	return &in
 }
 
 // Board is the board view's state.
@@ -266,6 +285,11 @@ type Board struct {
 	// the screen when the last key came, for arming (see noteReveal).
 	Reveal Reveal
 	Input  *BoardInput
+	// Arm is the editor the operator has asked for with a letter (add,
+	// retitle, rename): it opens on the Enter that follows, and on no other
+	// key. A letter never opens an editor itself (relay#271), so it only
+	// gets ready; any key but Enter drops it.
+	Arm PaneAction
 	// Confirm is the card waiting for y to archive it, at ConfirmRev, the
 	// rev the operator was shown. A newer copy of it cancels the question.
 	Confirm, ConfirmRev int64
@@ -649,6 +673,7 @@ func (r *reducer) keepBoardSelection() {
 	if (b.Detail || b.Input != nil || b.Confirm != 0) && (b.Message == "" || b.Message == refusedNotice) {
 		b.Message, b.Failure = "That card has left the board.", ""
 	}
+	b.dropArm()
 	b.Detail, b.Input, b.Confirm, b.Line, b.Col, b.Box = onPage && len(pool) > 0, nil, 0, 0, 0, nil
 	if onPage {
 		b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
@@ -965,7 +990,7 @@ func (r *reducer) rebaseChained(e CardOpDone) {
 	}
 	op := in.Op
 	op.Seen = int64p(b.cards[i].Rev)
-	b.Input = &BoardInput{Card: in.Card, Op: op, Prompt: in.Prompt, Text: in.Text, Was: in.Was}
+	b.Input = &BoardInput{Card: in.Card, Op: op, Prompt: in.Prompt, Text: in.Text, Was: in.Was, At: in.At}
 }
 
 // reopen gives the operator back the text relay refused, in the input
@@ -991,6 +1016,7 @@ func (r *reducer) reopen(in BoardInput) {
 		in.Op.Seen = int64p(b.cards[i].Rev)
 	}
 	in.Op.Text, in.Was = nil, ""
+	in.At = len([]rune(in.Text))
 	if b.SelID != in.Card {
 		b.Line, b.Col, b.Box = 0, 0, nil
 	}
@@ -1027,6 +1053,8 @@ func nextCell(st string) string {
 // boardKey handles a key while the pane shows the board.
 func (r *reducer) boardKey(e PaneKey) {
 	b := &r.a.Board
+	armed := b.Arm
+	b.dropArm() // only the key right after the letter may use it
 	if in := b.Input; in != nil {
 		r.inputKey(e, in)
 		return
@@ -1125,9 +1153,22 @@ func (r *reducer) boardKey(e PaneKey) {
 			b.Col = min(max(BoardCol(*b, c)+d, 0), len(c.Columns)-1)
 		}
 	case PaneEnter:
-		if i >= 0 && !b.Detail {
+		if armed != 0 && i >= 0 && (b.Detail || armed == PaneEdit) {
+			// The editor a letter got ready (relay#271): Enter is what opens
+			// it, so a letter alone never starts typing.
+			switch armed {
+			case PaneAdd, PaneAddColumn:
+				r.startAdd(c, armed == PaneAddColumn, false)
+			case PaneEdit, PaneEditColumn:
+				r.startEdit(c, armed == PaneEditColumn, false)
+			}
+		} else if i >= 0 && !b.Detail {
 			b.SelID, b.Detail, b.Line, b.Col, b.Box = c.ID, true, 0, 0, nil
 			b.Scroll, b.ScrollCard, b.Follow = 0, 0, false
+		} else if i >= 0 && b.Detail && BoardLine(*b, c) == 0 {
+			// Enter on the title line retitles the card: the only way into
+			// its title, as Enter is the only way into any text.
+			r.startEdit(c, false, false)
 		} else if i >= 0 && b.Detail && BoardLine(*b, c) > 0 {
 			// On a control or a line, enter does what space does: ticks,
 			// chooses the highlighted option, starts typing in a field,
@@ -1135,6 +1176,10 @@ func (r *reducer) boardKey(e PaneKey) {
 			r.lineKey(c, e, 0)
 		}
 	case PaneEsc:
+		if armed != 0 {
+			b.Message = "Cancelled."
+			return
+		}
 		if pg := b.OpenPage(); pg != nil && pg.Kind == PagePage {
 			// A page is left whole: esc is back to where the operator came from.
 			r.a.PaneFocus = false
@@ -1153,15 +1198,19 @@ func (r *reducer) boardKey(e PaneKey) {
 		}
 	case PaneAdd, PaneAddColumn:
 		// Adding works in an open card only, where the operator sees what
-		// they add to.
+		// they add to. The letter gets ready; Enter then opens the input.
 		if i >= 0 && b.Detail {
-			r.startAdd(c, e.Action == PaneAddColumn)
+			if r.startAdd(c, e.Action == PaneAddColumn, true) {
+				b.Arm = e.Action
+			}
 		}
 	case PaneEdit, PaneEditColumn:
 		// From the list only the title shows, so only e (retitle) works
 		// there; E renames a column the operator can see in an open card.
 		if i >= 0 && (b.Detail || e.Action == PaneEdit) {
-			r.startEdit(c, e.Action == PaneEditColumn)
+			if r.startEdit(c, e.Action == PaneEditColumn, true) {
+				b.Arm = e.Action
+			}
 		}
 	case PaneArchive:
 		if i >= 0 {
@@ -1384,6 +1433,7 @@ func (r *reducer) openField(c Card, in a2ui.Input, chained bool) {
 	field := &BoardInput{Card: c.ID, Op: op, Prompt: in.Label, Chained: chained}
 	if !c.Surface.Outsider {
 		field.Text, field.Was = in.Text, in.Text
+		field.At = len([]rune(in.Text))
 	}
 	b.SelID = c.ID
 	b.Input = field
@@ -1452,7 +1502,10 @@ func (r *reducer) markWith(c Card, d int) {
 	}
 }
 
-func (r *reducer) startAdd(c Card, column bool) {
+// startAdd opens the input for a new item, row or column of card c. With
+// arm it only says it would, and tells the operator Enter will: it reports
+// whether the card takes one.
+func (r *reducer) startAdd(c Card, column, arm bool) bool {
 	b := &r.a.Board
 	var op, prompt string
 	switch {
@@ -1464,28 +1517,52 @@ func (r *reducer) startAdd(c Card, column bool) {
 		op, prompt = "add_column", "new column"
 	case column:
 		b.Message = "Only a tracker has columns."
-		return
+		return false
 	case c.Kind == CardSurface:
 		// A role lays a surface out; the operator ticks its boxes and
 		// adds nothing.
 		b.Message = "Nothing to add to this card."
-		return
+		return false
 	default:
 		b.Message = "Nothing to add to this card."
-		return
+		return false
+	}
+	if arm {
+		b.Message = armedNote(prompt)
+		return true
 	}
 	if r.busy() {
-		return
+		return false
 	}
 	b.SelID = c.ID
 	b.Input = &BoardInput{Card: c.ID, Op: opOn(op), Prompt: prompt}
+	return true
+}
+
+// dropArm forgets an editor a letter got ready, and the note that said Enter
+// would open it: a note must never outlive what it promises.
+func (b *Board) dropArm() {
+	if b.Arm == 0 {
+		return
+	}
+	if strings.HasPrefix(b.Message, armedPrefix) {
+		b.Message = ""
+	}
+	b.Arm = 0
+}
+
+const armedPrefix = "Ready to type "
+
+// armedNote is what the board says after a letter got an editor ready.
+func armedNote(prompt string) string {
+	return armedPrefix + prompt + ": enter to type it · esc to cancel"
 }
 
 // startEdit opens the input on the selected line's text. It starts with
 // the text as it is, unless that text came from outside: what the
 // operator sends is the operator's, so it starts empty rather than make
 // vouching for outside text one key away.
-func (r *reducer) startEdit(c Card, column bool) {
+func (r *reducer) startEdit(c Card, column, arm bool) bool {
 	b := &r.a.Board
 	line := 0
 	if b.Detail {
@@ -1498,7 +1575,7 @@ func (r *reducer) startEdit(c Card, column bool) {
 	case column:
 		if c.Kind != CardTracker || len(c.Columns) == 0 {
 			b.Message = "Only a tracker has columns."
-			return
+			return false
 		}
 		col := c.Columns[BoardCol(*b, c)]
 		op, prompt, t = opOn("rename_column"), "column "+strconv.Itoa(col.ID), col.CardText
@@ -1516,18 +1593,24 @@ func (r *reducer) startEdit(c Card, column bool) {
 	default:
 		// A surface's inputs are ticked, not renamed, and a note has no
 		// line but its title.
-		return
+		return false
+	}
+	if arm {
+		b.Message = armedNote(prompt)
+		return true
 	}
 	if r.busy() {
-		return
+		return false
 	}
 	op.Seen = int64p(c.Rev)
 	in := &BoardInput{Card: c.ID, Op: op, Prompt: prompt}
 	if !t.Outsider {
 		in.Text, in.Was = t.Text, t.Text
+		in.At = len([]rune(t.Text))
 	}
 	b.SelID = c.ID
 	b.Input = in
+	return true
 }
 
 // inputKey types into the one-line input, sends it, or cancels it.
@@ -1535,19 +1618,36 @@ func (r *reducer) inputKey(e PaneKey, in *BoardInput) {
 	b := &r.a.Board
 	switch e.Action {
 	case PaneChar:
-		t := typed(e.Text)
-		text := in.Text + t
+		ins := []rune(typed(e.Text))
+		rs := []rune(in.Text)
 		if in.Op.Op == "input" {
 			// A text field takes one line of at most MaxField characters.
-			text = string([]rune(text)[:min(len([]rune(text)), MaxField)])
+			ins = ins[:min(len(ins), max(MaxField-len(rs), 0))]
 		}
-		b.Input = &BoardInput{Card: in.Card, Op: in.Op, Prompt: in.Prompt, Text: text, Was: in.Was, Chained: in.Chained}
+		at := in.cursor()
+		text := string(slices.Concat(rs[:at], ins, rs[at:]))
+		b.Input = in.edited(text, at+len(ins))
 	case PaneBackspace:
-		rs := []rune(in.Text)
-		if len(rs) > 0 {
-			rs = rs[:len(rs)-1]
+		rs, at := []rune(in.Text), in.cursor()
+		if at > 0 {
+			rs = slices.Delete(rs, at-1, at)
+			at--
 		}
-		b.Input = &BoardInput{Card: in.Card, Op: in.Op, Prompt: in.Prompt, Text: string(rs), Was: in.Was, Chained: in.Chained}
+		b.Input = in.edited(string(rs), at)
+	case PaneDelete:
+		rs, at := []rune(in.Text), in.cursor()
+		if at < len(rs) {
+			rs = slices.Delete(rs, at, at+1)
+		}
+		b.Input = in.edited(string(rs), at)
+	case PaneLeft:
+		b.Input = in.edited(in.Text, max(in.cursor()-1, 0))
+	case PaneRight:
+		b.Input = in.edited(in.Text, min(in.cursor()+1, len([]rune(in.Text))))
+	case PaneTop:
+		b.Input = in.edited(in.Text, 0)
+	case PaneBottom:
+		b.Input = in.edited(in.Text, len([]rune(in.Text)))
 	case PaneEsc:
 		b.Input = nil
 		if b.Message == refusedNotice {

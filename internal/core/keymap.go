@@ -78,6 +78,7 @@ const (
 	CmdArchive
 	CmdYes
 	CmdBackspace
+	CmdDelete
 )
 
 // KeyRow is one line of a keymap.
@@ -187,7 +188,7 @@ var keymaps = map[KeyState][]KeyRow{
 		row(CmdBottom, "the last line", "G", "end"),
 		row(CmdPageUp, "scroll a page up", "pgup"),
 		row(CmdPageDown, "scroll a page down", "pgdown"),
-		row(CmdEnter, "tick, choose, press, or type in the field", "enter").Hinted("enter act"),
+		row(CmdEnter, "tick, choose, press, retitle on the title line, or type in the field", "enter").Hinted("enter act"),
 		row(CmdMark, "tick, choose, or press", "space").Hinted("space tick"),
 		row(CmdNext, "the next control", "tab"),
 		row(CmdPrev, "the control before", "shift+tab"),
@@ -196,10 +197,10 @@ var keymaps = map[KeyState][]KeyRow{
 		jumpRow,
 		row(CmdReady, "what is ready for you", "R"),
 		row(CmdRefresh, "load the board again", "r"),
-		row(CmdAdd, "add an item or a row (board)", "a"),
-		row(CmdAddColumn, "add a column (board)", "A"),
-		row(CmdEdit, "edit the line, or retitle (board)", "e"),
-		row(CmdEditColumn, "rename the column (board)", "E"),
+		row(CmdAdd, "get ready to add an item or a row (board); enter then types it", "a"),
+		row(CmdAddColumn, "get ready to add a column (board); enter then types it", "A"),
+		row(CmdEdit, "get ready to edit the line (board); enter then types it", "e"),
+		row(CmdEditColumn, "get ready to rename the column (board); enter then types it", "E"),
 		row(CmdLinks, "the links in the card", "L"),
 		row(CmdDrop, "drop the link (in the links list)", "d"),
 		row(CmdArchive, "archive the card, after asking", "X"),
@@ -212,7 +213,12 @@ var keymaps = map[KeyState][]KeyRow{
 		row(CmdNext, "save, and go to the next control", "tab"),
 		row(CmdPrev, "save, and go to the control before", "shift+tab"),
 		row(CmdBack, "stop typing; the field keeps what it had", "esc").Hinted("esc cancel"),
-		row(CmdBackspace, "delete", "backspace"),
+		row(CmdLeft, "move left in the text", "left", "ctrl+b").Hinted("←→ move"),
+		row(CmdRight, "move right in the text", "right", "ctrl+f"),
+		row(CmdTop, "to the start of the text", "home", "ctrl+a"),
+		row(CmdBottom, "to the end of the text", "end", "ctrl+e"),
+		row(CmdBackspace, "delete before the cursor", "backspace", "ctrl+h"),
+		row(CmdDelete, "delete at the cursor", "delete"),
 	},
 }
 
@@ -314,6 +320,8 @@ func (c Cmd) PaneAction() PaneAction {
 		return PaneYes
 	case CmdBackspace:
 		return PaneBackspace
+	case CmdDelete:
+		return PaneDelete
 	}
 	return PaneOther
 }

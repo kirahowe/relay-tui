@@ -71,9 +71,9 @@ func TestHubBoardWorksWithNoConversationOpen(t *testing.T) {
 	h.keys("2") // Mail, which has no conversation; still moving
 	h.waitScreen("mail", contains("No conversation with Mail"))
 	h.keys("hj\r\r") // to the roles, down to the pages, in, and open the board
-	h.waitScreen("the page has the keys", contains("enter act"))
+	h.waitScreen("the page has the keys", contains("Page:"))
 	h.keys("\r") // Trip prep
-	h.waitScreen("the checklist", contains("space tick"))
+	h.waitScreen("the checklist", contains("enter retitle"))
 	h.keys("jj") // Book the kennel
 	h.waitScreen("item 2", func(string) bool { return h.emu.selected("Book the kennel") })
 	h.keys(" ")
@@ -83,7 +83,7 @@ func TestHubBoardWorksWithNoConversationOpen(t *testing.T) {
 	}
 	// A card archived elsewhere leaves the board, with nothing open.
 	h.keys("\x1b") // back to the list of cards
-	h.waitScreen("the list", contains("enter act"))
+	h.waitScreen("the list", contains("Page:"))
 	h.say("archive-card 12")
 	s := h.waitScreen("the change", contains("Board 2"))
 	if strings.Contains(s, "Where the statements are") {
@@ -97,7 +97,7 @@ func TestHubBoardWorksWithNoConversationOpen(t *testing.T) {
 	h.keys("1") // Dev
 	h.waitScreen("dev", contains("hello from dev"))
 	h.keys("hj\r\r")
-	h.waitScreen("dev's page", contains("enter act"))
+	h.waitScreen("dev's page", contains("Page:"))
 	h.keys("\r")
 	h.waitScreen("Trip prep", contains("✓ Book the kennel"))
 	if n := len(h.logged("cards ")); n != 1 {
@@ -113,7 +113,7 @@ func TestHubArchivesACardAfterAsking(t *testing.T) {
 	h.keys("\x1b")
 	h.waitScreen("outside the boxes", contains("enter in"))
 	h.keys("j\r\r")
-	h.waitScreen("the page has the keys", contains("enter act"))
+	h.waitScreen("the page has the keys", contains("Page:"))
 	h.keys("X")
 	h.waitScreen("the question", contains("y archive"))
 	h.keys("n")
@@ -169,9 +169,9 @@ func TestHubTicksASurfaceCardsBox(t *testing.T) {
 	h.keys("\x1b")
 	h.waitScreen("outside the boxes", contains("enter in"))
 	h.keys("j\r\r")
-	h.waitScreen("the page has the keys", contains("enter act"))
+	h.waitScreen("the page has the keys", contains("Page:"))
 	h.keys("\r")
-	h.waitScreen("the surface", contains("space tick"))
+	h.waitScreen("the surface", contains("enter retitle"))
 	h.keys("\t\t\t")
 	h.waitScreen("the third box", func(string) bool { return h.emu.selected("Camp stove") })
 	h.keys(" ")
@@ -231,9 +231,9 @@ func TestHubPressesAButton(t *testing.T) {
 	h.keys("\x1b")
 	h.waitScreen("outside the boxes", contains("enter in"))
 	h.keys("j\r\r")
-	h.waitScreen("the page has the keys", contains("enter act"))
+	h.waitScreen("the page has the keys", contains("Page:"))
 	h.keys("\r")
-	h.waitScreen("the surface", contains("space tick"))
+	h.waitScreen("the surface", contains("enter retitle"))
 	// done__0 is the second line: the box, then its button.
 	h.keys("\t\t")
 	h.waitScreen("the button", func(string) bool { return h.emu.selected("Packed") })

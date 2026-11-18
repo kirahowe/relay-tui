@@ -341,7 +341,7 @@ func TestKeepingALinkFromTheBoard(t *testing.T) {
 	h.waitScreen("dev", contains("hello from dev"))
 	h.escape()
 	h.keys("h\r\r") // the pages box, in, and open the board
-	h.waitScreen("the board's keys", contains("enter act"))
+	h.waitScreen("the board's keys", contains("Page:"))
 	h.keys("L")
 	h.waitScreen("the list", func(s string) bool {
 		return strings.Contains(s, "1 live · 1 broken") && strings.Contains(s, "enter keep")

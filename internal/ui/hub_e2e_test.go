@@ -304,7 +304,7 @@ func TestHubWorkingFlagShowsInTheSidebar(t *testing.T) {
 }
 
 func TestHubHelpListsTheKeys(t *testing.T) {
-	h := startHub(t, threeRoles(), 100, 30, "dev")
+	h := startHub(t, threeRoles(), 100, 34, "dev")
 	h.waitScreen("dev", contains("hello from dev"))
 	h.keys("?")
 	h.waitScreen("the help", func(s string) bool { return strings.Contains(s, "typing · keys") && strings.Contains(s, "alt+1") })

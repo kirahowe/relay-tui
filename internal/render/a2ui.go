@@ -51,6 +51,14 @@ func surfaceRows(s a2ui.Surface, outsider bool, live core.Links, width int, focu
 	return rows, selA, selB
 }
 
+// surfaceRowsNoted is surfaceRows with a note drawn after each Button, by its
+// component id: relay's word on the press of that button. The notes are text
+// already made safe and styled.
+func surfaceRowsNoted(s a2ui.Surface, outsider bool, live core.Links, width int, focus *a2ui.Focus, notes map[string]string) (rows []string, selA, selB int) {
+	rows, selA, selB, _ = drawSurfaceNoted(s, outsider, live, width, focus, notes)
+	return rows, selA, selB
+}
+
 // surfaceDrawing is surfaceRows and the number of placeholder lines the
 // drawing holds.
 func surfaceDrawing(s a2ui.Surface, outsider bool, live core.Links, width int, focus *a2ui.Focus) (rows []string, selA, selB, placeholders int) {
@@ -61,8 +69,14 @@ func surfaceDrawing(s a2ui.Surface, outsider bool, live core.Links, width int, f
 // drawSurface is surfaceRows and the draw that made the rows, which holds
 // counts of what it did.
 func drawSurface(s a2ui.Surface, outsider bool, live core.Links, width int, focus *a2ui.Focus) (rows []string, selA, selB int, d *surfaceDraw) {
+	return drawSurfaceNoted(s, outsider, live, width, focus, nil)
+}
+
+// drawSurfaceNoted is drawSurface with notes after the buttons (see
+// surfaceRowsNoted).
+func drawSurfaceNoted(s a2ui.Surface, outsider bool, live core.Links, width int, focus *a2ui.Focus, notes map[string]string) (rows []string, selA, selB int, d *surfaceDraw) {
 	width = max(width, 1)
-	d = &surfaceDraw{s: s, outsider: outsider, live: live, focus: focus,
+	d = &surfaceDraw{s: s, outsider: outsider, live: live, focus: focus, notes: notes,
 		budget: a2ui.MaxNodes, wanted: map[a2ui.Child]int{}, leasts: map[a2ui.Child]int{}, measuring: map[a2ui.Child]bool{}, needing: map[a2ui.Child]bool{}}
 	d.labels = buttonLabels(s)
 	if _, ok := s.Root(); !ok {
@@ -100,7 +114,8 @@ type surfaceDraw struct {
 	outsider bool
 	live     core.Links
 	focus    *a2ui.Focus
-	labels   map[string]bool // ids of the Texts that are a Button's label
+	labels   map[string]bool   // ids of the Texts that are a Button's label
+	notes    map[string]string // words drawn after a Button, by its id
 
 	budget       int                 // component visits left
 	visits       int                 // component visits so far
@@ -621,6 +636,21 @@ func (d *surfaceDraw) button(c a2ui.Component, sc a2ui.Scope, width, depth int) 
 	if variant, _ := c.Props["variant"].(string); variant == "primary" {
 		frame = accent | bold
 	}
+	// The focused button says whether a press is taken yet: lit when it is,
+	// and "ready in a moment" until then, so a key refused for being too soon
+	// is never silent.
+	var notes []string
+	if n := d.notes[c.ID]; n != "" {
+		notes = append(notes, n)
+	}
+	if f := d.focus; f != nil && f.ID == c.ID {
+		switch {
+		case f.Unarmed:
+			notes = append(notes, styled(faint|italic, "ready in a moment"))
+		case f.Armed:
+			frame = accent | bold
+		}
+	}
 	// A label that wraps keeps one pair of brackets: the opening one on
 	// its first row, the closing one on its last. The label's own square
 	// brackets are drawn as ⟦ and ⟧, so "Remove ] [ Approve" can never read
@@ -636,6 +666,9 @@ func (d *surfaceDraw) button(c a2ui.Component, sc a2ui.Scope, width, depth int) 
 			shut = styled(frame, " ]")
 		}
 		out = append(out, open+truncate(l, inner)+shut)
+	}
+	if len(notes) > 0 && len(out) > 0 {
+		out[len(out)-1] += "  " + strings.Join(notes, "  ")
 	}
 	return out
 }
@@ -692,21 +725,20 @@ func (d *surfaceDraw) textField(c a2ui.Component, sc a2ui.Scope, width int, edit
 	label := d.line(d.s.String(sc, c.Props["label"]))
 	value := d.text(d.s.String(sc, c.Props["value"]))
 	if editing {
-		// Typing in place: the text so far and a caret, on one line.
-		typed := strings.ReplaceAll(cardLine(*d.focus.Edit, false, core.Links{}), "\n", " ")
+		// Typing in place: the text, with the cursor drawn at its place.
+		typed := []rune(strings.ReplaceAll(*d.focus.Edit, "\n", " "))
+		at := min(max(d.focus.EditAt, 0), len(typed))
 		head := styled(bold, label+" ") + styled(faint, "[")
-		room := width - Method.StringWidth(label+" [") - 2 // the caret and the closing bracket
-		if Method.StringWidth(ansiPlain(typed)) <= room {
-			return []string{truncate(head+typed+styled(reverse, " ")+styled(faint, "]"), width)}
+		room := width - Method.StringWidth(label+" [") - 1 // the closing bracket
+		if cursorWidth(typed, at) <= room {
+			return []string{truncate(head+d.editedText(typed, at, room)+styled(faint, "]"), width)}
 		}
 		// Too long for the line with its label: the label goes above, and
-		// the field shows the end of the text, where the caret is.
-		plain := ansiPlain(typed)
-		room = max(width-4, 1) // "[", "…", the caret and "]"
-		tail := Method.TruncateLeft(plain, max(Method.StringWidth(plain)-room, 0), "")
+		// the field shows the stretch of the text the cursor is in.
+		room = max(width-3, 1) // "[", "]" and the cell after the text
 		return []string{
 			truncate(styled(bold, label), width),
-			truncate(styled(faint, "[…")+tail+styled(reverse, " ")+styled(faint, "]"), width),
+			truncate(styled(faint, "[")+d.editedText(typed, at, room)+styled(faint, "]"), width),
 		}
 	}
 	variant, _ := c.Props["variant"].(string)
@@ -826,4 +858,41 @@ func OutsideLine(s string) string { return cardLine(s, true, core.Links{}) }
 // defanged as the rest are.
 func A2UIName(s a2ui.Surface, width int) string {
 	return truncate(styled(faint, "surface "+cardLine(s.ID, true, core.Links{})), max(width, 1))
+}
+
+// cursorWidth is the cells the text takes with the cursor's cell: the cursor
+// sits on the character at, or after the text.
+func cursorWidth(typed []rune, at int) int {
+	return Method.StringWidth(string(typed)) + map[bool]int{true: 1}[at >= len(typed)]
+}
+
+// cursorStyle draws the cursor cell. It is not just reverse video: a focused
+// line is on a bar that is reverse video itself when the terminal's colours
+// are unknown, so the cursor is also bold and underlined, and shows either
+// way.
+const cursorStyle = reverse | bold | underline
+
+// editedText is the text being typed in with the cursor at its place, at
+// most room cells wide: the cell under the cursor (a space after the end) is
+// drawn in cursorStyle, and when the text is longer than the room the
+// stretch around the cursor shows, with the cursor in sight.
+func (d *surfaceDraw) editedText(typed []rune, at, room int) string {
+	return editedText(typed, at, room)
+}
+
+// editedText is the method's body, for a caller with no surface.
+func editedText(typed []rune, at, room int) string {
+	under := " "
+	rest := typed[min(at+1, len(typed)):]
+	if at < len(typed) {
+		under = string(typed[at])
+	}
+	room = max(room, 1)
+	// The cursor's cell first, then as much of what comes before it as fits,
+	// then as much of what comes after.
+	before := Method.TruncateLeft(string(typed[:at]), max(Method.StringWidth(string(typed[:at]))-(room-1), 0), "")
+	left := room - 1 - Method.StringWidth(before)
+	after := truncate(string(rest), max(left, 0))
+	own := func(s string) string { return cardLine(s, false, core.Links{}) } // the operator's own words
+	return own(before) + styled(cursorStyle, own(under)) + own(after)
 }

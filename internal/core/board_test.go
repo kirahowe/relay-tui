@@ -257,7 +257,7 @@ func TestTrackerCellCycles(t *testing.T) {
 
 func TestAddSendsTheTypedText(t *testing.T) {
 	s := onBoard(tracker(30, 30))
-	s, _ = boardKeys(s, PaneEnter, PaneAddColumn)
+	s, _ = boardKeys(s, PaneEnter, PaneAddColumn, PaneEnter)
 	if in := s.Board.Input; in == nil || in.Op.Op != "add_column" {
 		t.Fatalf("input %+v", s.Board.Input)
 	}
@@ -277,7 +277,7 @@ func TestAddSendsTheTypedText(t *testing.T) {
 // it rather than overwrite the newer text.
 func TestEditCarriesTheRevItStartedFrom(t *testing.T) {
 	s := onBoard(checklist(10, 15, false))
-	s, _ = boardKeys(s, PaneEnter, PaneDown, PaneEdit)
+	s, _ = boardKeys(s, PaneEnter, PaneDown, PaneEdit, PaneEnter)
 	in := s.Board.Input
 	if in == nil || in.Text != "step" || in.Op.Op != "edit" || *in.Op.Item != 1 {
 		t.Fatalf("input %+v", in)
@@ -297,7 +297,7 @@ func TestEditOfOutsideTextStartsEmpty(t *testing.T) {
 	c := checklist(10, 10, false)
 	c.Title.Outsider = true
 	s := onBoard(c)
-	s, _ = boardKeys(s, PaneEnter, PaneEdit)
+	s, _ = boardKeys(s, PaneEnter, PaneEdit, PaneEnter)
 	if in := s.Board.Input; in == nil || in.Text != "" || in.Op.Op != "retitle" {
 		t.Fatalf("input %+v", in)
 	}
@@ -310,7 +310,7 @@ func TestEditOfOutsideTextStartsEmpty(t *testing.T) {
 
 func TestUnchangedEditIsNotSent(t *testing.T) {
 	s := onBoard(checklist(10, 10, false))
-	s, fx := boardKeys(s, PaneEnter, PaneEdit, PaneEnter)
+	s, fx := boardKeys(s, PaneEnter, PaneEdit, PaneEnter, PaneEnter)
 	if len(effectsOf[SendCardOp](fx)) != 0 || s.Board.Message != "Unchanged." {
 		t.Fatalf("%v %q", fx, s.Board.Message)
 	}
@@ -353,7 +353,7 @@ func TestOpenCardLeavingTheBoardClosesIt(t *testing.T) {
 	if b := g.Board; b.Detail || b.Input != nil || len(b.cards) != 0 || b.Message == "" {
 		t.Fatalf("%+v", b)
 	}
-	s, _ = feedS(s, KeyPressed{At: t0}, key(t0, PaneEdit))
+	s, _ = feedS(s, KeyPressed{At: t0}, key(t0, PaneEdit), key(t0, PaneEnter))
 	s = typeText(s, "happy")
 	s, _ = ReduceSingle(s, CardsChanged{At: t0, Cards: []Card{gone}})
 	b := s.Board
@@ -373,7 +373,7 @@ func TestOpenCardLeavingTheBoardClosesIt(t *testing.T) {
 // do nothing while the pane is not focused.
 func TestInputTakesEveryKey(t *testing.T) {
 	s := onBoard(checklist(10, 10, false))
-	s, _ = boardKeys(s, PaneEnter, PaneAdd)
+	s, _ = boardKeys(s, PaneEnter, PaneAdd, PaneEnter)
 	s, fx := boardKeys(s, PaneMark, PaneArchive, PaneDown)
 	if len(fx) != 0 || s.Board.Input == nil {
 		t.Fatalf("a key escaped the input: %v", fx)
@@ -395,7 +395,7 @@ func TestNoteOffersOnlyItsTitle(t *testing.T) {
 	if len(fx) != 0 || s.Board.Input != nil {
 		t.Fatalf("%v", fx)
 	}
-	s, _ = boardKeys(s, PaneEdit)
+	s, _ = boardKeys(s, PaneEdit, PaneEnter)
 	if in := s.Board.Input; in == nil || in.Op.Op != "retitle" {
 		t.Fatalf("input %+v", in)
 	}
@@ -429,7 +429,7 @@ func TestArchivingAnOpenCardSaysSo(t *testing.T) {
 // on purpose.
 func TestRefusalGivesTheTypedTextBack(t *testing.T) {
 	s := onBoard(checklist(10, 15, false))
-	s, _ = boardKeys(s, PaneEnter, PaneDown, PaneEdit)
+	s, _ = boardKeys(s, PaneEnter, PaneDown, PaneEdit, PaneEnter)
 	s = typeText(s, " mine")
 	s, _ = boardKeys(s, PaneEnter)
 	newer := checklist(10, 16, false)
@@ -452,7 +452,7 @@ func TestRefusalGivesTheTypedTextBack(t *testing.T) {
 
 	// An add refused for its length comes back too.
 	s = onBoard(checklist(10, 10))
-	s, _ = boardKeys(s, PaneEnter, PaneAdd)
+	s, _ = boardKeys(s, PaneEnter, PaneAdd, PaneEnter)
 	s = typeText(s, "yyy")
 	s, _ = boardKeys(s, PaneEnter)
 	s, _ = ReduceSingle(s, CardOpDone{At: t0, CardID: 10, Err: "An item is at most 200 characters."})
@@ -470,7 +470,7 @@ func TestRefusalGivesTheTypedTextBack(t *testing.T) {
 
 	// An input the operator opened meanwhile is not replaced.
 	s = onBoard(checklist(10, 10), checklist(20, 20))
-	s, _ = boardKeys(s, PaneEnter, PaneAdd)
+	s, _ = boardKeys(s, PaneEnter, PaneAdd, PaneEnter)
 	s = typeText(s, "first")
 	s, _ = boardKeys(s, PaneEnter, PaneEsc, PaneDown, PaneArchive)
 	s, _ = ReduceSingle(s, CardOpDone{At: t0, CardID: 10, Err: "no"})
@@ -494,7 +494,7 @@ func TestBusyNoticeGoesWhenTheOpIsDone(t *testing.T) {
 
 func TestCtrlXKeepsTheTypedText(t *testing.T) {
 	s := onBoard(checklist(10, 10))
-	s, _ = boardKeys(s, PaneEnter, PaneAdd)
+	s, _ = boardKeys(s, PaneEnter, PaneAdd, PaneEnter)
 	s = typeText(s, "half")
 	s, _ = boardKeys(s, PaneToggle, PaneToggle)
 	if in := s.Board.Input; in == nil || in.Text != "half" {
@@ -563,7 +563,7 @@ func TestSelectionOnAGoneElementSaysSo(t *testing.T) {
 // closes the input it reopened.
 func TestRefusalGoesOnSuccessOrEsc(t *testing.T) {
 	s := onBoard(checklist(10, 10))
-	s, _ = boardKeys(s, PaneEnter, PaneAdd)
+	s, _ = boardKeys(s, PaneEnter, PaneAdd, PaneEnter)
 	s = typeText(s, "yyy")
 	s, _ = boardKeys(s, PaneEnter)
 	s, _ = ReduceSingle(s, CardOpDone{At: t0, CardID: 10, Err: "too long"})
@@ -577,7 +577,7 @@ func TestRefusalGoesOnSuccessOrEsc(t *testing.T) {
 		t.Fatalf("refusal stayed after success: %q %q", b.Message, b.Failure)
 	}
 
-	s, _ = boardKeys(s, PaneAdd)
+	s, _ = boardKeys(s, PaneAdd, PaneEnter)
 	s = typeText(s, "zzz")
 	s, _ = boardKeys(s, PaneEnter)
 	s, _ = ReduceSingle(s, CardOpDone{At: t0, CardID: 10, Err: "too long"})
@@ -595,7 +595,7 @@ func TestRefusalGoesOnSuccessOrEsc(t *testing.T) {
 // input closes; once the operator has typed, it stays, with its text.
 func TestRefusalGoesWhenTheCardLeaves(t *testing.T) {
 	s := onBoard(checklist(10, 10))
-	s, _ = boardKeys(s, PaneEnter, PaneAdd)
+	s, _ = boardKeys(s, PaneEnter, PaneAdd, PaneEnter)
 	s = typeText(s, "yyy")
 	s, _ = boardKeys(s, PaneEnter)
 	s, _ = ReduceSingle(s, CardOpDone{At: t0, CardID: 10, Err: "too long"})
@@ -620,7 +620,7 @@ func TestListOffersOnlyRetitle(t *testing.T) {
 	if len(fx) != 0 || s.Board.Input != nil {
 		t.Fatalf("a list key opened %+v (%v)", s.Board.Input, fx)
 	}
-	s, _ = boardKeys(s, PaneEdit)
+	s, _ = boardKeys(s, PaneEdit, PaneEnter)
 	if in := s.Board.Input; in == nil || in.Op.Op != "retitle" {
 		t.Fatalf("input %+v", in)
 	}
@@ -868,7 +868,7 @@ func TestAddAndEditSendNothingOnAnInput(t *testing.T) {
 
 func TestERetitlesASurfaceCardFromItsTitleLine(t *testing.T) {
 	s := onBoard(surfaceCard(t, 10, 10, box{"/a", "Tent", false}))
-	s, _ = boardKeys(s, PaneEnter, PaneEdit)
+	s, _ = boardKeys(s, PaneEnter, PaneEdit, PaneEnter)
 	if in := s.Board.Input; in == nil || in.Op.Op != "retitle" || in.Text != "Pack" {
 		t.Fatalf("input %+v", in)
 	}
@@ -1142,7 +1142,7 @@ func TestALateRefusalDoesNotCarryALineToAnotherCard(t *testing.T) {
 		for other, b := range kinds {
 			t.Run(refused+" refused while on a "+other, func(t *testing.T) {
 				s := onBoard(a(10), b(11))
-				s, _ = boardKeys(s, PaneEdit)
+				s, _ = boardKeys(s, PaneEdit, PaneEnter)
 				s = typeText(s, "!")
 				s, fx := boardKeys(s, PaneEnter)
 				if ops := effectsOf[SendCardOp](fx); len(ops) != 1 || ops[0].Op.Op != "retitle" || ops[0].Card != 10 {
@@ -1172,7 +1172,7 @@ func TestALateRefusalDoesNotCarryALineToAnotherCard(t *testing.T) {
 // where they put it: that line was chosen on this card.
 func TestARefusalOnTheOpenCardKeepsItsLine(t *testing.T) {
 	s := onBoard(checklist(10, 10, false, false, false), checklist(11, 11, false, false, false))
-	s, _ = boardKeys(s, PaneEnter, PaneTab, PaneTab, PaneEdit)
+	s, _ = boardKeys(s, PaneEnter, PaneTab, PaneTab, PaneEdit, PaneEnter)
 	s = typeText(s, "!")
 	s, _ = boardKeys(s, PaneEnter)
 	s, _ = ReduceSingle(s, CardOpDone{At: t0, CardID: 10, Err: "Card 10 was changed at rev 12, after rev 10."})
@@ -1557,7 +1557,7 @@ func TestSurfaceCursorAcrossEveryPath(t *testing.T) {
 				if s.Board.Detail && BoardLine(s.Board, c) != 0 {
 					break
 				}
-				s, _ = boardKeys(s, PaneEdit)
+				s, _ = boardKeys(s, PaneEdit, PaneEnter)
 				if s.Board.Input == nil {
 					break
 				}

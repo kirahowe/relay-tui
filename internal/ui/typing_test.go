@@ -193,9 +193,9 @@ func TestTheScreenSaysWhatTheKeysDo(t *testing.T) {
 	}
 }
 
-// typingStarters are the keys that may start typing: Enter, i, and the keys
-// of a card's one-line editor, which the operator presses to edit a line.
-var typingStarters = []string{"enter", "i", "e", "E", "a", "A"}
+// typingStarters are the keys that may start typing: Enter and i. No letter
+// opens an editor (relay#271).
+var typingStarters = []string{"enter", "i"}
 
 // typingLeavers are the keys that may end it: Esc, Tab and shift+tab, the
 // Enter that saves a field or sends an editor's line, and ctrl+c, which

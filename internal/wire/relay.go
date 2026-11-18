@@ -434,7 +434,7 @@ type rawPage struct {
 	Presses []rawPress `json:"presses"`
 }
 
-// rawPress is a press that relay says its owner has not finished.
+// rawPress is the latest press of a button, as relay says it stands.
 type rawPress struct {
 	Card      int64  `json:"card"`
 	Component string `json:"component"`
@@ -449,7 +449,7 @@ func pressList(raw []rawPress) []core.Press {
 	var out []core.Press
 	for _, p := range raw {
 		st := core.PressState(p.State)
-		if p.To == "" || (st != core.PressSent && st != core.PressWorking) {
+		if p.To == "" || (st != core.PressSent && st != core.PressWorking && st != core.PressDone) {
 			continue
 		}
 		since, _ := time.Parse(time.RFC3339Nano, p.Since)

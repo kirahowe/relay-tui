@@ -103,8 +103,10 @@ func ClassifyReadyInput(key, text string) (ReadyAction, string) {
 }
 
 // ClassifyEditor decides what a key press does while the board's
-// one-line input is open: enter sends, esc cancels, backspace deletes,
-// and a key that types text types it. It is pure.
+// one-line input is open: enter sends, esc cancels, backspace and delete
+// delete, the arrows, home and end (and ctrl+b, f, a, e) move the cursor in
+// the text, and a key that types text types it. The keys are the keymap's
+// KeysField rows. It is pure.
 func ClassifyEditor(key, text string) (PaneAction, string) {
 	switch key {
 	case "enter":
@@ -117,6 +119,16 @@ func ClassifyEditor(key, text string) (PaneAction, string) {
 		return PaneEsc, ""
 	case "backspace", "ctrl+h":
 		return PaneBackspace, ""
+	case "delete":
+		return PaneDelete, ""
+	case "left", "ctrl+b":
+		return PaneLeft, ""
+	case "right", "ctrl+f":
+		return PaneRight, ""
+	case "home", "ctrl+a":
+		return PaneTop, ""
+	case "end", "ctrl+e":
+		return PaneBottom, ""
 	}
 	if text != "" {
 		return PaneChar, text

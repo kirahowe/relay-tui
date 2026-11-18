@@ -753,11 +753,49 @@ func TestATextFieldBeingTypedInShowsTheEndOfItsText(t *testing.T) {
 		text := rapid.StringMatching(`[a-z0-9]{1,30}`).Draw(rt, "text") + " " + rapid.StringMatching(`[a-z0-9]{6,60}`).Draw(rt, "end")
 		s := surfaceOf(t, a2ui.RelayCatalogID,
 			`[{"id":"root","component":"TextField","label":`+strconv.Quote(label)+`,"value":{"@path":"/f"}}]`, `{"f":""}`)
-		rows, _, _ := surfaceRows(s, false, core.Links{}, width, &a2ui.Focus{ID: "root", Edit: &text})
+		rows, _, _ := surfaceRows(s, false, core.Links{}, width, &a2ui.Focus{ID: "root", Edit: &text, EditAt: len([]rune(text))})
 		plain := ansi.Strip(strings.Join(rows, "\n"))
 		tail := text[max(len(text)-6, 0):]
 		if !strings.Contains(plain, tail) {
 			rt.Fatalf("width %d: the end of %q is not on screen:\n%s", width, text, plain)
+		}
+		for _, r := range rows {
+			if w := ansi.StringWidth(r); w > width {
+				rt.Fatalf("a row is %d wide, past %d: %q", w, width, ansi.Strip(r))
+			}
+		}
+	})
+}
+
+// The cursor of a field being typed in is a cell of its own, in a style the
+// focused line's bar does not hide, wherever it is in the text and at any
+// width: the character under it (a space past the end) is what it is drawn on,
+// and no row is wider than the screen (relay#277).
+func TestAFieldsCursorIsAlwaysOnScreenAndDistinct(t *testing.T) {
+	rapid.Check(t, func(rt *rapid.T) {
+		width := rapid.IntRange(20, 120).Draw(rt, "width")
+		label := rapid.StringMatching(`[A-Za-z ()]{1,40}`).Draw(rt, "label")
+		text := rapid.StringMatching(`[a-z0-9 ]{0,90}`).Draw(rt, "text")
+		at := rapid.IntRange(0, len([]rune(text))).Draw(rt, "at")
+		s := surfaceOf(t, a2ui.RelayCatalogID,
+			`[{"id":"root","component":"TextField","label":`+strconv.Quote(label)+`,"value":{"@path":"/f"}}]`, `{"f":""}`)
+		rows, _, _ := surfaceRows(s, false, core.Links{}, width, &a2ui.Focus{ID: "root", Edit: &text, EditAt: at})
+		raw := strings.Join(rows, "\n")
+		on := "\x1b[0;1;4;7m"
+		i := strings.Index(raw, on)
+		if i < 0 {
+			rt.Fatalf("width %d at %d: no cursor cell in %q", width, at, text)
+		}
+		if strings.Count(raw, on) != 1 {
+			rt.Fatalf("more than one cursor cell: %q", raw)
+		}
+		cell, _, _ := strings.Cut(raw[i+len(on):], "\x1b")
+		want := " "
+		if rs := []rune(text); at < len(rs) {
+			want = string(rs[at])
+		}
+		if cell != want {
+			rt.Fatalf("width %d at %d of %q: the cursor is on %q, want %q", width, at, text, cell, want)
 		}
 		for _, r := range rows {
 			if w := ansi.StringWidth(r); w > width {
