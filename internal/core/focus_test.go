@@ -154,3 +154,29 @@ func TestAPageWhoseOwnerIsNotOnTheRosterHasNoChat(t *testing.T) {
 		t.Fatalf("i with the owner gone: chat %v notice %q, attaches %v", h.Chat, h.Notice, attachesIn(fx))
 	}
 }
+
+// With the chat beside the page it is a column of its own at the right:
+// right from the page reaches it and left comes back, while down and up
+// no longer do. Under the page it is down and up, as before.
+func TestTheChatBesideThePageIsReachedByRight(t *testing.T) {
+	beside := Layout{Pages: true, Chat: true, ChatBeside: true}
+	for _, c := range []struct {
+		l    Layout
+		from Box
+		d    Dir
+		to   Box
+		ok   bool
+	}{
+		{beside, BoxMain, DirRight, BoxChat, true},
+		{beside, BoxChat, DirLeft, BoxMain, true},
+		{beside, BoxMain, DirDown, BoxMain, false},
+		{beside, BoxChat, DirUp, BoxChat, false},
+		{Layout{Pages: true, Chat: true}, BoxMain, DirDown, BoxChat, true},
+		{Layout{Pages: true, Chat: true}, BoxChat, DirLeft, BoxPages, true},
+		{Layout{Pages: true, Chat: true}, BoxMain, DirRight, BoxMain, false},
+	} {
+		if to, ok := c.l.Neighbor(c.from, c.d); to != c.to || ok != c.ok {
+			t.Errorf("%+v from %v going %v: got %v %v, want %v %v", c.l, c.from, c.d, to, ok, c.to, c.ok)
+		}
+	}
+}

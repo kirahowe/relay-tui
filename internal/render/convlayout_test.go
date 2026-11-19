@@ -109,7 +109,6 @@ func TestPlanBottomKeepsTheInputAndCutsTheQueueToACount(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
 		nq := rapid.IntRange(0, 30).Draw(rt, "queued")
 		nn := rapid.IntRange(0, 4).Draw(rt, "notes")
-		nr := rapid.IntRange(0, 2).Draw(rt, "reply")
 		ni := rapid.IntRange(1, 10).Draw(rt, "input")
 		budget := rapid.IntRange(1, 25).Draw(rt, "budget")
 		above := rapid.IntRange(budget, 60).Draw(rt, "above")
@@ -122,10 +121,7 @@ func TestPlanBottomKeepsTheInputAndCutsTheQueueToACount(t *testing.T) {
 		}
 		input := rows("in", ni)
 		input[ni-1] = "LAST"
-		spec := bottomSpec{Queue: rows("q", nq), Notes: rows("note", nn), Reply: rows("reply", nr), Input: input}
-		if nr > 0 {
-			spec.ReplyCut = "cut"
-		}
+		spec := bottomSpec{Queue: rows("q", nq), Notes: rows("note", nn), Input: input}
 		if rapid.Bool().Draw(rt, "tint") {
 			spec.PadRow = "PAD"
 		}
@@ -194,7 +190,7 @@ func TestACutQueueSaysHowManyMoreThereAre(t *testing.T) {
 func TestAPageKeepsItsContentRowsUnderALongQueueAndDraft(t *testing.T) {
 	page := ownedGrants(t)
 	rapid.Check(t, func(rt *rapid.T) {
-		w := rapid.IntRange(80, 140).Draw(rt, "width")
+		w := rapid.IntRange(80, 129).Draw(rt, "width") // the chat is under the page
 		rows := rapid.IntRange(24, 40).Draw(rt, "rows")
 		queued := rapid.IntRange(0, 40).Draw(rt, "queued")
 		n := rapid.IntRange(1, max(rows/2-2, 1)).Draw(rt, "draft rows")
@@ -227,34 +223,40 @@ func TestAPageKeepsItsContentRowsUnderALongQueueAndDraft(t *testing.T) {
 	})
 }
 
-// replyTail is the last two lines of text, with no blank paragraph break
-// taking one of them (relay#334).
-func TestTheChatUnderAPageShowsTwoLinesOfTextNotABlankRow(t *testing.T) {
-	rapid.Check(t, func(rt *rapid.T) {
-		n := rapid.IntRange(0, 8).Draw(rt, "lines")
-		var rows []string
-		var text []string
-		for i := 0; i < n; i++ {
-			rows = append(rows, "line"+string(rune('a'+i)))
-			text = append(text, rows[len(rows)-1])
-			for range rapid.IntRange(0, 2).Draw(rt, "blanks") {
-				rows = append(rows, "")
-			}
-		}
-		got, cut := replyTail(rows)
-		want := text[max(len(text)-miniTextLines, 0):]
-		if !slices.Equal(got, want) || cut != (len(text) > miniTextLines) {
-			rt.Fatalf("rows %q: tail %q cut %v, want %q", rows, got, cut, want)
-		}
-	})
-	got := ansi.Strip(strings.Join(column(screenRows(ownedGrants(t), "", 80, 24), 80), "\n"))
-	for _, want := range []string{"And Draft files.", "And a third thing to read.", "… pgup opens the whole conversation"} {
+// Under a page that leaves no room beside it, the chat shows the latest
+// exchange: your last message and the whole reply after it, when it fits in
+// a third of the height (decision 13).
+func TestTheChatUnderAPageShowsTheLatestExchange(t *testing.T) {
+	got := ansi.Strip(strings.Join(column(screenRows(ownedGrants(t), "", 80, 40), 80), "\n"))
+	for _, want := range []string{"add fields", "I added Submission URL.", "And Draft files.", "And a third thing to read."} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q missing:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "Submission URL") {
-		t.Errorf("a third line of the reply shows:\n%s", got)
+}
+
+// Beside a page the chat is the owner's whole conversation, the full height
+// of the main area, at the right of the page; the page keeps its own box.
+func TestTheChatSitsBesideAPageWhereThereIsWidth(t *testing.T) {
+	h := ownedGrants(t)
+	for _, w := range []int{130, 160, 200} {
+		if !ChatBeside(h, w) {
+			t.Fatalf("%d wide: the chat is not beside the page", w)
+		}
+		rows := strings.Split(ansi.Strip(HubView(h, "", "", t0, w, 30).Content), "\n")
+		head := rows[1]
+		if !strings.Contains(head, "Grants") || !strings.Contains(head, "Dev") || strings.Index(head, "Dev") < strings.Index(head, "Grants") {
+			t.Errorf("%d wide: the page and the chat are not side by side: %q", w, head)
+		}
+		joined := strings.Join(rows, "\n")
+		for _, want := range []string{"What is on today?", "And a third thing to read."} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("%d wide: %q missing from the chat:\n%s", w, want, joined)
+			}
+		}
+	}
+	if ChatBeside(h, 120) {
+		t.Errorf("120 wide: beside, with no room for both")
 	}
 }
 
@@ -264,20 +266,23 @@ func TestTheChatUnderAPageShowsTwoLinesOfTextNotABlankRow(t *testing.T) {
 func TestTheInputBlockIsPaddedWhereHeightAllows(t *testing.T) {
 	SetTerminalColors(color.RGBA{0x1d, 0x1f, 0x23, 0xff}, color.RGBA{0xc8, 0xcc, 0xd4, 0xff})
 	defer SetTerminalColors(nil, nil)
-	padded := func(h core.Hub, rows int) bool {
-		f := HubView(h, "", "", t0, 100, rows)
+	padded := func(h core.Hub, w, rows int) bool {
+		f := HubView(h, "", "", t0, w, rows)
 		lines := strings.Split(f.Content, "\n")
 		blankTint := func(i int) bool {
-			main := string([]rune(ansi.Strip(lines[i]))[SidebarWidth(100):])
+			main := string([]rune(ansi.Strip(lines[i]))[SidebarWidth(w):])
 			return strings.Contains(lines[i], "48;2;") && strings.Trim(main, "│║ ") == ""
 		}
 		return blankTint(f.InputY-1) && blankTint(f.InputY+1)
 	}
+	// Under a page the chat is beside it here: under it, a third of the
+	// height never leaves the room.
 	for name, h := range map[string]core.Hub{"conversation": hubFixture(), "page": ownedGrants(t)} {
-		if padded(h, 24) {
+		w := map[string]int{"conversation": 100, "page": 160}[name]
+		if padded(h, w, 24) {
 			t.Errorf("%s: padded at 24 rows", name)
 		}
-		if !padded(h, 40) {
+		if !padded(h, w, 40) {
 			t.Errorf("%s: not padded at 40 rows", name)
 		}
 	}

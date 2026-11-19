@@ -13,9 +13,9 @@ import (
 // Across the top border, the embedded-chat note is kept whole and the title
 // is cut instead; the title is kept whole before the turn count and the
 // "N more". Down the panel, what gives way first is the input block's
-// padding, then the queue (cut to a count), then the notes, then the lines of
-// the owner's reply, and last the draft's top rows. Under a page the page
-// above keeps pageMinRows of content whatever the rest holds.
+// padding, then the queue (cut to a count), then the notes, and last the
+// draft's top rows. Under a page the page above keeps pageMinRows of content
+// whatever the chat under it holds (stackedChatHeight).
 
 const (
 	// pageMinRows is how many content rows the page keeps above the chat.
@@ -24,9 +24,6 @@ const (
 	// with the input block's two padding rows added, or the padding is left
 	// out: at the least size (80x24) there are not that many.
 	padKeepRows = 18
-	// miniTextLines is how many lines of the owner's latest reply show under
-	// a page.
-	miniTextLines = 2
 )
 
 // topPart is one part of the top border's right side. Must says it is kept
@@ -98,14 +95,11 @@ func maxRank(parts []topPart) int {
 
 // bottomSpec is what wants room under the conversation or the page, as rows
 // already drawn at the panel's width: the queued messages, the notes (a
-// notice, what became of a press, a question), the owner's reply under a
-// page with the line that says it is cut, and the input block without its
-// padding. PadRow is the padding row, or "" when the terminal has no tint to
+// notice, what became of a press, a question) and the input block without
+// its padding. PadRow is the padding row, or "" when the terminal has no tint to
 // draw it with.
 type bottomSpec struct {
-	Queue, Notes, Reply []string
-	ReplyCut            string
-	Input               []string
+	Queue, Notes, Input []string
 	PadRow              string
 }
 
@@ -113,8 +107,7 @@ type bottomSpec struct {
 // the first row of the input among them (-1 with no input). budget is how
 // many rows they may take and above how many rows the part over them has
 // with none: what is left of it for the padding. The input is kept before
-// anything else, a tall draft giving up its top rows; then the owner's reply
-// lines, the notes, the queue (cut to a count) and last, if nothing else is
+// anything else, a tall draft giving up its top rows; then the notes, the queue (cut to a count) and last, if nothing else is
 // cut and what is above keeps padKeepRows, the input block's padding.
 func planBottom(s bottomSpec, budget, above int) ([]string, int) {
 	left := max(budget, 0)
@@ -124,17 +117,6 @@ func planBottom(s bottomSpec, budget, above int) ([]string, int) {
 	}
 	left -= len(in)
 	cut := len(in) < len(s.Input)
-
-	reply := s.Reply
-	if len(reply) > left {
-		reply, cut = reply[len(reply)-left:], true
-	}
-	left -= len(reply)
-	var replyCut []string
-	if s.ReplyCut != "" && len(reply) > 0 && left > 0 {
-		replyCut = []string{s.ReplyCut}
-		left--
-	}
 
 	notes := s.Notes
 	if len(notes) > left {
@@ -157,7 +139,7 @@ func planBottom(s bottomSpec, budget, above int) ([]string, int) {
 
 	pad := s.PadRow != "" && len(in) > 0 && !cut && left >= 2
 	if pad {
-		n := len(queue) + len(replyCut) + len(reply) + len(notes) + len(in) + 2
+		n := len(queue) + len(notes) + len(in) + 2
 		pad = above-n >= padKeepRows
 	}
 	// With the padding there is room for a plain blank row too, between
@@ -165,14 +147,12 @@ func planBottom(s bottomSpec, budget, above int) ([]string, int) {
 	// under the reply (decision 12).
 	gap := pad && left >= 3
 	if gap {
-		n := len(queue) + len(replyCut) + len(reply) + len(notes) + len(in) + 3
+		n := len(queue) + len(notes) + len(in) + 3
 		gap = above-n >= padKeepRows
 	}
 	var rows []string
 	rows = append(rows, queue...)
 	rows = append(rows, notes...)
-	rows = append(rows, replyCut...)
-	rows = append(rows, reply...)
 	at := -1
 	if gap {
 		rows = append(rows, "")
@@ -188,20 +168,4 @@ func planBottom(s bottomSpec, budget, above int) ([]string, int) {
 		rows = append(rows, s.PadRow)
 	}
 	return rows, at
-}
-
-// replyTail is the end of the owner's latest turn, as rows already drawn: the
-// last miniTextLines rows that have text, in order, without the blank rows
-// between paragraphs, and whether earlier text was left out.
-func replyTail(rows []string) (tail []string, cut bool) {
-	var text []string
-	for _, r := range rows {
-		if strings.TrimSpace(ansiPlain(r)) != "" {
-			text = append(text, r)
-		}
-	}
-	if len(text) > miniTextLines {
-		return text[len(text)-miniTextLines:], true
-	}
-	return text, false
 }

@@ -70,6 +70,10 @@ type Layout struct {
 	// talk to. A role's conversation has no Chat box; its input is part of
 	// it.
 	Chat bool
+	// ChatBeside says the Chat box is at the right of the open page rather
+	// than under it. Where it is drawn is the client's to say (it depends on
+	// the screen), so the shell sets it on the hub (Hub.ChatBeside).
+	ChatBeside bool
 }
 
 // Has says box b is on screen.
@@ -86,7 +90,8 @@ func (l Layout) Has(b Box) bool {
 // Neighbor is the box next to from in direction d, by position, or false
 // at the edge. The sidebar is the left column (Roles over Pages) and the
 // conversation the right (Main over Chat); left from Chat is the Pages box
-// beside it, or Roles when there are no pages.
+// beside it, or Roles when there are no pages. With the chat beside the page
+// it is a third column: right from Main, and left back to it.
 func (l Layout) Neighbor(from Box, d Dir) (Box, bool) {
 	var to Box
 	switch from {
@@ -109,23 +114,23 @@ func (l Layout) Neighbor(from Box, d Dir) (Box, bool) {
 			return from, false
 		}
 	case BoxMain:
-		switch d {
-		case DirLeft:
+		switch {
+		case d == DirLeft:
 			to = BoxRoles
-		case DirDown:
+		case d == DirDown && !l.ChatBeside, d == DirRight && l.ChatBeside:
 			to = BoxChat
 		default:
 			return from, false
 		}
 	case BoxChat:
-		switch d {
-		case DirLeft:
+		switch {
+		case d == DirLeft && l.ChatBeside, d == DirUp && !l.ChatBeside:
+			to = BoxMain
+		case d == DirLeft:
 			to = BoxPages
 			if !l.Pages {
 				to = BoxRoles
 			}
-		case DirUp:
-			to = BoxMain
 		default:
 			return from, false
 		}

@@ -61,7 +61,7 @@ func (h Hub) EnterHint() string {
 		return h.paneEnterHint()
 	case SurfaceOuter:
 		if pl.Box == BoxChat { // only under a page
-			return "enter open chat"
+			return "enter type"
 		}
 		return "enter in"
 	}

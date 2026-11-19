@@ -146,9 +146,9 @@ func TestTheCursorFollowsAGrowingInput(t *testing.T) {
 	}
 }
 
-// Under a page the chat is a small box titled with the owner's name: up to
-// two lines of the reply, then the input. Its size is the same typing or
-// not, and so is the page above it.
+// Under a page with no room beside it the chat is a box titled with the
+// owner's name: the latest exchange, then the input. Its size is the same
+// typing or not, and so is the page above it.
 func TestTheChatUnderAPageKeepsItsSizeWhetherOrNotItIsTyped(t *testing.T) {
 	still := ownedGrants(t)
 	typing := hubStep(still, core.Type{At: t0})
@@ -173,11 +173,8 @@ func TestTheChatUnderAPageKeepsItsSizeWhetherOrNotItIsTyped(t *testing.T) {
 		}
 		chat := a[top(a) : len(a)-1]
 		joined := strings.Join(chat, "\n")
-		if !strings.Contains(joined, "… pgup opens the whole conversation") || !strings.Contains(joined, "And a third thing to read.") {
-			t.Errorf("%d wide: the cut reply is not marked:\n%s", w, joined)
-		}
-		if strings.Contains(joined, "Submission URL") {
-			t.Errorf("%d wide: more than two lines of the reply:\n%s", w, joined)
+		if !strings.Contains(joined, "And a third thing to read.") {
+			t.Errorf("%d wide: the end of the reply is not shown:\n%s", w, joined)
 		}
 		if in := chat[len(chat)-2]; !strings.HasPrefix(in, "│  › ") {
 			t.Errorf("%d wide: the input is not the last row of the box: %q", w, in)

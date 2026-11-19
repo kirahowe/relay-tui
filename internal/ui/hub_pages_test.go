@@ -118,13 +118,17 @@ func TestTheChatUnderAPageTalksToTheRoleRelaySaysKeepsIt(t *testing.T) {
 	if !strings.Contains(s, "Where each application stands.") {
 		t.Errorf("the page closed when a message was sent:\n%s", s)
 	}
-	// Esc stops typing and the keys are outside the chat; enter there, with
-	// the page open, opens the whole conversation with its owner.
+	// Esc stops typing and the keys are outside the chat; enter there types
+	// in it again, and the page stays (decision 13). The chat shows the
+	// owner's conversation under or beside the page.
 	h.keys("\x1b")
 	h.waitScreen("moving", contains("MOVING"))
 	h.keys("\r")
-	s = h.waitScreen("the whole conversation", func(s string) bool { return !strings.Contains(s, "Where each application stands.") })
-	if !strings.Contains(s, "hello from dev") {
-		t.Errorf("the owner's conversation did not open:\n%s", s)
+	s = h.waitScreen("typing again", contains("TYPING"))
+	if !strings.Contains(s, "Where each application stands.") {
+		t.Errorf("enter on the chat closed the page:\n%s", s)
+	}
+	if !strings.Contains(s, "echo: add a field") {
+		t.Errorf("the owner's reply is not in the chat:\n%s", s)
 	}
 }

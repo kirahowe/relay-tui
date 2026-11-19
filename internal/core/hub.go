@@ -76,6 +76,10 @@ type Conv struct {
 // Hub is the whole client state in hub mode: the app, which holds the
 // board, beside the roster and the conversations.
 type Hub struct {
+	// ChatBeside says the client draws the chat at the right of an open page
+	// rather than under it, which decides where the arrow keys move between
+	// them (Layout). The shell sets it from the screen before each event.
+	ChatBeside bool
 	// App is the connection's own state (see App): the board, there with
 	// or without a conversation, and the pane that shows it.
 	App App
@@ -288,9 +292,6 @@ type (
 	}
 	// ItemClose is esc on an open item.
 	ItemClose struct{ At time.Time }
-	// OpenConversation is pgup under an open page, or enter on the chat
-	// box under it: the whole conversation with the page's owner opens.
-	OpenConversation struct{ At time.Time }
 	// FocusStep is a key that moves the focus between the boxes, goes
 	// into one, or comes back out (see Step).
 	FocusStep struct {
@@ -321,7 +322,6 @@ func (e ConvMove) at() time.Time          { return e.At }
 func (e OpenReference) at() time.Time     { return e.At }
 func (e ItemScroll) at() time.Time        { return e.At }
 func (e ItemClose) at() time.Time         { return e.At }
-func (e OpenConversation) at() time.Time  { return e.At }
 func (e ListOpen) at() time.Time          { return e.At }
 func (e StartConversation) at() time.Time { return e.At }
 func (e AskEnd) at() time.Time            { return e.At }
@@ -584,12 +584,6 @@ func (r *hubReducer) apply(e Event) {
 		if st := r.focusedState(); st != nil {
 			st.Pane.Detail, st.Pane.Scroll = false, 0
 		}
-	case OpenConversation:
-		// pgup from the chat box under a page: the whole conversation opens,
-		// and typing, which was going on, goes on in it.
-		if h.App.Board.OpenPage() != nil {
-			r.openConversation(h.chatTyping(), e.At)
-		}
 	case Type:
 		r.startTyping(e.At)
 	case StopTyping:
@@ -665,6 +659,15 @@ func (r *hubReducer) apply(e Event) {
 		r.interrupt(e)
 	case EOF:
 		r.emit(Quit{}) // detach only; see interrupt
+	case TranscriptKey:
+		// Under a page the conversation on screen is the page owner's, in
+		// the chat: scrolling scrolls it there, and the page stays
+		// (decision 13).
+		if h.App.Board.OpenPage() != nil {
+			r.toChat(e)
+		} else {
+			r.toFocused(e)
+		}
 	default:
 		r.toFocused(e)
 	}
@@ -691,7 +694,8 @@ func (h Hub) Layout() Layout {
 		Pages: h.App.Board.Loaded && !h.App.Board.Unavailable && len(h.App.Board.Pages) > 0,
 		// Only under a page: on a role's conversation the input is the
 		// last thing in the conversation, not a box of its own.
-		Chat: h.App.Board.OpenPage() != nil && h.ChatRole() != "",
+		Chat:       h.App.Board.OpenPage() != nil && h.ChatRole() != "",
+		ChatBeside: h.ChatBeside,
 	}
 }
 
@@ -829,35 +833,12 @@ func (r *hubReducer) goTo(p Place, at time.Time) {
 func (r *hubReducer) focusStep(e FocusStep) {
 	h := &r.h
 	p, l := h.Place(), h.Layout()
-	if e.Intent == IntentEnter && p.Box == BoxChat && !p.In {
-		if h.App.Board.OpenPage() != nil {
-			r.openConversation(true, e.At)
-			return
-		}
-	}
 	if h.EndAsk && e.Intent != IntentNone {
 		return
 	}
 	r.goTo(Step(l, p, e.Intent), e.At)
 	if e.Intent == IntentEnter && h.Place().Box == BoxChat && h.Place().In {
 		r.ensureAttached(h.ChatRole(), false)
-	}
-}
-
-// openConversation opens the whole conversation with the page's owner, in
-// the main area: the page closes. Typing starts in it, or the keys are
-// inside it to scroll.
-func (r *hubReducer) openConversation(typing bool, at time.Time) {
-	h := &r.h
-	role := h.ChatRole()
-	if role == "" {
-		return
-	}
-	r.focus(role, true, at)
-	if typing {
-		r.goTo(Place{Box: BoxChat, In: true}, at)
-	} else {
-		r.goTo(Place{Box: BoxMain, In: true}, at)
 	}
 }
 

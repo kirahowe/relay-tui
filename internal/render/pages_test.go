@@ -241,9 +241,16 @@ func TestTheEmbeddedNoteIsNotDrawnAbovePage(t *testing.T) {
 	if plain := ansi.Strip(HubView(h, "", "", t0, 100, 30).Content); !strings.Contains(plain, EmbeddedNote) {
 		t.Fatalf("the note is missing over the conversation:\n%s", plain)
 	}
+	// Under a page it is on the chat's box, which is a conversation, and
+	// never on the page's.
 	h = openGrants(h)
-	if plain := ansi.Strip(HubView(h, "", "", t0, 100, 30).Content); strings.Contains(plain, EmbeddedNote) {
-		t.Fatalf("the note is over a page:\n%s", plain)
+	for _, w := range []int{100, 160} {
+		plain := ansi.Strip(HubView(h, "", "", t0, w, 30).Content)
+		for _, l := range strings.Split(plain, "\n") {
+			if strings.Contains(l, "Grants ") && strings.Contains(l, EmbeddedNote) && !strings.Contains(l, "Steward") {
+				t.Fatalf("%d wide: the note is over a page:\n%s", w, plain)
+			}
+		}
 	}
 }
 

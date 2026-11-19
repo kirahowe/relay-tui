@@ -53,6 +53,7 @@ func (m Model) updateHub(msg tea.Msg) (tea.Model, tea.Cmd) {
 			continue
 		}
 		var fx []core.Effect
+		m.hub.ChatBeside = render.ChatBeside(m.hub, m.width())
 		m.hub, fx = core.ReduceHub(m.hub, e)
 		for _, f := range fx {
 			m.hubEffect(f)
@@ -186,7 +187,6 @@ func (m *Model) archiveKey(k tea.KeyPressMsg, now time.Time) core.Event {
 // reads relay's data.
 func (m *Model) boxKey(st core.KeyState, k tea.KeyPressMsg, now time.Time) core.Event {
 	cmd, index := core.Classify(st, k.String())
-	underPage := m.hub.App.Board.OpenPage() != nil
 	if st == core.KeysConversation && m.focusedState().Pane.Detail {
 		// An item opened under a reply fills the main area: the keys
 		// read it, and esc closes it.
@@ -226,9 +226,6 @@ func (m *Model) boxKey(st core.KeyState, k tea.KeyPressMsg, now time.Time) core.
 		}
 		return m.scroll(map[core.Cmd]core.TranscriptAction{core.CmdTop: core.TranscriptTop, core.CmdBottom: core.TranscriptBottom}[cmd], now)
 	case core.CmdPageUp, core.CmdPageDown:
-		if underPage && cmd == core.CmdPageUp {
-			return core.OpenConversation{At: now}
-		}
 		return m.scroll(map[core.Cmd]core.TranscriptAction{core.CmdPageUp: core.TranscriptPageUp, core.CmdPageDown: core.TranscriptPageDown}[cmd], now)
 	case core.CmdType:
 		return core.Type{At: now}
@@ -378,12 +375,9 @@ func (m *Model) typingKey(k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.C
 }
 
 // pageScroll is the event for pgup or pgdown while typing, which scroll
-// the conversation: under an open page, pgup opens the whole conversation.
+// the conversation on screen: under an open page, the chat with its owner.
 func (m *Model) pageScroll(cmd core.Cmd, now time.Time) core.Event {
 	if cmd == core.CmdPageUp {
-		if m.hub.App.Board.OpenPage() != nil {
-			return core.OpenConversation{At: now}
-		}
 		return m.scroll(core.TranscriptPageUp, now)
 	}
 	return m.scroll(core.TranscriptPageDown, now)

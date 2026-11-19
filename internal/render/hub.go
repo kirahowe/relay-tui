@@ -19,10 +19,36 @@ func SidebarWidth(width int) int { return min(max(width/4, 22), 30) }
 // and the workspace pane when there is room for it.
 func HubMainWidth(width int) int { return width - SidebarWidth(width) }
 
-// hubColumns is how wide the main area is: the page or the conversation,
-// and the chat under it. There is no pane beside it: a page is drawn in the
-// main area, and what a reply cites is listed under the reply.
-func hubColumns(h core.Hub, width int) (conv, pane int) { return HubMainWidth(width), 0 }
+// Under an open page the chat is the page owner's whole conversation. Where
+// the main area is wide enough it sits beside the page, at the right, the
+// full height; otherwise it is under the page, sized by the latest exchange
+// up to a third of the height (decision 13, amended after Kira tried it).
+const (
+	// besideMain is the main area's width from which the chat sits beside
+	// the page.
+	besideMain = 100
+	// chatMinCols is the least width of the chat beside a page.
+	chatMinCols = 44
+)
+
+// ChatBeside says the chat sits beside the open page: there is a page, a
+// role to talk to under it, and the width for both.
+func ChatBeside(h core.Hub, width int) bool {
+	return h.App.Board.OpenPage() != nil && h.ChatRole() != "" && HubMainWidth(width) >= besideMain
+}
+
+// hubColumns is how wide the main area's columns are: the page or the
+// conversation, and the chat. Beside a page the chat takes two fifths;
+// otherwise both are the whole main area, the chat being under the page or
+// part of the conversation. What a reply cites is listed under the reply.
+func hubColumns(h core.Hub, width int) (main, chat int) {
+	m := HubMainWidth(width)
+	if ChatBeside(h, width) {
+		c := max(m*2/5, chatMinCols)
+		return m - c, c
+	}
+	return m, m
+}
 
 // HubFrame is the whole screen in hub mode. Max is how far the
 // conversation can scroll and Page how many lines a page key moves;
@@ -167,7 +193,7 @@ func window(rows []string, per, sel, room int) []string {
 // width: the text area must be the box's inside, or text typed past it
 // would be out of sight.
 func HubInputWidth(h core.Hub, width int) int {
-	cw, _ := hubColumns(h, width)
+	_, cw := hubColumns(h, width)
 	// The text area has a prompt mark of its own, two columns, and the
 	// block it is drawn in leads with a space before it.
 	return max(framed(cw)-1, 1)
@@ -294,26 +320,17 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	// What wants room under the conversation or the page.
 	spec, showInput, active := hubBottom(h, s, surf, input, now, width, title)
 
-	// The room. A conversation keeps a row above its input. Under a page the
-	// page keeps pageMinRows of content, and the chat gives up rows first.
-	above, budget := height, max(height-1, 1)
-	if !merged {
-		above = height - 2
-		budget = max(above-pageMinRows, 1)
+	// The room. A conversation keeps a row above its input. An open page
+	// has all of height: its chat is a box of its own (chatPanel), sized by
+	// panels before the page is drawn.
+	var bottom []string
+	inputAt, room := -1, max(height, 0)
+	if merged {
+		bottom, inputAt = planBottom(spec, max(height-1, 1), height)
+		room = max(height-len(bottom), 0)
+	} else {
+		showInput = false
 	}
-	bottom, inputAt := planBottom(spec, budget, above)
-	free := above - len(bottom)
-	if page != nil && h.App.PaneFocus && showInput {
-		// The pane covers the conversation and needs room for its question: a
-		// question is read whole before a key can answer it, so the chat
-		// gives up more rows, down to the input's last one.
-		need := paneNeed(withPressNames(h), s, now, width)
-		if free < need {
-			bottom, inputAt = planBottom(spec, max(len(bottom)-(need-free), 1), above)
-			free = above - len(bottom)
-		}
-	}
-	room := max(free, 0)
 
 	// The conversation, or what covers it.
 	scroll := 0
@@ -419,9 +436,6 @@ func hubBottom(h core.Hub, s core.State, surf core.Surface, input string, now ti
 		if typing {
 			active = core.SurfaceInput
 		}
-		if page != nil {
-			spec.Reply, spec.ReplyCut = miniReply(h, width, now)
-		}
 		spec.Input = inputBlock(strings.Split(input, "\n"), width, typing, h.OnInput())
 		spec.PadRow = inputPad(width)
 		showInput = true
@@ -481,41 +495,6 @@ func chatName(h core.Hub) string {
 		return roleName(*r)
 	}
 	return paneLine(h.ChatRole(), true)
-}
-
-// latestTurn is what the conversation holds since the operator last spoke:
-// the owner's tool calls, thinking and reply, in order.
-func latestTurn(s core.State) []core.Entry {
-	from := 0
-	for i := len(s.Entries) - 1; i >= 0; i-- {
-		if s.Entries[i].Kind == core.User {
-			from = i + 1
-			break
-		}
-	}
-	return s.Entries[from:]
-}
-
-// miniReply is the end of the page owner's latest turn, the last two lines
-// of text it has (never a blank row between paragraphs), drawn as the
-// conversation draws it: ctrl+t and ctrl+o show the tool calls and the
-// thinking in full, here as there. cut is the line that says there is more,
-// or "" when nothing was left out.
-func miniReply(h core.Hub, width int, now time.Time) (rows []string, cut string) {
-	c := h.ConvOf(h.ChatRole())
-	if c == nil {
-		return []string{styled(faint, truncate("no conversation with "+chatName(h)+" yet · type to start one", width))}, ""
-	}
-	es := latestTurn(c.State)
-	if len(es) == 0 {
-		return []string{styled(faint, truncate("nothing from "+chatName(h)+" yet", width))}, ""
-	}
-	ex := expand{tools: c.State.Transcript.Tools, thinking: c.State.Transcript.Thinking}
-	rows, more := replyTail(entriesAs(nil, es, ex, h.App.Links, width, now))
-	if more {
-		cut = styled(faint, truncate("… pgup opens the whole conversation", width))
-	}
-	return rows, cut
 }
 
 // citedBelow is what the latest reply cites and what a tool showed, listed
@@ -636,29 +615,19 @@ func panels(h core.Hub, input, hint string, now time.Time, width, height int, he
 	cw, _ := hubColumns(h, width)
 	surf := core.HubSurface(h)
 
-	f := hubConv(h, input, hint, now, framed(cw), mid-2, help)
+	var f HubFrame
 	box := h.Place().Box
 	var main []string
-	chatH := 0
-	if f.merged {
+	if h.App.Board.OpenPage() != nil {
+		f, main = pageWithChat(h, input, hint, now, width, mid, help)
+	} else {
+		f = hubConv(h, input, hint, now, framed(cw), mid-2, help)
 		// A role's conversation is one box, as core has it: the input is the
 		// last thing in it, and the hints are in its bottom border.
 		focus := box == core.BoxMain
 		lines := append(strings.Split(f.Content, "\n"), f.bottom...)
 		main = hubBox(boxTitle(f.title, focus), f.right, f.foot, lines, cw, mid, focus)
 		f.InputY = 1 + 1 + f.room + f.inputAt // the top bar, the panel's border
-	} else {
-		// Under a page the chat is a small box of its own, titled with the
-		// owner's name. Its size does not depend on whether it has the keys.
-		chatH = min(len(f.bottom)+2, max(mid-2, 2))
-		mainH := mid - chatH
-		main = hubBox(boxTitle(f.title, box == core.BoxMain), f.right, "", strings.Split(f.Content, "\n"), cw, mainH, box == core.BoxMain)
-		chatTitle := "Chat"
-		if h.ChatRole() != "" {
-			chatTitle = f.chatTitle
-		}
-		main = append(main, hubBox(boxTitle(chatTitle, box == core.BoxChat), "", f.foot, f.bottom, cw, chatH, box == core.BoxChat)...)
-		f.InputY = 1 + mainH + 1 + f.inputAt // the top bar, the main panel, the chat panel's border
 	}
 	side := sidebarPanels(h, now, sw, mid)
 

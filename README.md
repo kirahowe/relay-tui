@@ -87,8 +87,9 @@ whole right side:
     Roles | Conversation
     Pages |
 
-Roles and Pages are the sidebar. Chat is the small box under an open page
-that talks to the page's owner, and it exists only there. On a role's
+Roles and Pages are the sidebar. Chat is the box that talks to an open
+page's owner, and it exists only while a page is open: at the right of the
+page when the screen is wide enough, otherwise under it. On a role's
 conversation there is no Chat box: the input is the last item inside the
 conversation's box, after its messages. j and k move through them, down
 past the last line reaches the input, Enter or `i` there starts typing,
@@ -149,15 +150,22 @@ there, also while an item is open under a reply: a long role name is cut
 instead.
 Under an open page the Chat box, titled with the owner's name, talks to the role
 relay says keeps the page (the board's is the main role; a page relay
-gives no owner has no one to talk to under it), and shows up to two lines of
-text of that role's latest reply above the input, with "… pgup opens the
-whole conversation" when it is cut. It is the same size whether you are
-typing in it or not, so the page above never moves, and it is drawn faint
-when you are not typing. The page above it always keeps at least eight rows
-of its own: a long queue of messages waiting is cut to "… N more queued"
-before the page loses a row. Enter on the Chat box with the
-keys outside it, or pgup, opens the whole conversation with that role in
-the main area. Each role keeps its own draft.
+gives no owner has no one to talk to under it). It shows that role's
+conversation, your messages and its replies, with the input as the last
+thing in it, and the page stays on screen while you type there. Where the
+screen is wide enough (a main area of 100 columns, so about 130 with the
+sidebar), the chat sits at the right of the page, the full height: l or →
+from the page reaches it, and h or ← comes back. Otherwise it is under the
+page, j and k between them, and shows your last message and the reply
+after it, up to a third of the height. Its size follows that exchange,
+never whether you are typing, so the page above doesn't move, and it is
+drawn faint when you are not typing. The page above it always keeps at
+least eight rows of its own: a long queue of messages waiting is cut to
+"… N more queued", and a tall draft gives up its top rows, before the page
+loses a row. Enter on the Chat box, or `i`, types in it; shift+↑ and
+shift+↓ (or pgup, pgdown and the wheel) scroll it in place. Choosing a role
+from Roles shows its whole conversation in the main area, and the page
+closes. Each role keeps its own draft.
 
 Every table below is the keymap in `internal/core/keymap.go`: the help
 screen, the row of hints, these tables and the classifiers all read it.
