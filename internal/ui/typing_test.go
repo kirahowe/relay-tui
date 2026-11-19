@@ -162,9 +162,9 @@ func TestEnterOnARoleOpensItWithoutTyping(t *testing.T) {
 	}
 }
 
-// The screen says what the keys do: the box typed in has a double border and
-// the mode row says what is typed into; the box with the keys is heavy, the
-// others quiet, and the hints are the box's.
+// The screen says what the keys do: the mode row says what is typed into,
+// every frame stays rounded and light whatever has the keys, and the hints
+// are the box's.
 func TestTheScreenSaysWhatTheKeysDo(t *testing.T) {
 	var ops []core.CardOp
 	m := formPage(t, &ops)
@@ -173,16 +173,18 @@ func TestTheScreenSaysWhatTheKeysDo(t *testing.T) {
 	if row := last(); !strings.Contains(row, "MOVING") || !strings.Contains(row, "Page:") {
 		t.Fatalf("moving on a page: %q", row)
 	}
-	if !strings.Contains(screen(), "┏") || strings.Contains(screen(), "╔") {
-		t.Fatalf("no heavy border for the box with the keys, or a double one while moving:\n%s", screen())
+	rounded := func() {
+		t.Helper()
+		if s := screen(); !strings.Contains(s, "╭") || strings.ContainsAny(s, "┏╔┃║━═") {
+			t.Fatalf("a frame is not the rounded light one:\n%s", s)
+		}
 	}
+	rounded()
 	m = update(m, key("j"), key("enter"))
 	if row := last(); !strings.Contains(row, "TYPING in Name") {
 		t.Fatalf("typing in a field: %q", row)
 	}
-	if !strings.Contains(screen(), "╔") {
-		t.Fatalf("no double border while typing:\n%s", screen())
-	}
+	rounded()
 	m = update(m, key("esc"), key("i"))
 	if row := last(); !strings.Contains(row, "TYPING to Steward") {
 		t.Fatalf("typing in the chat: %q", row)

@@ -10,62 +10,39 @@ import (
 // others are faint. Key hints are written key first, the key in the
 // accent colour and what it does faint.
 
+// boxTitle is a plain title for a box of the hub screen: bold while the box
+// has the keys.
+func boxTitle(title string, focus bool) string {
+	if focus && title != "" {
+		return styled(bold, title)
+	}
+	return title
+}
+
 // framed is the inside width of a panel width wide: a border and a space
 // on each side.
 func framed(width int) int { return max(width-4, 1) }
 
-// focusKind is how a box is drawn by what the keys do in it. The border
-// carries it by shape as well as by colour, so it shows on a terminal with
-// no colours, in a light or a dark theme: a quiet rounded frame when the
-// keys are elsewhere, a heavy frame when they are in the box moving, and a
-// double frame when they are typing in it.
-type focusKind int
-
-const (
-	focusNone focusKind = iota
-	focusMoving
-	focusTyping
-)
-
-// frameGlyphs are the characters of a frame: its corners, and the rules
-// and bars of its sides.
-type frameGlyphs struct{ tl, tr, bl, br, h, v string }
-
-func glyphsOf(k focusKind) frameGlyphs {
-	switch k {
-	case focusMoving:
-		return frameGlyphs{"┏", "┓", "┗", "┛", "━", "┃"}
-	case focusTyping:
-		return frameGlyphs{"╔", "╗", "╚", "╝", "═", "║"}
-	}
-	return frameGlyphs{"╭", "╮", "╰", "╯", "─", "│"}
-}
+// Every box is drawn the same way in every state: rounded corners and
+// light rules. The box that has the keys shows it by the accent colour on
+// its frame and a bold title, not by a heavier or double frame; that it is
+// typing in is said by the mode line and the cursor.
 
 // panel draws lines in a frame exactly width wide and height tall. title
 // and right sit in the top border, foot in the bottom one; all three are
-// styled already. Lines are cut or padded to the inside width, and there
-// are always height-2 of them, blank at the end. focus draws the frame in
-// the accent colour; the boxes of the screen use panelAs, which also
-// changes its shape.
+// styled already. Lines are cut or padded to the inside width, and there are
+// always height-2 of them, blank at the end. focus draws the frame in the
+// accent colour: the box that has the keys. The boxes of the hub screen
+// title themselves with boxTitle, which makes the title bold then too.
 func panel(title, right, foot string, lines []string, width, height int, focus bool) []string {
 	bc := faint
 	if focus {
 		bc = accent
 	}
-	return framed2(title, right, foot, lines, width, height, bc, glyphsOf(focusNone))
+	return framed2(title, right, foot, lines, width, height, bc)
 }
 
-// panelAs is panel for a box of the screen: its frame says, by colour and
-// by shape, whether the keys are outside it, in it moving, or typing in it.
-func panelAs(title, right, foot string, lines []string, width, height int, kind focusKind) []string {
-	bc := faint
-	if kind != focusNone {
-		bc = accent | bold
-	}
-	return framed2(title, right, foot, lines, width, height, bc, glyphsOf(kind))
-}
-
-func framed2(title, right, foot string, lines []string, width, height int, bc style, g frameGlyphs) []string {
+func framed2(title, right, foot string, lines []string, width, height int, bc style) []string {
 	if !boxed(width) || height < 2 {
 		out := make([]string, 0, height)
 		for i := 0; i < height; i++ {
@@ -78,18 +55,18 @@ func framed2(title, right, foot string, lines []string, width, height int, bc st
 		return out
 	}
 	inner := framed(width)
-	top := styled(bc, g.tl+g.h)
+	top := styled(bc, "╭─")
 	if title != "" {
 		top += " " + truncate(title, max(width-6, 1)) + " "
 	}
-	end := styled(bc, g.tr)
+	end := styled(bc, "╮")
 	if right != "" {
 		r := truncate(right, max(width-Method.StringWidth(top)-6, 0))
 		if r != "" {
-			end = " " + r + " " + styled(bc, g.h+g.tr)
+			end = " " + r + " " + styled(bc, "─╮")
 		}
 	}
-	out := []string{edge(top, end, bc, g.h, width)}
+	out := []string{edge(top, end, bc, "─", width)}
 	for i := 0; i < height-2; i++ {
 		l := ""
 		if i < len(lines) {
@@ -97,13 +74,13 @@ func framed2(title, right, foot string, lines []string, width, height int, bc st
 		}
 		l = truncate(l, inner)
 		l += strings.Repeat(" ", max(inner-Method.StringWidth(l), 0))
-		out = append(out, styled(bc, g.v)+" "+l+sgr(0)+" "+styled(bc, g.v))
+		out = append(out, styled(bc, "│")+" "+l+sgr(0)+" "+styled(bc, "│"))
 	}
-	bottom := styled(bc, g.bl)
+	bottom := styled(bc, "╰")
 	if foot != "" {
-		bottom = styled(bc, g.bl+g.h) + " " + truncate(foot, max(width-6, 1)) + " "
+		bottom = styled(bc, "╰─") + " " + truncate(foot, max(width-6, 1)) + " "
 	}
-	return append(out, edge(bottom, styled(bc, g.br), bc, g.h, width))
+	return append(out, edge(bottom, styled(bc, "╯"), bc, "─", width))
 }
 
 // edge fills a border row between left and right with the rule h in

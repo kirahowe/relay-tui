@@ -82,7 +82,10 @@ them:
     Pages | Chat
 
 Roles and Pages are the sidebar. Main is the open page, or the
-conversation when no page is open. Chat is the input under it. The keys
+conversation when no page is open. Chat is the input under an open page.
+On a role's conversation there is no separate Chat box: the input is the
+last thing inside the conversation's box, and Main and Chat are one box
+there (the keys still tell them apart: Enter or `i` types, Esc goes back). The keys
 work at two levels. At the outer level they choose between boxes: h, j, k
 and l, or the arrows, move to the box by position, Tab goes round them,
 and Enter goes into the one the keys are on. Inside a box they work on
@@ -106,13 +109,14 @@ to a box with the arrows never start it. j and k at the first or last
 line of a box stop there: they never carry the keys to another box, and
 leaving a box is Esc. While typing, every key you press is typed apart
 from the few below, and Esc or Tab leaves it (a send stays in it). You
-can always tell: the box you are typing in has a double border and a
-cursor, and the row at the bottom says `TYPING to Dev` or `TYPING in
-Name`, naming what is typed into. When you are not typing it says
+can always tell: there is a cursor, and the row at the bottom says
+`TYPING to Dev` or `TYPING in Name`, naming what is typed into. When you are not typing it says
 `MOVING` and the name of the box that has the keys, and the hints that
-follow are that box's (`Pages: jk move • enter open • esc out`). The
-box with the keys has a heavy border and the others a quiet one, so
-it shows in a light or dark terminal and with no colours at all. On a
+follow are that box's (`Pages: jk move • enter open • esc out`). Every
+box has rounded corners and a light frame, whatever has the keys. The box
+with the keys has its frame in the accent colour and its title in bold, and
+the others are faint, so where the keys are shows in a light or dark
+terminal; with no colours at all the row at the bottom still names the box. On a
 page the focused control has a `›` in front of it as well as a bar behind
 it.
 
@@ -126,10 +130,19 @@ what you go on typing is still typed.
 
 Enter on a role in the Roles box opens its conversation, inside it, and
 you are moving. Enter again, with nothing under a reply chosen, or `i`,
-starts typing to it. Under an open page the Chat box talks to the role
+starts typing to it. In a conversation the input sits where your next
+message will land, in the same tinted block a sent message has: it grows
+upward as you write more lines and the conversation scrolls above it, and
+the hints (`ready · shift+enter for a new line · ? keys`) are in the box's
+bottom border. When relay is not running as a service, the note that
+chats end when you close relay-tui is at the right of the top border.
+Under an open page the Chat box, titled with the owner's name, talks to the role
 relay says keeps the page (the board's is the main role; a page relay
-gives no owner has no one to talk to under it), and shows a few lines of
-that role's latest reply above the input. Enter on the Chat box with the
+gives no owner has no one to talk to under it), and shows up to two lines of
+that role's latest reply above the input, with "… pgup opens the whole
+conversation" when it is cut. It is the same size whether you are typing
+in it or not, so the page above never moves, and it is drawn faint when you
+are not typing. Enter on the Chat box with the
 keys outside it, or pgup, opens the whole conversation with that role in
 the main area. Each role keeps its own draft.
 
@@ -717,9 +730,9 @@ so nothing it would draw can be acted on unseen.
 The whole screen is drawn on the alternate screen, from state, as
 panels, each in a frame with its title in the top border: the roles and the
 pages, then the page or the conversation in focus with the chat under it.
-The panel that has the keys has a heavy frame in the accent colour (a
-double one while you are typing in it), and the role in focus sits on a
-tinted bar.
+Every frame is rounded and light. The panel that has the keys has its
+frame in the accent colour and its title in bold, and the role in focus
+sits on a tinted bar.
 A top row names relay, the role in focus and what the other roles want.
 A bottom row lists the keys for whatever has them, each key in the
 accent colour. Without `--open` relay-tui starts on the list, moving.

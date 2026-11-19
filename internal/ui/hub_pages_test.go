@@ -99,7 +99,7 @@ func TestTheChatUnderAPageTalksToTheRoleRelaySaysKeepsIt(t *testing.T) {
 	h.waitScreen("mail", contains("No conversation with Mail"))
 	h.keys("hj\rj\r") // the roles, the pages, in, down to Grants, open
 	s := h.waitScreen("the page with its owner's reply under it", contains("hello from dev"))
-	for _, want := range []string{"Where each application stands.", "Chat", "Dev"} {
+	for _, want := range []string{"Where each application stands.", "─ Dev ─"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("%q missing:\n%s", want, s)
 		}

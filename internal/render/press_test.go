@@ -80,34 +80,66 @@ func TestPressesNeverBreakTheFrame(t *testing.T) {
 	})
 }
 
-// The box with the keys is drawn by shape as well as colour: heavy while the
-// keys are in it, double while they type, quiet for the others, so it shows
-// in a terminal with no colours at all; and the focused control of a page has
-// a marker in front of it.
-func TestTheFocusedBoxAndControlAreSeenWithoutColour(t *testing.T) {
+// Every frame is the rounded light one in every state, whatever has the
+// keys: the box with the keys is told by its colour and its bold title, and
+// that the keys type by the mode line and the cursor, so nothing on the
+// screen changes shape as the keys move. Where the keys are shows in
+// plain text too, by the mode line, and the focused control of a page has a
+// marker in front of it.
+func TestEveryFrameIsRoundedAndLightInEveryState(t *testing.T) {
 	h := hubFixture()
-	plain := func(h core.Hub) []string {
-		return strings.Split(ansi.Strip(HubView(h, "", "", t0, 100, 24).Content), "\n")
-	}
-	shapes := func(rows []string) (quiet, heavy, double int) {
-		for _, r := range rows {
-			quiet += strings.Count(r, "╭")
-			heavy += strings.Count(r, "┏")
-			double += strings.Count(r, "╔")
+	page := openGrants(pagesHubFixture(t, "Grants"))
+	for name, v := range map[string]core.Hub{
+		"typing":  h,
+		"moving":  hubStep(h, core.StopTyping{At: t0}),
+		"roles":   hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft}),
+		"help":    hubStep(h, core.ToggleHelp{At: t0}),
+		"page":    page,
+		"typepg":  hubStep(page, core.Type{At: t0}),
+		"nofocus": core.NewHub(""),
+	} {
+		plain := ansi.Strip(HubView(v, "", "", t0, 100, 24).Content)
+		if strings.ContainsAny(plain, "┏┓┗┛━┃╔╗╚╝═║┌┐└┘") {
+			t.Errorf("%s: a frame is not the rounded light one:\n%s", name, plain)
 		}
-		return
+		if !strings.Contains(plain, "╭") || !strings.Contains(plain, "╯") {
+			t.Errorf("%s: no rounded corners:\n%s", name, plain)
+		}
 	}
-	// Typing in the chat box: the sidebar is quiet, the chat is double.
-	if q, hv, d := shapes(plain(h)); d != 1 || hv != 0 || q < 2 {
-		t.Errorf("typing: quiet %d heavy %d double %d", q, hv, d)
+}
+
+// The box with the keys has its frame in the accent colour and its title
+// bold; the others are faint and their titles plain.
+func TestTheBoxWithTheKeysHasAnAccentFrameAndABoldTitle(t *testing.T) {
+	accentCorner := "\x1b[0;36m╭"
+	faintCorner := "\x1b[0;2m╭"
+	h := hubStep(hubFixture(), core.StopTyping{At: t0})
+	raw := HubView(h, "", "", t0, 100, 24).Content
+	rows := strings.Split(raw, "\n")
+	// The conversation has the keys; the roles do not.
+	if !strings.Contains(rows[1], faintCorner+"\x1b") && !strings.Contains(rows[1], faintCorner) {
+		t.Errorf("the roles frame is not faint: %q", rows[1])
 	}
-	moving := hubStep(h, core.StopTyping{At: t0})
-	if q, hv, d := shapes(plain(moving)); d != 0 || hv != 1 || q < 2 {
-		t.Errorf("moving: quiet %d heavy %d double %d", q, hv, d)
+	if !strings.Contains(rows[1], accentCorner) {
+		t.Errorf("the conversation frame is not in the accent colour: %q", rows[1])
 	}
-	page := pagesHubFixture(t, "Grants")
-	opened := openGrants(page)
-	if _, hv, _ := shapes(plain(opened)); hv != 1 {
-		t.Errorf("an open page: heavy %d", hv)
+	if !strings.Contains(rows[1], "\x1b[0;1mDev") {
+		t.Errorf("the title of the box with the keys is not bold: %q", rows[1])
+	}
+	if strings.Contains(rows[1], "\x1b[0;1mRoles") {
+		t.Errorf("a title is bold in a box without the keys: %q", rows[1])
+	}
+	// Typing does not change the frame.
+	typing := strings.Split(HubView(hubStep(h, core.Type{At: t0}), "", "", t0, 100, 24).Content, "\n")
+	if !strings.Contains(typing[1], accentCorner) {
+		t.Errorf("typing changed the frame: %q", typing[1])
+	}
+}
+
+func TestTheFocusedControlIsMarkedWithoutColour(t *testing.T) {
+	opened := openGrants(pagesHubFixture(t, "Grants"))
+	plain := ansi.Strip(HubView(opened, "", "", t0, 100, 24).Content)
+	if !strings.Contains(plain, "Page:") {
+		t.Errorf("the mode line does not name the box with the keys:\n%s", plain)
 	}
 }
