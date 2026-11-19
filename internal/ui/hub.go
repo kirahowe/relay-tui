@@ -86,7 +86,17 @@ func (m *Model) hubEffect(f core.Effect) {
 	case core.ForSession:
 		m.sessionEffect(f.Session, f.Effect)
 	case core.Attach:
-		m.conn.Attach(f.Role, f.Session)
+		if f.New {
+			m.conn.AttachNew(f.Role)
+		} else {
+			m.conn.Attach(f.Role, f.Session)
+		}
+	case core.RequestThreads:
+		m.conn.Threads()
+	case core.ReadThread:
+		m.conn.ReadThread(f.ID)
+	case core.ReopenThread:
+		m.conn.ReopenThread(f.ID)
 	case core.EndConversation:
 		m.conn.End(f.Session)
 	case core.SendSeen:
@@ -233,6 +243,8 @@ func (m *Model) boxKey(st core.KeyState, k tea.KeyPressMsg, now time.Time) core.
 		return core.FocusIndex{At: now, Index: index}
 	case core.CmdEnd:
 		return core.AskEnd{At: now}
+	case core.CmdNew:
+		return core.StartNew{At: now}
 	case core.CmdReady:
 		return core.ReadyOpen{At: now}
 	case core.CmdHelp:
@@ -445,7 +457,7 @@ func (m *Model) hubTick(now time.Time) tea.Cmd {
 	st := m.focusedState()
 	if c := m.hub.Focused(); c != nil && !m.hub.List {
 		busy = st.Phase == core.Busy || st.Phase == core.Starting
-		if r := m.hub.RoleByID(m.hub.Focus); r != nil && r.Conv != nil && r.Conv.Turn == core.TurnRunning {
+		if lc := m.hub.LiveConv(c.Session); lc != nil && lc.Turn == core.TurnRunning {
 			busy = true
 		}
 	}

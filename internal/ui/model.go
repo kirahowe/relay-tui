@@ -54,6 +54,15 @@ type Conn interface {
 	// says the operator has read it through a turn. Answers come back as
 	// events.
 	Attach(role, session string)
+	// AttachNew opens a conversation of its own with the role, besides any
+	// it has.
+	AttachNew(role string)
+	// Threads asks relay for the threads (and to keep sending them as they
+	// change), ReadThread for one's transcript, ReopenThread to bring a
+	// retired one back. Answers come back as events.
+	Threads()
+	ReadThread(id string)
+	ReopenThread(id string)
 	End(session string)
 	Seen(session string, turn int)
 	Shutdown()

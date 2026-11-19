@@ -105,6 +105,7 @@ var hubLegend = []string{
 	"● unread: new since you last looked",
 	"▶ replying now   … queued behind its scheduled work",
 	"~ working: its scheduled work is running",
+	"task: work a role did on its own, read-only (~ while it runs)",
 	"working in the status line: it is running a tool",
 	"a press goes Sent, working on it, done",
 }
@@ -294,6 +295,9 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	if role != nil {
 		title = roleName(*role)
 	}
+	if conv != nil && conv.Thread != nil {
+		title = threadTitle(*conv.Thread) // a task, or a conversation that has ended
+	}
 	panelTitle := title // the panel makes it bold while it has the keys
 	if h.Focus == "" {
 		panelTitle = "" // no role, so nothing to name: the frame goes unbroken
@@ -313,8 +317,11 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	if detailOpen {
 		top = append(top, topPart{Text: styled(faint, "item · esc closes")})
 	}
-	if conv != nil && role != nil && role.Conv != nil && role.Conv.Turns > 0 && page == nil {
-		top = append(top, topPart{Text: styled(faint, plural(role.Conv.Turns, "turn")), Rank: 1})
+	if lc := liveOf(h, conv); lc != nil && lc.Turns > 0 && page == nil {
+		top = append(top, topPart{Text: styled(faint, plural(lc.Turns, "turn")), Rank: 1})
+	}
+	if conv != nil && conv.Thread != nil && page == nil {
+		top = append(top, topPart{Text: styled(faint, threadState(*conv.Thread)), Rank: 1})
 	}
 
 	// What wants room under the conversation or the page.
@@ -347,6 +354,8 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 		}
 	case h.Focus == "":
 		lines = []string{styled(faint, "No role in focus. Pick one from the roles.")}
+	case conv != nil && conv.Thread != nil && (!conv.Loaded || conv.ReadErr != ""):
+		lines = []string{styled(faint, threadReading(*conv))}
 	case conv == nil:
 		lines = []string{styled(faint, "No conversation with "+title+" yet.")}
 	default:
@@ -450,7 +459,6 @@ func hubBottom(h core.Hub, s core.State, surf core.Surface, input string, now ti
 func hubStatus(h core.Hub, typing, moving bool, hint string, now time.Time, fw int) string {
 	page := h.App.Board.OpenPage()
 	conv := h.Focused()
-	role := h.RoleByID(h.Focus)
 	chatConv := h.ConvOf(h.ChatRole())
 	switch {
 	case page != nil && h.ChatRole() == "":
@@ -462,8 +470,8 @@ func hubStatus(h core.Hub, typing, moving bool, hint string, now time.Time, fw i
 			return styled(faint, truncate("typing to "+chatName(h)+" · "+hint+" · ? keys", fw))
 		}
 		cs := core.Status(h.App, chatConv.State, now)
-		if r := h.RoleByID(h.ChatRole()); r != nil && r.Conv != nil && r.Conv.Session == chatConv.Session {
-			cs.Remote = r.Conv.Turn
+		if lc := h.LiveConv(chatConv.Session); lc != nil {
+			cs.Remote = lc.Turn
 		}
 		cs.ShowMode, cs.Moving = false, false
 		return StatusText(cs, hint, now, fw)
@@ -480,9 +488,12 @@ func hubStatus(h core.Hub, typing, moving bool, hint string, now time.Time, fw i
 		}
 		return styled(faint, truncate("no conversation · "+start+" · ? keys", fw))
 	}
+	if conv.Thread != nil {
+		return styled(faint, truncate(threadStatus(*conv.Thread), fw))
+	}
 	st := core.Status(h.App, conv.State, now)
-	if role != nil && role.Conv != nil && role.Conv.Session == conv.Session { // the roster may not have come yet
-		st.Remote = role.Conv.Turn
+	if lc := h.LiveConv(conv.Session); lc != nil { // the roster may not have come yet
+		st.Remote = lc.Turn
 	}
 	st.ShowMode = false // the panels name it in the row of keys
 	st.Moving = moving
@@ -689,6 +700,9 @@ func hubKeys(h core.Hub, surf core.Surface) string {
 		st = core.KeysOuter
 	}
 	hints := h.Hints(st)
+	if t := h.ReadOnly(); t != nil && st == core.KeysConversation && h.App.Board.OpenPage() == nil {
+		hints = append([]string{readOnlyHint(*t), "ctrl+t details"}, hints...) // the row says what this is
+	}
 	for i, x := range hints {
 		if x == "R ready" {
 			hints[i] = readyKey(h) // with how many things wait
@@ -846,24 +860,8 @@ func rolesPanel(h core.Hub, now time.Time, width, height int) []string {
 	case len(h.Roles) == 0:
 		lines = append(lines, styled(faint, "no roles"))
 	}
-	var rows []string
-	for _, r := range h.Roles {
-		m := marks(h, r, now)
-		title := truncate(roleName(r), max(inner-Method.StringWidth(m)-1, 1))
-		inFocus := h.Shown().Role == r.ID
-		switch {
-		case inFocus:
-			title = styled(bold, title)
-		case r.Conv == nil:
-			title = styled(faint, title)
-		}
-		l := title + strings.Repeat(" ", max(inner-Method.StringWidth(title)-Method.StringWidth(m), 1)) + m
-		if (h.List && h.Into && h.CursorPage == "" && r.ID == h.Cursor) || inFocus {
-			l = barRow(l, inner)
-		}
-		rows = append(rows, l)
-	}
-	lines = append(lines, window(rows, 1, selected(h), max(height-2-len(lines), 0))...)
+	rows, sel := sidebarLines(h, now, inner)
+	lines = append(lines, window(rows, 1, sel, max(height-2-len(lines), 0))...)
 	count := ""
 	if len(h.Roles) > 0 {
 		count = styled(faint, fmt.Sprint(len(h.Roles)))

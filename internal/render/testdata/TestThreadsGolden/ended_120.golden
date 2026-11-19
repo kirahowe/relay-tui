@@ -1,0 +1,24 @@
+␛[0;36m ◆ ␛[m␛[0;1mrelay␛[m   ␛[0;2mDev␛[m                                                                                       ␛[0;2mThu Oct 15 · 09:01 ␛[m
+␛[0;2m╭─␛[m Roles ␛[0;2m────────────────␛[m ␛[0;2m4␛[m ␛[0;2m─╮␛[m␛[m␛[0;36m╭═␛[m ␛[0;1mtask: sweep, asked by a routine␛[m ␛[0;36m═══════════════════════════════════␛[m ␛[0;2mdone · read-only␛[m ␛[0;36m═╮␛[m
+␛[0;2m│␛[m ␛[0;1mDev␛[m                      ␛[0;1m●␛[m␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m   Today's plan           ␛[0;1m●␛[m␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m   new conversation        ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m   ␛[0;2mtask: Grant search ← …␛[m ~␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m ␛[0;7m  ␛[0;2;7mtask: sweep ← a routine␛[0;7m ␛[m␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m ␛[0;2m  asked by a routine␛[m      ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m ␛[0;2m  ▸ older (1)␛[m             ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m Mail                     …␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m   ␛[0;2mtask: Triage the inbox…␛[m ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m ␛[0;2mGarden planner␛[m           ~␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m News                     ▶␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m                           ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m                           ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m                           ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m                           ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m                           ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m                           ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m                           ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m                           ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m                           ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2mreading the task…␛[m                                                                     ␛[m ␛[0;36m║␛[m
+␛[0;2m╰␛[m␛[0;2m────────────────────────────␛[m␛[0;2m╯␛[m␛[m␛[0;36m╰═␛[m ␛[0;2ma task: nothing can be sent into it · esc out · ? keys␛[m ␛[0;36m═══════════════════════════════␛[m␛[0;36m╯␛[m
+ ␛[0;1mMOVING␛[m ␛[0;1mConversation␛[m␛[0;2m:␛[m  ␛[0;36mtask,␛[m␛[0;2m read-only␛[m␛[0;2m • ␛[m␛[0;36mctrl+t␛[m␛[0;2m details␛[m␛[0;2m • ␛[m␛[0;36mjk␛[m␛[0;2m scroll␛[m

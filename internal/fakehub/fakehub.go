@@ -85,6 +85,10 @@ type Config struct {
 	// a replay starts with the role's labels, as agentloop sends them.
 	// The text itself is sent as configured: a test writes it inert.
 	InertText bool `json:"inertText"`
+	// Threads are what each role has been doing besides the conversations
+	// the hub holds (those are listed from the sessions themselves): tasks,
+	// and conversations that ended or retired. See threads.go.
+	Threads []ThreadConfig `json:"threads"`
 }
 
 // RoleConfig is one role.
@@ -103,6 +107,8 @@ type Live struct {
 	Truncated bool   `json:"truncated"`
 	Unread    bool   `json:"unread"`
 	History   []Said `json:"history"`
+	// Name is the conversation's name, as relay names it from its opening.
+	Name string `json:"name"`
 }
 
 // Said is one entry of a conversation's history.
@@ -112,6 +118,8 @@ type Said struct {
 }
 
 type conv struct {
+	id         string
+	name       string
 	session    string
 	history    []Said
 	turns      int
@@ -134,7 +142,10 @@ type ask struct {
 
 type role struct {
 	RoleConfig
-	conv *conv
+	// conv is the role's latest conversation; convs are all it holds open,
+	// oldest first.
+	conv  *conv
+	convs []*conv
 }
 
 // Hub plays the hub.
@@ -169,6 +180,10 @@ type Hub struct {
 	links *links
 	// inert says the hub plays a relay that makes text inert (Config).
 	inert bool
+	// threads are the tasks and ended conversations of the config; subThreads
+	// says the client asked for the threads (see threads.go).
+	threads    []*threadState
+	subThreads bool
 }
 
 // New returns a hub with the config's roles. log receives one line per
@@ -187,10 +202,14 @@ func New(cfg Config, log io.Writer) *Hub {
 	h.ready = rv
 	h.links = newLinks(cfg.Links)
 	h.relink()
+	for _, tc := range cfg.Threads {
+		h.threads = append(h.threads, &threadState{ThreadConfig: tc})
+	}
 	for _, rc := range cfg.Roles {
 		r := &role{RoleConfig: rc}
 		if rc.Live != nil {
 			c := h.newConv(r)
+			c.name = rc.Live.Name
 			c.history = append(c.history, rc.Live.History...)
 			c.truncated = rc.Live.Truncated
 			c.turns = len(rc.Live.History) / 2
@@ -223,9 +242,20 @@ func (h *Hub) logf(format string, args ...any) {
 
 func (h *Hub) newConv(r *role) *conv {
 	h.sessions++
-	c := &conv{session: fmt.Sprintf("fh-%s-%d", r.ID, h.sessions), turn: "idle", openedAt: h.now(), activity: h.now()}
+	c := &conv{id: fmt.Sprintf("c%d", h.sessions), session: fmt.Sprintf("fh-%s-%d", r.ID, h.sessions), turn: "idle", openedAt: h.now(), activity: h.now()}
 	r.conv = c
+	r.convs = append(r.convs, c)
 	return c
+}
+
+// dropConv forgets a conversation that ended; the role's latest is the
+// newest of what is left. The caller holds mu.
+func (h *Hub) dropConv(r *role, c *conv) {
+	r.convs = slices.DeleteFunc(r.convs, func(x *conv) bool { return x == c })
+	r.conv = nil
+	if n := len(r.convs); n > 0 {
+		r.conv = r.convs[n-1]
+	}
 }
 
 func (h *Hub) role(id string) *role {
@@ -239,8 +269,10 @@ func (h *Hub) role(id string) *role {
 
 func (h *Hub) byRole(session string) (*role, *conv) {
 	for _, r := range h.roles {
-		if r.conv != nil && r.conv.session == session {
-			return r, r.conv
+		for _, c := range r.convs {
+			if c.session == session {
+				return r, c
+			}
 		}
 	}
 	return nil, nil
@@ -271,9 +303,13 @@ func (h *Hub) rosterJSON() map[string]any {
 func (h *Hub) notifyRoster() {
 	h.mu.Lock()
 	sub, conn, body := h.subscribe, h.conn, h.rosterJSON()
+	subT, threads := h.subThreads, h.threadsJSON()
 	h.mu.Unlock()
 	if sub && conn != nil {
 		_ = conn.NotifyExtension(context.Background(), "_relay/roles/changed", body)
+	}
+	if subT && conn != nil {
+		_ = conn.NotifyExtension(context.Background(), "_relay/threads/changed", threads)
 	}
 }
 
@@ -375,13 +411,17 @@ func (h *Hub) NewSession(_ context.Context, req acp.NewSessionRequest) (acp.NewS
 	if raw, ok := req.Meta["relay/role"]; ok {
 		_ = json.Unmarshal(raw, &id)
 	}
+	fresh := false
+	if raw, ok := req.Meta["relay/new"]; ok {
+		_ = json.Unmarshal(raw, &fresh)
+	}
 	h.mu.Lock()
 	r := h.role(id)
 	if r == nil {
 		h.mu.Unlock()
 		return acp.NewSessionResponse{}, &acp.RequestError{Code: -32602, Message: "no such role: " + id}
 	}
-	if c := r.conv; c != nil {
+	if c := r.conv; c != nil && !fresh {
 		c.attached = true
 		h.mu.Unlock()
 		h.logf("new %s attached=true", id)
@@ -393,7 +433,11 @@ func (h *Hub) NewSession(_ context.Context, req acp.NewSessionRequest) (acp.NewS
 	c := h.newConv(r)
 	c.attached = true
 	h.mu.Unlock()
-	h.logf("new %s attached=false", id)
+	if fresh {
+		h.logf("new %s fresh", id)
+	} else {
+		h.logf("new %s attached=false", id)
+	}
 	// A fresh conversation has an empty replay, and it ends with the marker
 	// too.
 	time.AfterFunc(30*time.Millisecond, func() { h.replayed(c); h.notifyRoster() })
@@ -631,11 +675,13 @@ func (h *Hub) HandleExtensionMethod(ctx context.Context, method string, params j
 				close(c.cancel)
 				c.cancel = nil
 			}
-			r.conv = nil
+			h.dropConv(r, c)
 		}
 		h.mu.Unlock()
 		h.notifyRoster()
 		return map[string]any{}, nil
+	case "_relay/threads", "_relay/threads/read", "_relay/threads/reopen":
+		return h.threadMethod(method, params)
 	}
 	return nil, acp.NewMethodNotFound(method)
 }
@@ -787,7 +833,9 @@ func (h *Hub) control(ctx context.Context, line string) {
 		h.notifyRoster()
 	case "end":
 		h.mu.Lock()
-		r.conv = nil
+		if r.conv != nil {
+			h.dropConv(r, r.conv)
+		}
 		h.mu.Unlock()
 		h.notifyRoster()
 	case "finish":

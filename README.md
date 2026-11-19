@@ -218,7 +218,8 @@ In a list:
 | `j`, `down` | the row below |
 | `g`, `home` | the first row |
 | `G`, `end` | the last row |
-| `enter` | open it |
+| `enter` | open it: a role's latest conversation, a conversation or task under it, or the older ones |
+| `n` | start a new conversation with the role |
 | `esc` | out of the box |
 | `tab` | the next box |
 | `shift+tab` | the box before |
@@ -761,14 +762,51 @@ accent colour. Without `--open` relay-tui starts on the list, moving.
 If relay had to drop the oldest history from a replay, the conversation
 starts with "relay: earlier history is not shown".
 
-Each role has at most one live conversation. A role with one is
-attached with its history: relay replays what was said, including your
-own prompts (shown in their boxes), and prompts sent from another device
-arrive as they happen. A role with none shows "No conversation"; typing
-a message, or pressing enter on an empty input, starts one. Moving
-between roles never starts a conversation. Closing relay-tui does not end
-a conversation when relay runs as a service. Every role keeps its own
-unsent text while you are elsewhere.
+A role can have as many conversations as you start (relay keeps up to
+eight open at once). Each is its own session with its own history. Choosing
+a role (Enter on its row, a number, or `--open`) opens its latest, attached
+with its history: relay replays what was said, including your own prompts
+(shown in their boxes), and prompts sent from another device arrive as
+they happen. `n` on the roles starts another conversation with the role
+under the cursor. A role with none shows "No conversation"; typing a
+message, or pressing enter on an empty input, starts one. Moving between
+roles never starts a conversation. Closing relay-tui does not end a
+conversation when relay runs as a service. Every role keeps its own unsent
+text while you are elsewhere.
+
+### Threads
+
+relay owns the list of what each role has been doing (`_relay/threads`), and
+relay-tui only shows and navigates it, so the native apps get the same list.
+The Roles box lists each role's threads under it, in relay's order:
+
+- a conversation, by the name relay gave it from its opening (a short
+  title, as Claude Code names a session; "new conversation" until relay
+  has one), then
+- a task: work the role did that you did not start, from a memo another
+  role sent or from a routine. It reads `task: name ← who asked`, with `~`
+  while it runs. relay-tui calls these tasks, never chats or conversations,
+  since nobody talks to you in them.
+
+Enter on a conversation opens it. Enter on a task, or on a conversation
+that has ended, opens it to be read: its transcript as relay keeps it
+(what the role was given, each tool call with its input, what came back,
+what it sent back) drawn as a conversation is, with no input. `ctrl+t`
+shows each call's input (a search's query, a fetch's address) and its
+result, which relay pairs by the call's id, so calls made together each
+show their own result. The title
+says `task: grant search, asked by Steward`, the row of hints begins with
+`task, read-only` and `ctrl+t details`, and `i` or Enter says that nothing can be sent into a
+task. Text from outside in a task is shown as it is everywhere else, with
+its links broken and hidden characters shown as `\u{...}`; so are the
+names. A task that runs is read again as it moves on.
+
+A thread with no new turn for 14 days retires. relay decides that, from
+its log and the clock: it leaves the list under the role, which then ends
+with `▸ older (3)`. Enter on that line lists the role's retired threads,
+and Enter on one of them asks relay to bring it back, and opens it. Nothing
+is deleted; a conversation that ended is read, not carried on, and `n`
+starts a new one. A relay without threads draws the roles alone.
 
 What the sidebar shows beside a role (the `?` list explains them too):
 
@@ -776,6 +814,9 @@ What the sidebar shows beside a role (the `?` list explains them too):
   to finish (the status line says "waiting for the role's scheduled
   work"), `~` the role's scheduled work is running
 - `●` the latest reply is unread
+
+Beside a conversation the same marks say its own turn and reply; beside a
+task, `~` says it runs.
 
 The keys are in "Typing and moving". With the hub:
 
@@ -952,7 +993,9 @@ file's IO in the background.
 Hub mode adds one level above the conversation. `core.Hub` holds the
 app, relay's roster as it last sent it, one `State` per conversation (marked `Shared`, so it
 takes updates in any phase, since a replay has no end marker and another
-device may be driving the turn) and which role is in focus.
+device may be driving the turn), relay's threads, and which role is in focus
+and which of its conversations is open. A thread opened to be read is a
+`Conv` with no session behind it (`Conv.Thread`).
 `core.ReduceHub` reduces events for one conversation together with the
 app and wraps the effects with the session they belong to. Every event
 from the agent about a conversation carries its session id
@@ -1011,8 +1054,8 @@ The property tests run 100 cases each by default. For a longer run:
 go test ./... -rapid.checks=5000
 ```
 
-`cmd/fakehub` stands in for relay's hub in the tests: the roster, attach
-with replay, several sessions, a permission request and a settle notice
+`cmd/fakehub` stands in for relay's hub in the tests: the roster, the
+threads and reading one, attach with replay, several sessions, a permission request and a settle notice
 from a relay that still held calls (relay-tui refuses and ignores them),
 and a turn queued behind scheduled work. A control file plays the
 second device; see `internal/fakehub` for its commands.

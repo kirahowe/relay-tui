@@ -1,10 +1,9 @@
 ␛[0;36m ◆ ␛[m␛[0;1mrelay␛[m   ␛[0;2mDev␛[m                                                                  ␛[0;2mThu Oct 15 · 09:01 ␛[m
 ␛[0;2m╭─␛[m Roles ␛[0;2m──────────␛[m ␛[0;2m4␛[m ␛[0;2m─╮␛[m␛[m␛[0;36m╭═␛[m ␛[0;1mDev␛[m ␛[0;36m═════════════════════════════════════════════════════════␛[m ␛[0;2m3 turns␛[m ␛[0;36m═╮␛[m
-␛[0;2m│␛[m ␛[0;7m␛[0;1;7mDev␛[0;7m                ␛[0;1;7m●␛[0;7m␛[m␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m│␛[m                                          ␛[0;2mtyped stays␛[m␛[0;2m               ␛[m ␛[0;2m│␛[m␛[m ␛[0;36m║␛[m
-␛[0;2m│␛[m Mail               …␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m│␛[m alt+1                                    ␛[0;2mrole 1 (alt+2 for 2, up to␛[m ␛[0;2m│␛[m␛[m ␛[0;36m║␛[m
-␛[0;2m│␛[m ␛[0;2mGarden planner␛[m     ~␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m│␛[m                                          ␛[0;2m9), still typing␛[m␛[0;2m          ␛[m ␛[0;2m│␛[m␛[m ␛[0;36m║␛[m
-␛[0;2m│␛[m News               ▶␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m│␛[m shift+up pgup                            ␛[0;2mscroll the conversation␛[m␛[0;2m   ␛[m ␛[0;2m│␛[m␛[m ␛[0;36m║␛[m
-␛[0;2m│␛[m                     ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m│␛[m shift+down pgdown                        ␛[0;2mscroll the conversation␛[m␛[0;2m   ␛[m ␛[0;2m│␛[m␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m ␛[0;7m␛[0;1;7mDev␛[0;7m                ␛[0;1;7m●␛[0;7m␛[m␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m│␛[m alt+1                                    ␛[0;2mrole 1 (alt+2 for 2, up to␛[m ␛[0;2m│␛[m␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m Mail               …␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m│␛[m                                          ␛[0;2m9), still typing␛[m␛[0;2m          ␛[m ␛[0;2m│␛[m␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m ␛[0;2mGarden planner␛[m     ~␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m│␛[m shift+up pgup                            ␛[0;2mscroll the conversation␛[m␛[0;2m   ␛[m ␛[0;2m│␛[m␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m News               ▶␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m│␛[m shift+down pgdown                        ␛[0;2mscroll the conversation␛[m␛[0;2m   ␛[m ␛[0;2m│␛[m␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                     ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m│␛[m ctrl+t                                   ␛[0;2mshow or hide tool calls␛[m␛[0;2m   ␛[m ␛[0;2m│␛[m␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                     ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m│␛[m ctrl+o                                   ␛[0;2mshow or hide thinking␛[m␛[0;2m     ␛[m ␛[0;2m│␛[m␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                     ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m│␛[m ctrl+c                                   ␛[0;2mstop the turn, clear, or␛[m␛[0;2m  ␛[m ␛[0;2m│␛[m␛[m ␛[0;36m║␛[m
@@ -17,6 +16,7 @@
 ␛[0;2m│␛[m                     ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m● unread: new since you last looked␛[m                                    ␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                     ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m▶ replying now   … queued behind its scheduled work␛[m                    ␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                     ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m~ working: its scheduled work is running␛[m                               ␛[m ␛[0;36m║␛[m
+␛[0;2m│␛[m                     ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2mtask: work a role did on its own, read-only (~ while it runs)␛[m          ␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                     ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2mworking in the status line: it is running a tool␛[m                       ␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                     ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2ma press goes Sent, working on it, done␛[m                                 ␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                     ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m ␛[0;2m›␛[m                                                                     ␛[m␛[m ␛[0;36m║␛[m
