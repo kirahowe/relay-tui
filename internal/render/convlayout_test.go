@@ -269,7 +269,7 @@ func TestTheInputBlockIsPaddedWhereHeightAllows(t *testing.T) {
 		lines := strings.Split(f.Content, "\n")
 		blankTint := func(i int) bool {
 			main := string([]rune(ansi.Strip(lines[i]))[SidebarWidth(100):])
-			return strings.Contains(lines[i], "48;2;") && strings.Trim(main, "│ ") == ""
+			return strings.Contains(lines[i], "48;2;") && strings.Trim(main, "│║ ") == ""
 		}
 		return blankTint(f.InputY-1) && blankTint(f.InputY+1)
 	}

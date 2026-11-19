@@ -38,10 +38,14 @@ func column(rows []string, w int) []string {
 	for i, r := range rows {
 		rs := []rune(r)
 		from := min(SidebarWidth(w), len(rs))
-		out[i] = string(rs[from:])
+		out[i] = lightRules(string(rs[from:]))
 	}
 	return out
 }
+
+// lightRules draws the focused box's double rules as light ones, for tests
+// of where things sit that don't care which box has the keys.
+func lightRules(s string) string { return strings.NewReplacer("═", "─", "║", "│").Replace(s) }
 
 // A role's conversation is one box: no Chat panel, the input is the last
 // thing inside it, and the hints are in its bottom border.
@@ -136,7 +140,7 @@ func TestTheCursorFollowsAGrowingInput(t *testing.T) {
 				t.Errorf("%d rows: row %d at %d,%d: %q", n, i, f.InputX, f.InputY+i, lines[f.InputY+i])
 			}
 		}
-		if bottom := lines[f.InputY+n-1+1]; !strings.HasPrefix(string([]rune(bottom)[SidebarWidth(100):]), "╰─") {
+		if bottom := lines[f.InputY+n-1+1]; !strings.HasPrefix(lightRules(string([]rune(bottom)[SidebarWidth(100):])), "╰─") {
 			t.Errorf("%d rows: the last input row is not on the bottom: %q", n, bottom)
 		}
 	}

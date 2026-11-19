@@ -645,19 +645,19 @@ func panels(h core.Hub, input, hint string, now time.Time, width, height int, he
 		// last thing in it, and the hints are in its bottom border.
 		focus := box == core.BoxMain
 		lines := append(strings.Split(f.Content, "\n"), f.bottom...)
-		main = panel(boxTitle(f.title, focus), f.right, f.foot, lines, cw, mid, focus)
+		main = hubBox(boxTitle(f.title, focus), f.right, f.foot, lines, cw, mid, focus)
 		f.InputY = 1 + 1 + f.room + f.inputAt // the top bar, the panel's border
 	} else {
 		// Under a page the chat is a small box of its own, titled with the
 		// owner's name. Its size does not depend on whether it has the keys.
 		chatH = min(len(f.bottom)+2, max(mid-2, 2))
 		mainH := mid - chatH
-		main = panel(boxTitle(f.title, box == core.BoxMain), f.right, "", strings.Split(f.Content, "\n"), cw, mainH, box == core.BoxMain)
+		main = hubBox(boxTitle(f.title, box == core.BoxMain), f.right, "", strings.Split(f.Content, "\n"), cw, mainH, box == core.BoxMain)
 		chatTitle := "Chat"
 		if h.ChatRole() != "" {
 			chatTitle = f.chatTitle
 		}
-		main = append(main, panel(boxTitle(chatTitle, box == core.BoxChat), "", f.foot, f.bottom, cw, chatH, box == core.BoxChat)...)
+		main = append(main, hubBox(boxTitle(chatTitle, box == core.BoxChat), "", f.foot, f.bottom, cw, chatH, box == core.BoxChat)...)
 		f.InputY = 1 + mainH + 1 + f.inputAt // the top bar, the main panel, the chat panel's border
 	}
 	side := sidebarPanels(h, now, sw, mid)
@@ -862,7 +862,7 @@ func pagesPanel(h core.Hub, width, height int) []string {
 	if n := len(b.Pages); n > 1 {
 		count = styled(faint, fmt.Sprint(n-1)) // the board is not counted
 	}
-	return panel(boxTitle("Pages", h.Place().Box == core.BoxPages), count, "", lines, width, height, h.Place().Box == core.BoxPages)
+	return hubBox(boxTitle("Pages", h.Place().Box == core.BoxPages), count, "", lines, width, height, h.Place().Box == core.BoxPages)
 }
 
 // rolesPanel is the sidebar as a panel: one row per role, the one in
@@ -899,5 +899,5 @@ func rolesPanel(h core.Hub, now time.Time, width, height int) []string {
 	if len(h.Roles) > 0 {
 		count = styled(faint, fmt.Sprint(len(h.Roles)))
 	}
-	return panel(boxTitle("Roles", h.Place().Box == core.BoxRoles), count, "", lines, width, height, h.Place().Box == core.BoxRoles)
+	return hubBox(boxTitle("Roles", h.Place().Box == core.BoxRoles), count, "", lines, width, height, h.Place().Box == core.BoxRoles)
 }

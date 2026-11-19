@@ -6,7 +6,7 @@ import (
 
 // Wide hub mode draws its parts as panels: a rounded frame with the
 // panel's title in its top border and a count or note at the right of it.
-// The panel that has the keys has its frame in the accent colour; the
+// The panel that has the keys has a double frame in the accent colour; the
 // others are faint. Key hints are written key first, the key in the
 // accent colour and what it does faint.
 
@@ -26,21 +26,31 @@ func framed(width int) int { return max(width-4, 1) }
 // panel draws lines in a frame exactly width wide and height tall. title
 // and right sit in the top border, foot in the bottom one; all three are
 // styled already. Lines are cut or padded to the inside width, and there are
-// always height-2 of them, blank at the end. focus draws the frame in the
-// accent colour: the box that has the keys. The boxes of the hub screen
-// title themselves with boxTitle, which makes the title bold then too. Every
-// box is drawn the same way in every state, with rounded corners and light
-// rules; that the keys are typing in one is said by the mode line and the
-// cursor, not by a heavier or double frame.
+// always height-2 of them, blank at the end. Every frame has rounded
+// corners and light rules; focus draws it in the accent colour, as a card
+// with the cursor on it is.
 func panel(title, right, foot string, lines []string, width, height int, focus bool) []string {
 	bc := faint
 	if focus {
 		bc = accent
 	}
-	return framed2(title, right, foot, lines, width, height, bc)
+	return frame(title, right, foot, lines, width, height, bc, "─", "│")
 }
 
-func framed2(title, right, foot string, lines []string, width, height int, bc style) []string {
+// hubBox is a panel for one of the hub screen's boxes (Roles, Pages, the main
+// area, the chat). The box that has the keys, moving or typing, gets double
+// rules in the accent colour, still with rounded corners (decision 13), so
+// the focus shows by shape on a terminal with no colour too. Its title,
+// from boxTitle, is bold then as well.
+func hubBox(title, right, foot string, lines []string, width, height int, focus bool) []string {
+	if focus {
+		return frame(title, right, foot, lines, width, height, accent, "═", "║")
+	}
+	return panel(title, right, foot, lines, width, height, false)
+}
+
+// frame draws a panel's frame in style bc with the rules h and v.
+func frame(title, right, foot string, lines []string, width, height int, bc style, h, v string) []string {
 	if !boxed(width) || height < 2 {
 		out := make([]string, 0, height)
 		for i := 0; i < height; i++ {
@@ -53,7 +63,7 @@ func framed2(title, right, foot string, lines []string, width, height int, bc st
 		return out
 	}
 	inner := framed(width)
-	top := styled(bc, "╭─")
+	top := styled(bc, "╭"+h)
 	if title != "" {
 		top += " " + truncate(title, max(width-6, 1)) + " "
 	}
@@ -61,10 +71,10 @@ func framed2(title, right, foot string, lines []string, width, height int, bc st
 	if right != "" {
 		r := truncate(right, max(width-Method.StringWidth(top)-6, 0))
 		if r != "" {
-			end = " " + r + " " + styled(bc, "─╮")
+			end = " " + r + " " + styled(bc, h+"╮")
 		}
 	}
-	out := []string{edge(top, end, bc, "─", width)}
+	out := []string{edge(top, end, bc, h, width)}
 	for i := 0; i < height-2; i++ {
 		l := ""
 		if i < len(lines) {
@@ -72,13 +82,13 @@ func framed2(title, right, foot string, lines []string, width, height int, bc st
 		}
 		l = truncate(l, inner)
 		l += strings.Repeat(" ", max(inner-Method.StringWidth(l), 0))
-		out = append(out, styled(bc, "│")+" "+l+sgr(0)+" "+styled(bc, "│"))
+		out = append(out, styled(bc, v)+" "+l+sgr(0)+" "+styled(bc, v))
 	}
 	bottom := styled(bc, "╰")
 	if foot != "" {
-		bottom = styled(bc, "╰─") + " " + truncate(foot, max(width-6, 1)) + " "
+		bottom = styled(bc, "╰"+h) + " " + truncate(foot, max(width-6, 1)) + " "
 	}
-	return append(out, edge(bottom, styled(bc, "╯"), bc, "─", width))
+	return append(out, edge(bottom, styled(bc, "╯"), bc, h, width))
 }
 
 // edge fills a border row between left and right with the rule h in

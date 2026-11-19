@@ -175,8 +175,9 @@ func TestTheScreenSaysWhatTheKeysDo(t *testing.T) {
 	}
 	rounded := func() {
 		t.Helper()
-		if s := screen(); !strings.Contains(s, "╭") || strings.ContainsAny(s, "┏╔┃║━═") {
-			t.Fatalf("a frame is not the rounded light one:\n%s", s)
+		// Every corner rounded, and one box double: the one with the keys.
+		if s := screen(); strings.ContainsAny(s, "┏┓┗┛╔╗╚╝┌┐└┘━┃") || strings.Count(s, "╭═") != 1 {
+			t.Fatalf("not rounded with one double box:\n%s", s)
 		}
 	}
 	rounded()

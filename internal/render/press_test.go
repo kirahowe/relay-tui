@@ -80,30 +80,28 @@ func TestPressesNeverBreakTheFrame(t *testing.T) {
 	})
 }
 
-// Every frame is the rounded light one in every state, whatever has the
-// keys: the box with the keys is told by its colour and its bold title, and
-// that the keys type by the mode line and the cursor, so nothing on the
-// screen changes shape as the keys move. Where the keys are shows in
-// plain text too, by the mode line, and the focused control of a page has a
-// marker in front of it.
-func TestEveryFrameIsRoundedAndLightInEveryState(t *testing.T) {
+// Every corner on the screen is rounded in every state, and exactly one
+// box has double rules: the one with the keys, moving or typing (decision
+// 13). So the focus shows by shape on a terminal with no colour, and
+// nothing changes its corners as the keys move.
+func TestOnlyTheBoxWithTheKeysIsDoubleAndEveryCornerIsRounded(t *testing.T) {
 	h := hubFixture()
 	page := openGrants(pagesHubFixture(t, "Grants"))
 	for name, v := range map[string]core.Hub{
-		"typing":  h,
-		"moving":  hubStep(h, core.StopTyping{At: t0}),
-		"roles":   hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentBack}, core.FocusStep{At: t0, Intent: core.IntentLeft}),
-		"help":    hubStep(h, core.ToggleHelp{At: t0}),
-		"page":    page,
-		"typepg":  hubStep(page, core.Type{At: t0}),
-		"nofocus": core.NewHub(""),
+		"typing": h,
+		"moving": hubStep(h, core.StopTyping{At: t0}),
+		"roles":  hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentBack}, core.FocusStep{At: t0, Intent: core.IntentLeft}),
+		"help":   hubStep(h, core.ToggleHelp{At: t0}),
+		"page":   page,
+		"typepg": hubStep(page, core.Type{At: t0}),
 	} {
 		plain := ansi.Strip(HubView(v, "", "", t0, 100, 24).Content)
-		if strings.ContainsAny(plain, "┏┓┗┛━┃╔╗╚╝═║┌┐└┘") {
-			t.Errorf("%s: a frame is not the rounded light one:\n%s", name, plain)
+		if strings.ContainsAny(plain, "┏┓┗┛━┃╔╗╚╝┌┐└┘") {
+			t.Errorf("%s: a corner is not rounded:\n%s", name, plain)
 		}
-		if !strings.Contains(plain, "╭") || !strings.Contains(plain, "╯") {
-			t.Errorf("%s: no rounded corners:\n%s", name, plain)
+		// A double box's top border starts ╭═ and its sides are ║.
+		if n := strings.Count(plain, "╭═"); n != 1 {
+			t.Errorf("%s: %d boxes with double rules, want 1:\n%s", name, n, plain)
 		}
 	}
 }
