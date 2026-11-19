@@ -58,7 +58,7 @@ func TestTintedGolden(t *testing.T) {
 		h    core.Hub
 	}{
 		{"conversation", h},
-		{"board_focused", hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft},
+		{"board_focused", hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentBack}, core.FocusStep{At: t0, Intent: core.IntentLeft}, core.FocusStep{At: t0, Intent: core.IntentDown},
 			core.FocusStep{At: t0, Intent: core.IntentEnter}, core.ListMove{At: t0, Delta: 1}, core.ListOpen{At: t0},
 			core.PaneKey{At: t0, Action: core.PaneDown}, core.PaneKey{At: t0, Action: core.PaneDown})},
 	} {

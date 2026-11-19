@@ -23,17 +23,15 @@ func boxTitle(title string, focus bool) string {
 // on each side.
 func framed(width int) int { return max(width-4, 1) }
 
-// Every box is drawn the same way in every state: rounded corners and
-// light rules. The box that has the keys shows it by the accent colour on
-// its frame and a bold title, not by a heavier or double frame; that it is
-// typing in is said by the mode line and the cursor.
-
 // panel draws lines in a frame exactly width wide and height tall. title
 // and right sit in the top border, foot in the bottom one; all three are
 // styled already. Lines are cut or padded to the inside width, and there are
 // always height-2 of them, blank at the end. focus draws the frame in the
 // accent colour: the box that has the keys. The boxes of the hub screen
-// title themselves with boxTitle, which makes the title bold then too.
+// title themselves with boxTitle, which makes the title bold then too. Every
+// box is drawn the same way in every state, with rounded corners and light
+// rules; that the keys are typing in one is said by the mode line and the
+// cursor, not by a heavier or double frame.
 func panel(title, right, foot string, lines []string, width, height int, focus bool) []string {
 	bc := faint
 	if focus {

@@ -92,7 +92,7 @@ func TestEveryFrameIsRoundedAndLightInEveryState(t *testing.T) {
 	for name, v := range map[string]core.Hub{
 		"typing":  h,
 		"moving":  hubStep(h, core.StopTyping{At: t0}),
-		"roles":   hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft}),
+		"roles":   hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentBack}, core.FocusStep{At: t0, Intent: core.IntentLeft}),
 		"help":    hubStep(h, core.ToggleHelp{At: t0}),
 		"page":    page,
 		"typepg":  hubStep(page, core.Type{At: t0}),

@@ -28,14 +28,14 @@ func StatusText(l core.StatusLine, hint string, now time.Time, width int) string
 	case core.StatusStarting:
 		add("starting")
 	case core.StatusIdle:
-		lead = " "
+		lead = ""
 		add("ready")
 		if l.Remote == core.TurnRunning {
 			lead = spinner(now)
 			parts = []string{"replying"}
 		}
 	case core.StatusExited:
-		lead = " "
+		lead = ""
 		add("the agent exited")
 	case core.StatusWaiting:
 		add("waiting")
@@ -56,7 +56,7 @@ func StatusText(l core.StatusLine, hint string, now time.Time, width int) string
 		add("retrying in " + Duration((l.RetryIn + time.Second - 1).Truncate(time.Second))) // round up: never "0s" with time left
 		add(said(l.Reason))
 	case core.StatusCancelling:
-		lead = " "
+		lead = ""
 		add("cancelling")
 	}
 	add(said(l.Message))
@@ -105,7 +105,11 @@ func StatusText(l core.StatusLine, hint string, now time.Time, width int) string
 		parts = []string{""}
 	}
 	sep := Method.StringWidth(" · ")
-	first := truncate(lead+" "+parts[0], width)
+	first := parts[0]
+	if lead != "" {
+		first = lead + " " + first
+	}
+	first = truncate(first, width)
 	used := Method.StringWidth(first)
 	keep := make([]bool, len(parts))
 	if mode > 0 && used+sep+Method.StringWidth(parts[mode]) <= width {

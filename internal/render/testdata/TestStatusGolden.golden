@@ -1,9 +1,9 @@
 ␛[0;2m⠋ starting␛[m
-␛[0;2m  ready · shift+enter for a new line · ? keys␛[m
-␛[0;2m  ready · 2 queued · shift+enter for a new line · ? keys␛[m
-␛[0;2m  ready · 12% context · shift+enter for a new line · ? keys␛[m
-␛[0;2m  ready · 12% context · $1.23 · shift+enter for a new line · ? keys␛[m
-␛[0;2m  ready · shift+enter for a new line · ? keys␛[m
+␛[0;2mready · shift+enter for a new line · ? keys␛[m
+␛[0;2mready · 2 queued · shift+enter for a new line · ? keys␛[m
+␛[0;2mready · 12% context · shift+enter for a new line · ? keys␛[m
+␛[0;2mready · 12% context · $1.23 · shift+enter for a new line · ? keys␛[m
+␛[0;2mready · shift+enter for a new line · ? keys␛[m
 ␛[0;2m⠋ writing · 3s · 0.50 EUR␛[m
 ␛[0;2m⠋ waiting · 2m10s · no output for 45s␛[m
 ␛[0;2m⠋ thinking · 14s␛[m
@@ -12,9 +12,9 @@
 ␛[0;2m⠋ working · 1m02s␛[m
 ␛[0;2m⠋ running 3 tools · 1h04m␛[m
 ␛[0;2m⠋ retrying in 9s · rate limit exceeded · 41s␛[m
-␛[0;2m  cancelling · 3s␛[m
-␛[0;2m  the agent exited␛[m
+␛[0;2mcancelling · 3s␛[m
+␛[0;2mthe agent exited␛[m
 ␛[0;2m⠋ waiting · 2m10s␛[m
 ␛[0;2m⠋ waiting · 2m10s · no output for 45s · 2 queued · 12% context␛[m
 ␛[0;2m⠋ waiting · 2m10s · no output for 45s␛[m
-␛[0;2m  ready · 12% context · ? keys␛[m
+␛[0;2mready · 12% context · ? keys␛[m

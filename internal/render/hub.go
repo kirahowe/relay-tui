@@ -246,8 +246,11 @@ func elsewhere(h core.Hub) string {
 	return strings.Join(parts, " ")
 }
 
-// hubConv draws the conversation at width, inside its panel: the header
-// goes to the panel's border, and the input is a prompt under a rule.
+// hubConv draws what is in the main area at width (the inside of its panel)
+// and height rows: a role's conversation with its input as the last thing in
+// it, or an open page with the chat's rows kept apart for the box under it.
+// How much room each part gets is decided first (planBottom, fitTop) and
+// drawn into: nothing is cut after it is drawn.
 func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, help []string) HubFrame {
 	role := h.RoleByID(h.Focus)
 	conv := h.Focused()
@@ -257,8 +260,10 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	}
 	surf := core.HubSurface(h)
 	moving := !surf.Covered().Typing()
+	typing := surf.Kind == core.SurfaceInput
+	page := h.App.Board.OpenPage()
+	merged := page == nil
 
-	// The header.
 	title := paneLine(h.Focus, true) // a name that came from the command line, not the config
 	if role != nil {
 		title = roleName(*role)
@@ -267,155 +272,51 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	if h.Focus == "" {
 		panelTitle = "" // no role, so nothing to name: the frame goes unbroken
 	}
-	// An open page is drawn where the conversation was, under its own name.
-	page := h.App.Board.OpenPage()
+	if page != nil {
+		panelTitle = pageName(*page) // an open page is drawn where the conversation was
+	}
+	detailOpen := page == nil && h.Focus != "" && conv != nil && s.Pane.Detail && core.SelectedIndex(s) >= 0
+
 	// The top border's right side. The note that a chat ends with this
-	// client sits there, never in the reply area. It is about conversations,
-	// so it does not sit above a page.
-	var rightParts []string
+	// client is kept whole there, never in the reply area. It is about
+	// conversations, so it does not sit above a page.
+	var top []topPart
 	if n := embeddedNote(h); n != "" && page == nil {
-		rightParts = append(rightParts, styled(bold, n))
+		top = append(top, topPart{Text: styled(bold, n), Must: true})
+	}
+	if detailOpen {
+		top = append(top, topPart{Text: styled(faint, "item · esc closes")})
 	}
 	if conv != nil && role != nil && role.Conv != nil && role.Conv.Turns > 0 && page == nil {
-		rightParts = append(rightParts, styled(faint, plural(role.Conv.Turns, "turn")))
+		top = append(top, topPart{Text: styled(faint, plural(role.Conv.Turns, "turn")), Rank: 1})
 	}
-	if page != nil {
-		panelTitle = pageName(*page)
-	}
-	scroll := 0
-	merged := page == nil
 
-	// The bottom: queued messages, a note, the input or what replaces it.
-	// The status goes to the bottom border as foot. On a role's
-	// conversation these rows are the last thing inside its panel; under a
-	// page they are a small box of their own.
-	var bottom []string
-	for _, q := range s.Queue {
-		first, _, more := strings.Cut(strings.TrimSpace(q.Text), "\n")
-		first = oneLine(first)
-		if more {
-			first += "…"
-		}
-		bottom = append(bottom, styled(faint, truncate("queued › "+first, width)))
-	}
-	if h.Notice != "" {
-		bottom = append(bottom, styled(faint, truncate("! "+said(h.Notice), width)))
-	}
-	if page != nil {
-		bottom = append(bottom, pressLines(h, *page, width)...)
-	}
-	inputAt := 0
-	showInput := false
-	active := core.SurfaceConversation
-	typing := surf.Kind == core.SurfaceInput
-	switch {
-	case surf.Kind == core.SurfaceEnd:
-		ask := fmt.Sprintf("End the conversation with %s? y to end it, n to keep it", title)
-		bottom = append(bottom, box("end conversation", wrap(ask, InputWidth(width)), width)...)
-		active = core.SurfaceEnd
-	case h.ChatRole() == "":
-		if page != nil {
-			bottom = append(bottom, styled(faint, truncate("this page has no role to talk to", width)))
-		}
-	default:
-		if typing {
-			active = core.SurfaceInput
-		}
-		if page != nil {
-			// Under a page: the owner's latest reply, a few lines of it.
-			bottom = append(bottom, miniReply(h, width, now)...)
-		}
-		inputAt = len(bottom)
-		bottom = append(bottom, inputBlock(strings.Split(input, "\n"), width, typing)...)
-		showInput = true
-	}
-	var status string
-	chatConv := h.ConvOf(h.ChatRole())
-	// The status is drawn in the bottom border, which has the room of a
-	// panel less its corners and two spaces.
-	fw := max(width-2, 1)
-	if page != nil && h.ChatRole() == "" {
-		status = styled(faint, truncate("? keys", fw))
-	} else if page != nil && typing {
-		// Typing in the chat under the page: the status is the typing state's,
-		// as the conversation view's is, and never an invitation to type.
-		status = styled(faint, truncate("typing to "+chatName(h)+" · "+hint+" · ? keys", fw))
-		if chatConv != nil {
-			cs := core.Status(h.App, chatConv.State, now)
-			if r := h.RoleByID(h.ChatRole()); r != nil && r.Conv != nil && r.Conv.Session == chatConv.Session {
-				cs.Remote = r.Conv.Turn
-			}
-			cs.ShowMode, cs.Moving = false, false
-			status = StatusText(cs, hint, now, fw)
-		}
-	} else if page != nil {
-		status = styled(faint, truncate("i to type to "+chatName(h)+" · ? keys", fw))
-	} else if h.Focus == "" {
-		status = styled(faint, truncate("no role in focus · h roles · ? keys", fw))
-	} else if conv == nil {
-		// Typing sends the first message and starts one; the esc hint comes
-		// before the rest so the narrowest panel keeps it.
-		start := "esc moves"
-		if moving {
-			start = "i to type a message and start one"
-		}
-		status = styled(faint, truncate("no conversation · "+start+" · ? keys", fw))
-	} else {
-		st := core.Status(h.App, s, now)
-		if role != nil { // the roster may not have come yet
-			if role.Conv != nil && role.Conv.Session == conv.Session {
-				st.Remote = role.Conv.Turn
-			}
-		}
-		st.ShowMode = false // the panels name it in the row of keys
-		st.Moving = moving
-		status = StatusText(st, hint, now, fw)
-	}
-	foot := trimLead(status)
+	// What wants room under the conversation or the page.
+	spec, showInput, active := hubBottom(h, s, surf, input, now, width, title)
 
-	// The conversation, or what covers it.
-	// free is the rows left above the bottom. It is below zero when the
-	// bottom alone is taller than the screen, and what the pane is owed is
-	// counted from there: counted from zero, a note above a tall draft
-	// pushed the first row of the pane's question off the top. Under a page
-	// the box of the chat has a frame of its own.
-	chrome := 0
+	// The room. A conversation keeps a row above its input. Under a page the
+	// page keeps pageMinRows of content, and the chat gives up rows first.
+	above, budget := height, max(height-1, 1)
 	if !merged {
-		chrome = 2
+		above = height - 2
+		budget = max(above-pageMinRows, 1)
 	}
-	// The input and at least one row above it always show: a tall draft
-	// gives up its top rows, and then the notes above it.
-	if keep := max(height-chrome-1, 1); len(bottom) > keep {
-		cut := len(bottom) - keep
-		bottom = bottom[cut:]
-		inputAt = max(inputAt-cut, 0)
-	}
-	free := height - len(bottom) - chrome
+	bottom, inputAt := planBottom(spec, budget, above)
+	free := above - len(bottom)
 	if page != nil && h.App.PaneFocus && showInput {
-		// The pane covers the conversation and needs room for its question:
-		// a tall draft gives up its top rows, down to one, as in View.
-		if need := paneNeed(withPressNames(h), s, now, width); free < need {
-			rows := len(strings.Split(input, "\n"))
-			cut := min(need-free, rows-1)
-			bottom = append(bottom[:inputAt], bottom[inputAt+cut:]...)
-			free += cut
-			// Still short: the notes above the input go next, from the
-			// top, and then the input itself, which nothing types in
-			// while the pane has the keys. A question is read whole
-			// before a key can answer it.
-			if k := min(need-free, inputAt); k > 0 {
-				bottom = bottom[k:]
-				inputAt -= k
-				free += k
-			}
-			if free < need {
-				free += len(bottom) - 1
-				bottom = bottom[len(bottom)-1:] // the last row stays
-				inputAt = 0
-			}
+		// The pane covers the conversation and needs room for its question: a
+		// question is read whole before a key can answer it, so the chat
+		// gives up more rows, down to the input's last one.
+		need := paneNeed(withPressNames(h), s, now, width)
+		if free < need {
+			bottom, inputAt = planBottom(spec, max(len(bottom)-(need-free), 1), above)
+			free = above - len(bottom)
 		}
 	}
 	room := max(free, 0)
+
+	// The conversation, or what covers it.
+	scroll := 0
 	var lines []string
 	mx, shown := 0, false
 	var detail paneDrawn
@@ -435,27 +336,26 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 		ex := expand{tools: s.Transcript.Tools, thinking: s.Transcript.Thinking}
 		lines = entriesAs(nil, namedCards(s.Entries, h.App.Board), ex, h.App.Links, width, now)
 		lines = append(lines, citedBelow(s, width)...)
-		if s.Pane.Detail && core.SelectedIndex(s) >= 0 {
+		if detailOpen {
 			// An item opened from under the reply fills the area.
 			body := detailBody(core.PaneItems(s)[core.SelectedIndex(s)], width)
 			detail.Max = max(len(body)-room, 0)
 			from := min(max(s.Pane.Scroll, 0), detail.Max)
 			lines = body[from:min(from+room, len(body))]
-			rightParts = []string{styled(faint, "item · esc closes")}
 		}
 		if conv.Truncated {
 			// relay's word, not the agent's: set apart by a rule on each
 			// side, in italics, where no agent text is.
 			lines = append([]string{styled(faint|italic, truncate("— relay: earlier history is not shown —", width)), ""}, lines...)
 		}
-		if !(s.Pane.Detail && core.SelectedIndex(s) >= 0) {
+		if !detailOpen {
 			mx = max(len(lines)-room, 0)
 			scroll = min(s.Transcript.Scroll, mx)
 			lines = lines[:len(lines)-scroll]
 		}
 	}
 	if scroll > 0 {
-		rightParts = append(rightParts, styled(faint, fmt.Sprintf("↓ %d more", scroll)))
+		top = append(top, topPart{Text: styled(faint, fmt.Sprintf("↓ %d more", scroll))})
 	}
 	if help != nil {
 		lines = append(lines, help...)
@@ -472,15 +372,107 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	for i := range all {
 		all[i] = truncate(all[i], width)
 	}
-	for i := range bottom {
-		bottom[i] = truncate(bottom[i], width)
+	right := ""
+	if merged {
+		panelTitle, right = fitTop(width+4, panelTitle, top)
 	}
 	return HubFrame{
 		Content: strings.Join(all, "\n"), Max: mx, Page: max(room-1, 1), DetailMax: detail.Max, Card: detail.Card, AskShown: shown,
 		Cursor: showInput && surf.Kind == core.SurfaceInput, InputY: inputAt,
-		title: panelTitle, right: strings.Join(rightParts, styled(faint, " · ")), Active: active,
-		foot: foot, bottom: bottom, inputAt: inputAt, merged: merged, room: room, chatTitle: chatName(h),
+		title: panelTitle, right: right, Active: active,
+		foot: hubStatus(h, typing, moving, hint, now, max(width-2, 1)), bottom: bottom, inputAt: inputAt, merged: merged, room: room, chatTitle: chatName(h),
 	}
+}
+
+// hubBottom is what wants room under the conversation or the page, as rows
+// drawn at width: the queued messages, the notes, the owner's reply under a
+// page and the input block. showInput says the input is there, and active
+// what it makes of the surface that has the keys.
+func hubBottom(h core.Hub, s core.State, surf core.Surface, input string, now time.Time, width int, title string) (spec bottomSpec, showInput bool, active core.SurfaceKind) {
+	page := h.App.Board.OpenPage()
+	typing := surf.Kind == core.SurfaceInput
+	active = core.SurfaceConversation
+	for _, q := range s.Queue {
+		first, _, more := strings.Cut(strings.TrimSpace(q.Text), "\n")
+		first = oneLine(first)
+		if more {
+			first += "…"
+		}
+		spec.Queue = append(spec.Queue, styled(faint, truncate("queued › "+first, width)))
+	}
+	if h.Notice != "" {
+		spec.Notes = append(spec.Notes, styled(faint, truncate("! "+said(h.Notice), width)))
+	}
+	if page != nil {
+		spec.Notes = append(spec.Notes, pressLines(h, *page, width)...)
+	}
+	switch {
+	case surf.Kind == core.SurfaceEnd:
+		ask := fmt.Sprintf("End the conversation with %s? y to end it, n to keep it", title)
+		spec.Notes = append(spec.Notes, box("end conversation", wrap(ask, InputWidth(width)), width)...)
+		active = core.SurfaceEnd
+	case h.ChatRole() == "":
+		if page != nil {
+			spec.Notes = append(spec.Notes, styled(faint, truncate("this page has no role to talk to", width)))
+		}
+	default:
+		if typing {
+			active = core.SurfaceInput
+		}
+		if page != nil {
+			spec.Reply, spec.ReplyCut = miniReply(h, width, now)
+		}
+		spec.Input = inputBlock(strings.Split(input, "\n"), width, typing, h.OnInput())
+		spec.PadRow = inputPad(width)
+		showInput = true
+	}
+	return spec, showInput, active
+}
+
+// hubStatus is the status drawn in the bottom border of the panel with the
+// input, fw wide, which is the panel less its corners and two spaces. It
+// is chosen from where the keys are and what the conversation in focus is
+// doing, and never has a lead of its own.
+func hubStatus(h core.Hub, typing, moving bool, hint string, now time.Time, fw int) string {
+	page := h.App.Board.OpenPage()
+	conv := h.Focused()
+	role := h.RoleByID(h.Focus)
+	chatConv := h.ConvOf(h.ChatRole())
+	switch {
+	case page != nil && h.ChatRole() == "":
+		return styled(faint, truncate("? keys", fw))
+	case page != nil && typing:
+		// Typing in the chat under the page: the status is the typing state's,
+		// as the conversation view's is, and never an invitation to type.
+		if chatConv == nil {
+			return styled(faint, truncate("typing to "+chatName(h)+" · "+hint+" · ? keys", fw))
+		}
+		cs := core.Status(h.App, chatConv.State, now)
+		if r := h.RoleByID(h.ChatRole()); r != nil && r.Conv != nil && r.Conv.Session == chatConv.Session {
+			cs.Remote = r.Conv.Turn
+		}
+		cs.ShowMode, cs.Moving = false, false
+		return StatusText(cs, hint, now, fw)
+	case page != nil:
+		return styled(faint, truncate("i to type to "+chatName(h)+" · ? keys", fw))
+	case h.Focus == "":
+		return styled(faint, truncate("no role in focus · h roles · ? keys", fw))
+	case conv == nil:
+		// Typing sends the first message and starts one; the esc hint comes
+		// before the rest so the narrowest panel keeps it.
+		start := "esc moves"
+		if moving {
+			start = "i to type a message and start one"
+		}
+		return styled(faint, truncate("no conversation · "+start+" · ? keys", fw))
+	}
+	st := core.Status(h.App, conv.State, now)
+	if role != nil && role.Conv != nil && role.Conv.Session == conv.Session { // the roster may not have come yet
+		st.Remote = role.Conv.Turn
+	}
+	st.ShowMode = false // the panels name it in the row of keys
+	st.Moving = moving
+	return StatusText(st, hint, now, fw)
 }
 
 // chatName is who the chat box talks to, as text that may be shown.
@@ -504,27 +496,26 @@ func latestTurn(s core.State) []core.Entry {
 	return s.Entries[from:]
 }
 
-// miniLines is how many rows of the owner's latest turn show under a page.
-const miniLines = 3
-
-// miniReply is the end of the page owner's latest turn, a few rows of it,
-// drawn as the conversation draws it: ctrl+t and ctrl+o show the tool
-// calls and the thinking in full, here as there.
-func miniReply(h core.Hub, width int, now time.Time) []string {
+// miniReply is the end of the page owner's latest turn, the last two lines
+// of text it has (never a blank row between paragraphs), drawn as the
+// conversation draws it: ctrl+t and ctrl+o show the tool calls and the
+// thinking in full, here as there. cut is the line that says there is more,
+// or "" when nothing was left out.
+func miniReply(h core.Hub, width int, now time.Time) (rows []string, cut string) {
 	c := h.ConvOf(h.ChatRole())
 	if c == nil {
-		return []string{styled(faint, truncate("no conversation with "+chatName(h)+" yet · type to start one", width))}
+		return []string{styled(faint, truncate("no conversation with "+chatName(h)+" yet · type to start one", width))}, ""
 	}
 	es := latestTurn(c.State)
 	if len(es) == 0 {
-		return []string{styled(faint, truncate("nothing from "+chatName(h)+" yet", width))}
+		return []string{styled(faint, truncate("nothing from "+chatName(h)+" yet", width))}, ""
 	}
 	ex := expand{tools: c.State.Transcript.Tools, thinking: c.State.Transcript.Thinking}
-	lines := entriesAs(nil, es, ex, h.App.Links, width, now)
-	if len(lines) > miniLines {
-		lines = append([]string{styled(faint, truncate("… pgup opens the whole conversation", width))}, lines[len(lines)-miniLines+1:]...)
+	rows, more := replyTail(entriesAs(nil, es, ex, h.App.Links, width, now))
+	if more {
+		cut = styled(faint, truncate("… pgup opens the whole conversation", width))
 	}
-	return lines
+	return rows, cut
 }
 
 // citedBelow is what the latest reply cites and what a tool showed, listed
@@ -598,20 +589,22 @@ func withPressNames(h core.Hub) core.App {
 // inputBlock is the input as drawn in a panel: the text area's rows in the
 // tinted block a sent message has, led by its mark in the accent colour,
 // and with no frame of its own. While the keys are not typing in it, it is
-// drawn faint. Without a tint to use, it is plain rows.
-func inputBlock(rows []string, width int, live bool) []string {
+// drawn faint, except when they are on it (here: the input is the last item
+// of the conversation, reached by moving down), which gives it the accent
+// mark. Without a tint to use, it is plain rows.
+func inputBlock(rows []string, width int, live, here bool) []string {
 	out := make([]string, len(rows))
 	for i, r := range rows {
 		lead := "   "
 		if i == 0 {
 			mark := styled(accent, "›")
-			if !live {
+			if !live && !here {
 				mark = styled(faint, "›")
 			}
 			lead = " " + mark + " "
 		}
 		l := lead + Method.TruncateLeft(r, 2, "")
-		if !live {
+		if !live && !here {
 			l = styled(faint, l)
 		}
 		l = truncate(l, width)
@@ -623,20 +616,14 @@ func inputBlock(rows []string, width int, live bool) []string {
 	return out
 }
 
-// trimLead is s without the spaces at its start, which may follow style
-// codes: a line that sits in a border starts at the border's own space.
-func trimLead(s string) string {
-	var b strings.Builder
-	rest := s
-	for {
-		rest2 := strings.TrimLeft(rest, " ")
-		if loc := sgrRE.FindStringIndex(rest2); loc != nil && loc[0] == 0 {
-			b.WriteString(rest2[:loc[1]])
-			rest = rest2[loc[1]:]
-			continue
-		}
-		return b.String() + rest2
+// inputPad is a blank row of the input block, as the tinted block a sent
+// message has draws above and below its text, or "" when the terminal's
+// colours are not known and there is no tint to draw it with.
+func inputPad(width int) string {
+	if !tinted() {
+		return ""
 	}
+	return tint(strings.Repeat(" ", max(width, 0)), chipBg)
 }
 
 // panels is the whole screen in hub mode: a top bar, the boxes (the roles
@@ -654,9 +641,9 @@ func panels(h core.Hub, input, hint string, now time.Time, width, height int, he
 	var main []string
 	chatH := 0
 	if f.merged {
-		// A role's conversation is one box: the input is the last thing in
-		// it, and the hints are in its bottom border.
-		focus := box == core.BoxMain || box == core.BoxChat
+		// A role's conversation is one box, as core has it: the input is the
+		// last thing in it, and the hints are in its bottom border.
+		focus := box == core.BoxMain
 		lines := append(strings.Split(f.Content, "\n"), f.bottom...)
 		main = panel(boxTitle(f.title, focus), f.right, f.foot, lines, cw, mid, focus)
 		f.InputY = 1 + 1 + f.room + f.inputAt // the top bar, the panel's border
@@ -705,10 +692,7 @@ func boxName(h core.Hub) string {
 	case core.BoxPages:
 		return "Pages"
 	case core.BoxChat:
-		if h.App.Board.OpenPage() != nil {
-			return "Chat"
-		}
-		return "Conversation" // the input is part of it
+		return "Chat" // under an open page only
 	}
 	if pg := h.App.Board.OpenPage(); pg != nil {
 		return "Page"

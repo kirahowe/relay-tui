@@ -473,7 +473,7 @@ func TestAQuestionShowsItsLinkOnAShortScreen(t *testing.T) {
 	}
 	// A link far longer than the screen shows its start, the host among
 	// it, with the question and the key; the list has it whole.
-	long := "hxxps://evil[.]test/" + strings.Repeat("a", 300)
+	long := "hxxps://evil[.]test/" + strings.Repeat("a", 80)
 	it := grantsItem(long)
 	longAsk := readyKeys(hubStep(hubFixture(), core.ReadyLoaded{At: t0, Rev: 9, Items: []core.ReadyItem{it}}, core.StopTyping{At: t0}, core.ReadyOpen{At: t0}),
 		t0, core.ReadyLinksKey, core.ReadyDown, core.ReadyDown, core.ReadyOpenKey)
@@ -601,5 +601,33 @@ func TestAQuestionNeverShowsPartOfAHost(t *testing.T) {
 	// With no question open, no frame claims one is shown.
 	if f := HubView(hubFixture(), "", "", t0, 100, 30); f.AskShown {
 		t.Fatal("a frame with no question says one is shown")
+	}
+}
+
+// A draft under a page gives up its rows by what the question is short,
+// counted from the rows the chat draws, so the question is still whole.
+func TestAQuestionIsWholeOverAnOwnersChatWithADraft(t *testing.T) {
+	const host = "hxxps://accounts[.]bank[.]example[.]secure-login-verify-session-id[.]evil[.]test"
+	c := grantsCard()
+	c.Owner = "dev"
+	c.Items[2].Text = "A forum post: " + host + "/x?session=" + strings.Repeat("a", 80)
+	start := boardState(true, c)
+	start.Board.Pages = []core.Page{{ID: "page-40", Kind: core.PagePage, Title: core.CardText{Text: "Grants"}, Cards: []int64{c.ID}, Owner: "dev"}}
+	start.Board.Page = "page-40"
+	board := boardKey(start, t0, core.PaneLinks, core.PaneDown, core.PaneDown, core.PaneEnter)
+	hub := hubFixture()
+	hub.App = board.App
+	hub.App.PaneFocus = true
+	if board.Board.Links.Ask == nil {
+		t.Fatal("no question open")
+	}
+	// Each size has a draft whose rows are shorter than the chat's budget
+	// while the question is longer than what is left: 40 wide is where the
+	// question wraps most. The wider sizes keep the same question whole.
+	for _, c := range []struct{ w, h, draft int }{{80, 28, 3}, {100, 24, 3}, {40, 22, 1}, {40, 24, 3}, {40, 28, 7}} {
+		f := HubView(hub, strings.TrimSuffix(strings.Repeat("draft\n", c.draft), "\n"), "", t0, c.w, c.h)
+		if !f.AskShown {
+			t.Fatalf("%dx%d with a %d line draft: the question is cut:\n%s", c.w, c.h, c.draft, ansi.Strip(f.Content))
+		}
 	}
 }

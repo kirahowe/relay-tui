@@ -717,7 +717,7 @@ func TestARolesTitleHasItsLinksBroken(t *testing.T) {
 	for _, live := range []core.Links{{}, core.LinksOf(evil)} {
 		h := hubStep(hubFixture(), core.RosterUpdate{At: t0, Roles: []core.Role{{ID: "dev", Title: evil}, {ID: "helper", Title: "see www.evil.test"}}})
 		h.App.Links = live
-		for _, hub := range []core.Hub{h, hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft})} {
+		for _, hub := range []core.Hub{h, hubStep(h, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentBack}, core.FocusStep{At: t0, Intent: core.IntentLeft})} {
 			for _, width := range []int{60, 100, 160} {
 				content := HubView(hub, "", "", t0, width, 30).Content
 				plain := ansi.Strip(content)
@@ -767,7 +767,7 @@ func TestRelaysOwnWordsAboutOutsideTextHaveTheirLinksBroken(t *testing.T) {
 	noticed.Notice = "No role called https://evil.test/r is here."
 	// The same notice over the list of roles and over the pane, each
 	// with a narrow screen to itself.
-	listed := hubStep(hubFixture(), core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft})
+	listed := hubStep(hubFixture(), core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentBack}, core.FocusStep{At: t0, Intent: core.IntentLeft})
 	listed.Notice = noticed.Notice
 	paned := hubFixture()
 	paned.Focus, paned.App.PaneFocus, paned.Notice = "", true, noticed.Notice
@@ -1196,7 +1196,7 @@ func TestNothingFromOutsideIsFollowedButALiveLink(t *testing.T) {
 		// last, since a key clears it: beside a conversation, over the
 		// list of roles, and over the pane when that has a narrow screen
 		// to itself.
-		listed := hubStep(titled, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentLeft})
+		listed := hubStep(titled, core.StopTyping{At: t0}, core.FocusStep{At: t0, Intent: core.IntentBack}, core.FocusStep{At: t0, Intent: core.IntentLeft})
 		paned := titled
 		paned.Focus, paned.List, paned.App.PaneFocus = "", false, true
 		for _, hub := range []core.Hub{titled, listed, paned} {
