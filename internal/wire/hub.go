@@ -24,11 +24,19 @@ const (
 	// sends it (relay#104).
 	inertTextKey = "relay/inertText"
 
-	MethodRoles        = "_relay/roles"
-	MethodRolesChanged = "_relay/roles/changed"
-	MethodEnd          = "_relay/conversations/end"
-	MethodReplayed     = "_relay/replayed"
-	MethodSeen         = "_relay/seen"
+	// newKey is the _meta key on session/new that asks for a conversation
+	// of its own, besides any the role has.
+	newKey = "relay/new"
+
+	MethodRoles          = "_relay/roles"
+	MethodRolesChanged   = "_relay/roles/changed"
+	MethodThreads        = "_relay/threads"
+	MethodThreadsChanged = "_relay/threads/changed"
+	MethodThreadRead     = "_relay/threads/read"
+	MethodThreadReopen   = "_relay/threads/reopen"
+	MethodEnd            = "_relay/conversations/end"
+	MethodReplayed       = "_relay/replayed"
+	MethodSeen           = "_relay/seen"
 )
 
 // IsHub says initialize answered with _meta["relay/hub"], a positive
@@ -73,6 +81,14 @@ func HubConnected(init acp.InitializeResponse, at time.Time) core.HubConnected {
 func RoleMeta(role string) map[string]json.RawMessage {
 	b, _ := json.Marshal(role)
 	return map[string]json.RawMessage{roleKey: b}
+}
+
+// NewMeta is the _meta of a session/new that asks for a conversation of its
+// own with the role.
+func NewMeta(role string) map[string]json.RawMessage {
+	m := RoleMeta(role)
+	m[newKey] = json.RawMessage("true")
+	return m
 }
 
 type rawRole struct {

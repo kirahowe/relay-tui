@@ -117,6 +117,35 @@ func (a *Agent) handshake() error {
 	return nil
 }
 
+// Threads asks relay for what each role has been doing and emits
+// ThreadsUpdate; relay then sends each change. A relay that does not know
+// the method answers an error, which is a ThreadsUpdate with Err. It does
+// not block.
+func (a *Agent) Threads() {
+	a.enqueue(func() {
+		raw, err := a.call(wire.MethodThreads, struct{}{})
+		a.emit(wire.ThreadsAnswer(raw, err, time.Now()))
+	})
+}
+
+// ReadThread asks relay for a thread's transcript and emits ThreadRead. It
+// does not block.
+func (a *Agent) ReadThread(id string) {
+	a.enqueue(func() {
+		raw, err := a.call(wire.MethodThreadRead, wire.ThreadParams(id))
+		a.emit(wire.ThreadRead(id, raw, err, time.Now()))
+	})
+}
+
+// ReopenThread asks relay to bring a retired thread back and emits
+// ThreadReopened. It does not block.
+func (a *Agent) ReopenThread(id string) {
+	a.enqueue(func() {
+		_, err := a.call(wire.MethodThreadReopen, wire.ThreadParams(id))
+		a.emit(wire.ThreadReopened(id, err, time.Now()))
+	})
+}
+
 // Prompt sends text and, when the agent answers, emits PromptDone or
 // PromptFailed. It does not block.
 func (a *Agent) Prompt(session, text string) {
@@ -339,6 +368,11 @@ func (c client) HandleExtensionMethod(_ context.Context, method string, params j
 			c.a.emit(e)
 		}
 		return nil, nil
+	case wire.MethodThreadsChanged:
+		if e, ok := wire.ThreadsChanged(params, time.Now()); ok && c.a.hub {
+			c.a.emit(e)
+		}
+		return nil, nil
 	case wire.MethodReplayed:
 		if e, ok := wire.Replayed(params, time.Now()); ok && c.a.hub {
 			c.a.emit(e)
@@ -348,6 +382,18 @@ func (c client) HandleExtensionMethod(_ context.Context, method string, params j
 		return nil, nil
 	}
 	return nil, acp.NewMethodNotFound(method)
+}
+
+// AttachNew asks relay for a conversation of its own with the role, besides
+// any it has, and emits Attached when relay answers. It does not block.
+func (a *Agent) AttachNew(role string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), extTimeout)
+		defer cancel()
+		resp, err := a.proc.Connection.NewSession(ctx, acp.NewSessionRequest{
+			Cwd: a.dir, McpServers: []acp.McpServer{}, Meta: wire.NewMeta(role)})
+		a.emit(wire.Attached(role, string(resp.SessionId), err, time.Now()))
+	}()
 }
 
 // Attach opens a role's conversation and emits Attached when relay

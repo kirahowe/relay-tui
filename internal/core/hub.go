@@ -70,7 +70,13 @@ type Conv struct {
 	Closed bool
 	// SeenSent is the highest turn this client has told relay it saw.
 	SeenSent int
-	State    State
+	// Thread is set when this is a read-only view of a thread (a task, or a
+	// conversation that has ended) rather than a session: its Session is
+	// ThreadSession, no ACP session is behind it, and nothing can be sent.
+	// ReadErr says why its transcript could not be read.
+	Thread  *Thread
+	ReadErr string
+	State   State
 }
 
 // Hub is the whole client state in hub mode: the app, which holds the
@@ -95,7 +101,16 @@ type Hub struct {
 	KeepsKnown, Keeps bool
 	Roles             []Role
 	RosterLoaded      bool
-	Convs             []Conv
+	// Threads are what relay says each role has been doing: its
+	// conversations and its tasks (see threads.go).
+	Threads       []Thread
+	ThreadsLoaded bool
+	// Older are the roles whose retired threads are listed.
+	Older []string
+	// Current are the roles' conversations that are open, when it is not
+	// the role's latest.
+	Current []RoleSession
+	Convs   []Conv
 	// Focus is the role whose conversation is on screen ("" for none).
 	// Cursor is the role the list has selected. List says the list has
 	// the keys. The keys are in one
@@ -107,7 +122,11 @@ type Hub struct {
 	// the cursor is on the PAGES rows below the roles; Cursor is then
 	// the role it last was on.
 	CursorPage string
-	List       bool
+	// CursorThread is the thread under the cursor, when it is on a thread
+	// under Cursor's role; CursorOlder, that role's "older" line.
+	CursorThread string
+	CursorOlder  bool
+	List         bool
 	// Into says the keys are inside the box they are on (the roles, the
 	// pages, the conversation) rather than choosing between boxes; Chat
 	// says the chat box has them, and typing is the chat box entered
@@ -168,12 +187,21 @@ func (h Hub) RoleByID(id string) *Role {
 	return nil
 }
 
-// ConvOf is the conversation attached for a role, or nil. A conversation
-// whose role is not yet known counts when the roster lists its session
-// under the role.
+// ConvOf is the conversation attached for a role, or nil: the one the
+// operator has open when it is not the latest (Current), else the latest
+// attached. A thread opened to be read counts only when it is the one open.
+// A conversation whose role is not yet known counts when the roster lists
+// its session under the role.
 func (h Hub) ConvOf(role string) *Conv {
-	for i := range h.Convs {
-		if h.Convs[i].Role == role {
+	if cur := h.currentSession(role); cur != "" {
+		for i := range h.Convs {
+			if h.Convs[i].Session == cur && h.Convs[i].Role == role {
+				return &h.Convs[i]
+			}
+		}
+	}
+	for i := len(h.Convs) - 1; i >= 0; i-- {
+		if h.Convs[i].Role == role && h.Convs[i].Thread == nil {
 			return &h.Convs[i]
 		}
 	}
@@ -336,8 +364,13 @@ type (
 		Effect  Effect
 	}
 	// Attach opens a role's conversation: session/load of Session when
-	// relay listed one, else session/new for Role.
-	Attach struct{ Role, Session string }
+	// relay listed one, else session/new for Role (relay opens the role's
+	// latest, or with New a conversation of its own).
+	Attach struct {
+		Role, Session string
+		// New asks for a conversation of its own, besides any the role has.
+		New bool
+	}
 	// EndConversation asks relay to end the conversation.
 	EndConversation struct{ Session string }
 	// SendSeen tells relay the operator has seen the conversation
@@ -473,7 +506,7 @@ func newConv(session, role string) Conv {
 func (r *hubReducer) apply(e Event) {
 	h := &r.h
 	switch e.(type) {
-	case Tick, TerminalReady, Printed, HubConnected, RosterUpdate, Routed, Attached, Replayed,
+	case Tick, TerminalReady, Printed, HubConnected, RosterUpdate, ThreadsUpdate, ThreadRead, ThreadReopened, Routed, Attached, Replayed,
 		ConversationEnded, CardsLoaded, CardsChanged, CardOpDone, AgentExited,
 		ReadyLoaded, ReadyChanged, ReplyDone, UndoDone, ActDone, LinksLoaded, LinksChanged, LinkDone:
 	default:
@@ -492,6 +525,7 @@ func (r *hubReducer) apply(e Event) {
 		// hold can be drawn against them at once.
 		r.withApp(func(rd *reducer) { rd.askLinks(); rd.askCards() })
 		r.askReady()
+		r.emit(RequestThreads{})
 		if h.Open != "" {
 			// Opened on its conversation, not typing: typing starts
 			// only when the operator asks (Enter, or i).
@@ -500,6 +534,14 @@ func (r *hubReducer) apply(e Event) {
 		}
 	case RosterUpdate:
 		r.roster(e)
+	case ThreadsUpdate:
+		r.threads(e)
+	case ThreadRead:
+		r.threadRead(e)
+	case ThreadReopened:
+		if e.Err != "" {
+			h.Notice = "could not bring it back: " + oneLineText(e.Err)
+		}
 	case Routed:
 		r.routed(e)
 	case CardsLoaded, CardsChanged, CardOpDone:
@@ -600,10 +642,15 @@ func (r *hubReducer) apply(e Event) {
 		if h.List {
 			r.jumpCursor(e.Bottom)
 		}
+	case StartNew:
+		if h.List {
+			r.startNew(e.At)
+		}
 	case ListOpen:
 		switch {
 		case h.List && h.CursorPage != "":
 			r.openPage(h.CursorPage, e.At)
+		case h.List && r.openRow(e.At):
 		case h.List && h.RoleByID(h.Cursor) != nil:
 			// Enter on a role opens its conversation, and the keys are
 			// inside it: they move, they do not type. Enter again, or i,
@@ -654,7 +701,13 @@ func (r *hubReducer) apply(e Event) {
 		e.Pastes = r.draftOf(role).take(e.Text) // the message carries its pastes
 		r.toChat(e)
 	case ShowTools, ShowThinking:
-		r.toChat(e)
+		if h.App.Board.OpenPage() == nil && h.ReadOnly() != nil {
+			// A task, or a conversation that has ended, is read in the
+			// transcript like any other: its calls and their inputs show.
+			r.toFocused(e)
+		} else {
+			r.toChat(e)
+		}
 	case Interrupt:
 		r.interrupt(e)
 	case EOF:
@@ -684,6 +737,9 @@ func (h Hub) ChatRole() string {
 			return pg.Owner
 		}
 		return ""
+	}
+	if h.ReadOnly() != nil {
+		return "" // a task, or a conversation that has ended: nothing can be sent into it
 	}
 	return h.Focus
 }
@@ -850,6 +906,8 @@ func (r *hubReducer) startTyping(at time.Time) {
 	if h.ChatRole() == "" {
 		if h.App.Board.OpenPage() != nil {
 			h.Notice = "this page has no role to talk to: pick a role"
+		} else if t := h.ReadOnly(); t != nil {
+			h.Notice = ReadOnlyNote(*t)
 		} else {
 			h.Notice = "no role in focus: pick one first"
 		}
@@ -1029,8 +1087,8 @@ func (r *hubReducer) interrupt(e Interrupt) {
 		r.emit(Quit{}) // detach
 		return
 	}
-	if role := h.RoleByID(h.ChatRole()); c.State.Phase == Idle && e.InputEmpty && role != nil && role.Conv != nil &&
-		role.Conv.Session == c.Session && role.Conv.Turn != TurnIdle && role.Conv.Turn != "" {
+	if lc := h.LiveConv(c.Session); c.State.Phase == Idle && e.InputEmpty && lc != nil &&
+		lc.Turn != TurnIdle && lc.Turn != "" {
 		// A turn another device started, or a prompt waiting its turn.
 		r.emit(ForSession{Session: c.Session, Effect: SendCancel{}})
 		return
@@ -1092,6 +1150,10 @@ func (h Hub) ListRows() []ListRow {
 // the last role does not land on a page. Tab (a step to the next box) moves between them.
 func (r *hubReducer) moveCursor(delta int) {
 	h := &r.h
+	if h.CursorPage == "" {
+		r.moveRoles(delta, false, false) // the roles, and the threads under them
+		return
+	}
 	var group []ListRow
 	for _, row := range h.ListRows() {
 		if row.Page == (h.CursorPage != "") {
@@ -1122,6 +1184,10 @@ func (r *hubReducer) moveCursor(delta int) {
 // panel.
 func (r *hubReducer) jumpCursor(bottom bool) {
 	h := &r.h
+	if h.CursorPage == "" {
+		r.moveRoles(0, true, bottom)
+		return
+	}
 	var group []ListRow
 	for _, row := range h.ListRows() {
 		if row.Page == (h.CursorPage != "") {
@@ -1230,11 +1296,12 @@ func (r *hubReducer) clampCursor() {
 	h := &r.h
 	r.clampPageCursor()
 	if h.RoleByID(h.Cursor) == nil {
-		h.Cursor = ""
+		h.Cursor, h.CursorThread, h.CursorOlder = "", "", false
 		if len(h.Roles) > 0 {
 			h.Cursor = h.Roles[0].ID
 		}
 	}
+	r.clampThreadCursor()
 }
 
 // focus brings a role's conversation on screen, attaching to it when
@@ -1246,9 +1313,31 @@ func (r *hubReducer) focus(role string, force bool, at time.Time) {
 	// its place.
 	r.closePage()
 	h.Focus, h.Cursor, h.CursorPage = role, role, ""
+	h.CursorThread, h.CursorOlder = "", false
 	h.EndAsk, h.Ending = false, false
+	r.latestCurrent(role)
 	r.ensureAttached(role, force)
 	r.goTo(Place{Box: BoxMain}, at)
+}
+
+// latestCurrent makes the role's latest conversation, as relay lists it,
+// the one that is open: choosing a role opens its latest, whichever the
+// operator had open before.
+func (r *hubReducer) latestCurrent(role string) {
+	h := &r.h
+	r.setCurrent(role, "")
+	rl := h.RoleByID(role)
+	if rl == nil || rl.Conv == nil || slices.Contains(h.Ended, rl.Conv.Session) {
+		return
+	}
+	s := rl.Conv.Session
+	if r.sessionIndex(s) < 0 {
+		c := newConv(s, role)
+		c.InRoster = true // the roster is where the session came from
+		h.Convs = append(h.Convs, c)
+		r.emit(Attach{Role: role, Session: s})
+	}
+	r.setCurrent(role, s)
 }
 
 // ensureAttached makes sure a conversation is attached or attaching for
@@ -1325,6 +1414,9 @@ func (r *hubReducer) attached(e Attached) {
 	case bySession < 0 && byRole >= 0:
 		h.Convs[byRole].Session = e.Session
 		bySession = byRole
+		if h.Focus == e.Role {
+			r.setCurrent(e.Role, e.Session) // the one that was asked for is the one open
+		}
 	case bySession < 0:
 		h.Convs = append(h.Convs, newConv(e.Session, e.Role))
 		bySession = len(h.Convs) - 1
@@ -1387,10 +1479,8 @@ func (r *hubReducer) turnIdle(c Conv) bool {
 	if !r.h.RosterLoaded {
 		return false
 	}
-	for _, rl := range r.h.Roles {
-		if rl.Conv != nil && rl.Conv.Session == c.Session {
-			return rl.Conv.Turn != TurnRunning && rl.Conv.Turn != TurnQueued
-		}
+	if lc := r.h.LiveConv(c.Session); lc != nil {
+		return lc.Turn != TurnRunning && lc.Turn != TurnQueued
 	}
 	return true
 }
@@ -1408,7 +1498,7 @@ func (r *hubReducer) roster(e RosterUpdate) {
 	// A session the roster no longer lists cannot come back from a stale
 	// roster, so it need not be remembered.
 	h.Ended = slices.DeleteFunc(slices.Clone(h.Ended), func(s string) bool {
-		return !slices.ContainsFunc(e.Roles, func(r Role) bool { return r.Conv != nil && r.Conv.Session == s })
+		return h.LiveConv(s) == nil
 	})
 	r.clampCursor()
 	r.reconcile(old)
@@ -1426,15 +1516,22 @@ func (r *hubReducer) reconcile(old []Role) {
 	h := &r.h
 	for i := len(h.Convs) - 1; i >= 0; i-- {
 		c := &h.Convs[i]
+		if c.Thread != nil {
+			continue // a thread opened to be read is not a session relay lists
+		}
 		if c.Role == "" { // adopt a replay's conversation once a role lists it
 			for _, rl := range h.Roles {
 				if rl.Conv != nil && rl.Conv.Session == c.Session {
 					c.Role = rl.ID
 				}
 			}
+			for _, t := range h.Threads {
+				if t.Live() && t.SessionID == c.Session {
+					c.Role = t.Role
+				}
+			}
 		}
-		rl := h.RoleByID(c.Role)
-		if rl != nil && rl.Conv != nil && rl.Conv.Session == c.Session && c.Session != "" {
+		if h.LiveConv(c.Session) != nil && c.Session != "" {
 			c.InRoster = true
 			continue
 		}
@@ -1451,17 +1548,17 @@ func (r *hubReducer) reconcile(old []Role) {
 	// runs: after one ran, or after the attach.
 	for i := range h.Convs {
 		c := &h.Convs[i]
-		rl := h.RoleByID(c.Role)
-		if rl == nil || rl.Conv == nil || rl.Conv.Session != c.Session || !c.Attached {
+		lc := h.LiveConv(c.Session)
+		if c.Thread != nil || lc == nil || !c.Attached {
 			continue
 		}
 		was := TurnIdle
 		for _, o := range old {
-			if o.ID == rl.ID && o.Conv != nil && o.Conv.Session == c.Session {
+			if o.Conv != nil && o.Conv.Session == c.Session {
 				was = o.Conv.Turn
 			}
 		}
-		if rl.Conv.Turn == TurnIdle && (!c.Closed || was != TurnIdle) {
+		if lc.Turn == TurnIdle && (!c.Closed || was != TurnIdle) {
 			c.Closed = true
 			r.toConv(i, RemoteIdle{}, false)
 		}
@@ -1484,14 +1581,16 @@ func (r *hubReducer) markSeen(time.Time) {
 		return
 	}
 	i := r.convIndex(h.Focus)
-	rl := h.RoleByID(h.Focus)
-	if i < 0 || rl == nil || rl.Conv == nil {
+	if i < 0 {
 		return
 	}
 	c := &h.Convs[i]
-	rc := rl.Conv
+	rc := h.LiveConv(c.Session)
+	if rc == nil || c.Thread != nil {
+		return
+	}
 	if !c.Attached || !c.Loaded || h.Help || h.EndAsk || h.App.PaneFocus ||
-		c.Session != rc.Session || c.State.Phase == Exited || c.State.Transcript.Scroll != 0 ||
+		c.State.Phase == Exited || c.State.Transcript.Scroll != 0 ||
 		!rc.Unread || rc.Turn != TurnIdle || rc.Turns <= c.SeenSent {
 		return
 	}

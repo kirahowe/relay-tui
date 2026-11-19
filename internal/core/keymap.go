@@ -60,6 +60,7 @@ const (
 	CmdType  // i: to the chat box
 	CmdJump  // 1 to 9, alt+1 to alt+9: that role
 	CmdEnd   // X: end the conversation, after asking
+	CmdNew   // n: a new conversation with the role under the cursor
 	CmdReady // R: the ready view
 	CmdHelp
 	CmdTools
@@ -156,7 +157,8 @@ var keymaps = map[KeyState][]KeyRow{
 		row(CmdDown, "the row below", "j", "down"),
 		row(CmdTop, "the first row", "g", "home"),
 		row(CmdBottom, "the last row", "G", "end"),
-		row(CmdEnter, "open it", "enter").Hinted("enter open"),
+		row(CmdEnter, "open it: a role's latest conversation, a conversation or task under it, or the older ones", "enter").Hinted("enter open"),
+		row(CmdNew, "start a new conversation with the role", "n").Hinted("n new"),
 		row(CmdBack, "out of the box", "esc").Hinted("esc out"),
 		row(CmdNext, "the next box", "tab"),
 		row(CmdPrev, "the box before", "shift+tab"),
