@@ -189,7 +189,12 @@ func TestTheEnterHintIsWhatEnterDoes(t *testing.T) {
 		}},
 		{"the conversation", []string{"enter"}, "enter type", func(m Model, _ []core.CardOp) bool { return typingOf(m).Kind == core.TypingChat }},
 		{"outside a box", []string{}, "enter in", func(m Model, _ []core.CardOp) bool { return m.hub.Place().In }},
-		{"the chat box outside", []string{"j"}, "enter type", func(m Model, _ []core.CardOp) bool { return typingOf(m).Kind == core.TypingChat }},
+		{"outside the conversation, nothing below it", []string{"j"}, "enter in", func(m Model, _ []core.CardOp) bool {
+			return m.hub.Place() == core.Place{Box: core.BoxMain, In: true} && typingOf(m).Kind == core.TypingNone
+		}},
+		{"the chat box under a page", []string{"h", "j", "enter", "j", "enter", "esc", "j"}, "enter open chat", func(m Model, _ []core.CardOp) bool {
+			return m.hub.App.Board.OpenPage() == nil && m.hub.Focus == "steward" && typingOf(m).Kind == core.TypingChat
+		}},
 		{"the board's cards", []string{"h", "j", "enter", "enter"}, "enter open", func(m Model, _ []core.CardOp) bool { return m.hub.App.Board.Detail }},
 		{"a card's title", []string{"h", "j", "enter", "enter", "enter"}, "enter retitle", func(m Model, _ []core.CardOp) bool {
 			return typingOf(m).Kind == core.TypingField && typingOf(m).Name == "title"

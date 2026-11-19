@@ -25,9 +25,10 @@ func TestHubBoxesByPosition(t *testing.T) {
 	if p := h.Place(); p != (Place{Box: BoxMain, In: true}) || h.Focus != "dev" || !h.App.Moving {
 		t.Fatalf("enter: %+v focus %q", p, h.Focus)
 	}
-	// Esc steps out of the conversation, leaving the keys on its box. Up
-	// is the conversation, left the pages box beside the chat (the roles
-	// with no pages), and so on by position.
+	// Esc steps out of the conversation, leaving the keys on its box. A
+	// role's conversation has no chat box under it (decision 12: the input
+	// is the last thing in the conversation), so down from it goes
+	// nowhere, and so on by position.
 	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentBack})
 	for _, step := range []struct {
 		in   Intent
@@ -39,18 +40,30 @@ func TestHubBoxesByPosition(t *testing.T) {
 		{IntentLeft, Place{Box: BoxRoles}},
 		{IntentDown, Place{Box: BoxPages}},
 		{IntentRight, Place{Box: BoxMain}},
-		{IntentDown, Place{Box: BoxChat}},
-		{IntentLeft, Place{Box: BoxPages}},
+		{IntentDown, Place{Box: BoxMain}},
+		{IntentDown, Place{Box: BoxMain}},
+		{IntentLeft, Place{Box: BoxRoles}},
 	} {
 		h, _ = apply(t, h, FocusStep{At: t0, Intent: step.in})
 		if p := h.Place(); p != step.want || !h.App.Moving {
 			t.Fatalf("%v: %+v moving %v, want %+v", step.in, p, h.App.Moving, step.want)
 		}
 	}
-	// i from anywhere types in the chat box.
+	// i from anywhere types in the conversation's input, which is inside
+	// the conversation's box.
+	h, _ = apply(t, h, FocusStep{At: t0, Intent: IntentRight})
 	g, _ := apply(t, h, Type{At: t0})
-	if p := g.Place(); p != (Place{Box: BoxChat, In: true}) || g.App.Moving {
+	if p := g.Place(); p != (Place{Box: BoxMain, In: true}) || g.App.Moving || !g.chatTyping() {
 		t.Errorf("i: %+v moving %v", p, g.App.Moving)
+	}
+	// Esc stops typing and stays in the conversation; Esc again steps out.
+	g, _ = apply(t, g, StopTyping{At: t0})
+	if p := g.Place(); p != (Place{Box: BoxMain, In: true}) || g.chatTyping() || !g.App.Moving {
+		t.Errorf("esc from typing: %+v", p)
+	}
+	g, _ = apply(t, g, FocusStep{At: t0, Intent: IntentBack})
+	if p := g.Place(); p != (Place{Box: BoxMain}) {
+		t.Errorf("esc again: %+v", p)
 	}
 }
 

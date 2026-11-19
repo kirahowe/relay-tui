@@ -48,8 +48,10 @@ func TestAPageIsListedAndOpensAtFullWidth(t *testing.T) {
 	// goes into it, j goes down from the Board to Grants, and enter opens it.
 	h.keys("\x1b")
 	h.waitScreen("moving", contains("MOVING"))
-	h.keys("h")
-	h.waitScreen("the boxes", contains("enter in"))
+	h.keys("\x1b") // out of the conversation
+	h.waitScreen("outside the boxes", contains("enter in"))
+	h.keys("hj") // the roles, then the pages
+	h.waitScreen("the boxes", contains("Pages:"))
 	h.keys("\r")
 	h.waitScreen("inside the pages", contains("enter open"))
 	h.keys("j\r")

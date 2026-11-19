@@ -340,7 +340,8 @@ func TestKeepingALinkFromTheBoard(t *testing.T) {
 	h := startHub(t, cfg, 170, 40, "dev")
 	h.waitScreen("dev", contains("hello from dev"))
 	h.escape()
-	h.keys("h\r\r") // the pages box, in, and open the board
+	h.keys("\x1b")   // out of the conversation
+	h.keys("hj\r\r") // the roles, the pages, in, and open the board
 	h.waitScreen("the board's keys", contains("Page:"))
 	h.keys("L")
 	h.waitScreen("the list", func(s string) bool {

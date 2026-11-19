@@ -404,7 +404,7 @@ func surfaceRun(rt *rapid.T, hub bool) {
 		// box, in, and open it.
 		for i, m := range macros {
 			if len(m) > 1 && m[0] == "esc" && m[1] == "l" {
-				macros[i] = append([]string{"esc", "h", "enter", "enter"}, m[2:]...)
+				macros[i] = append([]string{"esc", "esc", "h", "j", "enter", "enter"}, m[2:]...)
 			}
 		}
 	}
@@ -466,7 +466,7 @@ func TestAnArchivedCardLeavesItsEditorTyping(t *testing.T) {
 			clock := time.Date(2026, 10, 24, 9, 0, 0, 0, time.UTC)
 			var calls []call
 			m := surfaceHub(&calls, &clock)
-			m = update(m, key("esc"), key("h"), key("enter"), key("enter"), key("enter"), key("enter"), key("x"))
+			m = update(m, key("esc"), key("esc"), key("h"), key("j"), key("enter"), key("enter"), key("enter"), key("enter"), key("x"))
 			gone := navCards()[0]
 			gone.Rev, gone.Status = 9, core.CardArchived
 			m = update(m, ev(core.CardsChanged{At: clock, Rev: 9, Cards: []core.Card{gone}}))
@@ -509,7 +509,7 @@ func TestArchiveQuestionIsDrawnInFullOnAShortScreen(t *testing.T) {
 					m = update(m, key(k))
 				}
 				m = update(m, tea.WindowSizeMsg{Width: width, Height: height})
-				m = update(m, key("esc"), key("h"), key("enter"), key("enter"), key("X"))
+				m = update(m, key("esc"), key("esc"), key("h"), key("j"), key("enter"), key("enter"), key("X"))
 				id := m.surfaceID()
 				if !strings.HasPrefix(id, "archive/") || !onScreen(m, id) {
 					t.Fatalf("surface %q, drawn in full: %v", id, onScreen(m, id))
@@ -535,8 +535,8 @@ func TestLinkQuestionIsDrawnInFullOnAShortScreen(t *testing.T) {
 		build build
 		keys  []string
 	}{
-		"hub pane, keep":   {surfaceHub, []string{"esc", "h", "enter", "enter", "L", "enter"}},
-		"hub pane, drop":   {surfaceHub, []string{"esc", "h", "enter", "enter", "L", "k", "d"}},
+		"hub pane, keep":   {surfaceHub, []string{"esc", "esc", "h", "j", "enter", "enter", "L", "enter"}},
+		"hub pane, drop":   {surfaceHub, []string{"esc", "esc", "h", "j", "enter", "enter", "L", "k", "d"}},
 		"ready view, keep": {surfaceHub, []string{"esc", "R", "L", "enter"}},
 		"ready view, drop": {surfaceHub, []string{"esc", "R", "L", "k", "d"}},
 	}

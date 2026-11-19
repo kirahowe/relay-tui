@@ -136,7 +136,7 @@ func TestAnUnboundLetterSaysHowToType(t *testing.T) {
 		t.Fatalf("notice %q input %q", m.hub.Notice, m.input.Value())
 	}
 	// On the board too, where w is not one of its keys.
-	m = update(m, letter('h'), tea.KeyPressMsg{Code: tea.KeyEnter}, tea.KeyPressMsg{Code: tea.KeyEnter}, letter('w'))
+	m = update(m, tea.KeyPressMsg{Code: tea.KeyEscape}, letter('h'), letter('j'), tea.KeyPressMsg{Code: tea.KeyEnter}, tea.KeyPressMsg{Code: tea.KeyEnter}, letter('w'))
 	if !m.hub.App.PaneFocus || m.hub.Notice != core.UnboundNote {
 		t.Fatalf("pane %v notice %q", m.hub.App.PaneFocus, m.hub.Notice)
 	}
@@ -175,7 +175,7 @@ func TestDigitsAndAltDigits(t *testing.T) {
 // other key keeps the card and says so.
 func TestArchiveAsksFirst(t *testing.T) {
 	var calls []string
-	m := update(navHub(t, &calls), tea.KeyPressMsg{Code: tea.KeyEscape}, letter('h'),
+	m := update(navHub(t, &calls), tea.KeyPressMsg{Code: tea.KeyEscape}, tea.KeyPressMsg{Code: tea.KeyEscape}, letter('h'), letter('j'),
 		tea.KeyPressMsg{Code: tea.KeyEnter}, tea.KeyPressMsg{Code: tea.KeyEnter}, letter('X'))
 	if !m.hub.App.PaneFocus || m.hub.App.Board.Confirm == 0 {
 		t.Fatalf("no question: pane %v board %+v", m.hub.App.PaneFocus, m.hub.App.Board)
@@ -209,7 +209,7 @@ func TestClosingHelpDoesNothingElse(t *testing.T) {
 	for _, w := range []int{80, 170} {
 		var calls []string
 		m := update(navHub(t, &calls), tea.WindowSizeMsg{Width: w, Height: 24},
-			tea.KeyPressMsg{Code: tea.KeyEscape}, letter('h'), tea.KeyPressMsg{Code: tea.KeyEnter}, tea.KeyPressMsg{Code: tea.KeyEnter},
+			tea.KeyPressMsg{Code: tea.KeyEscape}, tea.KeyPressMsg{Code: tea.KeyEscape}, letter('h'), letter('j'), tea.KeyPressMsg{Code: tea.KeyEnter}, tea.KeyPressMsg{Code: tea.KeyEnter},
 			tea.KeyPressMsg{Code: tea.KeyEnter}, letter('j'))
 		if !m.hub.App.PaneFocus || !m.hub.App.Board.Detail {
 			t.Fatalf("%d: not on an open card", w)

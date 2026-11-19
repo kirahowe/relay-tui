@@ -157,10 +157,11 @@ func TestEscNeverSendsAndOnlyGoesOutward(t *testing.T) {
 			h, _ = ReduceHub(h, rapid.SampledFrom(steps).Draw(rt, "step"))
 		}
 		before := h.Place()
+		wasTyping := h.chatTyping()
 		var fx []Effect
 		var esc Event = FocusStep{At: t0, Intent: IntentBack}
 		switch {
-		case h.Place() == (Place{Box: BoxChat, In: true}):
+		case h.chatTyping():
 			esc = StopTyping{At: t0}
 		case h.App.PaneFocus:
 			esc = PaneKey{At: t0, Action: PaneEsc}
@@ -175,6 +176,9 @@ func TestEscNeverSendsAndOnlyGoesOutward(t *testing.T) {
 		}
 		if !before.In && after != before {
 			rt.Fatalf("esc at the top moved %+v to %+v", before, after)
+		}
+		if wasTyping && (after.Box != before.Box || h.chatTyping()) {
+			rt.Fatalf("esc from typing went %+v to %+v (typing %v): one level only", before, after, h.chatTyping())
 		}
 	})
 }

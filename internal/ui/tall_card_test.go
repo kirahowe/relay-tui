@@ -42,9 +42,10 @@ func tallHub(t tb, ops *[]core.CardOp, width, height int, cards ...core.Card) Mo
 		ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: roles}),
 		ev(core.Attached{At: now, Role: "dev", Session: "s1"}),
 		ev(core.CardsLoaded{At: now, Rev: 9, Cards: cards, Pages: boardOnly(cards)}),
-		// i types, esc stops typing, h goes to the pages box, enter goes
-		// in, enter opens the board, and enter opens its first card.
-		letter('i'), tea.KeyPressMsg{Code: tea.KeyEscape}, letter('h'), tea.KeyPressMsg{Code: tea.KeyEnter},
+		// i types, esc stops typing, esc steps out of the conversation, h
+		// goes to the roles and j to the pages, enter goes in, enter opens
+		// the board, and enter opens its first card.
+		letter('i'), tea.KeyPressMsg{Code: tea.KeyEscape}, tea.KeyPressMsg{Code: tea.KeyEscape}, letter('h'), letter('j'), tea.KeyPressMsg{Code: tea.KeyEnter},
 		tea.KeyPressMsg{Code: tea.KeyEnter}, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !m.hub.App.PaneFocus || !m.hub.App.Board.Detail {
 		t.Fatalf("no open card: pane %v detail %v", m.hub.App.PaneFocus, m.hub.App.Board.Detail)

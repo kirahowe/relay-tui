@@ -115,7 +115,8 @@ func TestHubSavedViewComesBack(t *testing.T) {
 	r.keys(bracketed("my own words"))
 	r.waitScreen("two placeholders", contains("[pasted 1 line #2]"))
 	r.escape()
-	r.keys("h\r\r\rj") // the pages box, in, open the board, open Trip prep, its first item
+	r.keys("\x1b")      // out of the conversation
+	r.keys("hj\r\r\rj") // the pages box, in, open the board, open Trip prep, its first item
 	r.waitScreen("the item", func(string) bool { return r.emu.selected("Renew passport") })
 	r.quit()
 

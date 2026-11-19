@@ -311,6 +311,8 @@ func TestHubHelpListsTheKeys(t *testing.T) {
 	h.keys(" ")
 	h.waitScreen("closed", func(s string) bool { return !strings.Contains(s, "any key closes") })
 	h.escape()
+	h.keys("\x1b") // out of the conversation, to choosing between boxes
+	h.waitScreen("outside", contains("enter in"))
 	h.keys(" ") // nothing while moving, and the input stays empty
 	h.waitScreen("the note", contains("i to type"))
 	h.keys("?")

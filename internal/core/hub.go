@@ -550,7 +550,7 @@ func (r *hubReducer) apply(e Event) {
 	case Tick, TerminalReady, Printed, KeyPressed:
 	case FocusIndex:
 		if e.Index >= 0 && e.Index < len(h.Roles) {
-			typing := h.Place() == Place{Box: BoxChat, In: true}
+			typing := h.chatTyping()
 			r.focus(h.Roles[e.Index].ID, false, e.At)
 			if typing {
 				r.goTo(Place{Box: BoxChat, In: true}, e.At) // alt+N: still typing
@@ -588,7 +588,7 @@ func (r *hubReducer) apply(e Event) {
 		// pgup from the chat box under a page: the whole conversation opens,
 		// and typing, which was going on, goes on in it.
 		if h.App.Board.OpenPage() != nil {
-			r.openConversation(h.Place() == Place{Box: BoxChat, In: true}, e.At)
+			r.openConversation(h.chatTyping(), e.At)
 		}
 	case Type:
 		r.startTyping(e.At)
@@ -689,9 +689,35 @@ func (h Hub) ChatRole() string {
 func (h Hub) Layout() Layout {
 	return Layout{
 		Pages: h.App.Board.Loaded && !h.App.Board.Unavailable && len(h.App.Board.Pages) > 0,
-		Chat:  h.ChatRole() != "",
+		// Only under a page: on a role's conversation the input is the
+		// last thing in the conversation, not a box of its own.
+		Chat: h.App.Board.OpenPage() != nil && h.ChatRole() != "",
 	}
 }
+
+// OnInput says the keys are on a role's conversation's input, not typing in
+// it yet: the last item in the conversation, after its messages. The keys
+// get there by moving down past the last line or reference, and Enter or i
+// types in it. It is derived from where the keys are, and is false while a
+// message is scrolled to, a reference is chosen or opened, or a page is
+// open (the chat under a page is a box of its own).
+func (h Hub) OnInput() bool {
+	if h.List || h.App.PaneFocus || h.App.Board.OpenPage() != nil || h.chatTyping() || h.Place() != (Place{Box: BoxMain, In: true}) {
+		return false
+	}
+	if h.ChatRole() == "" {
+		return false
+	}
+	if c := h.Focused(); c != nil {
+		p := c.State.Pane
+		return !p.Detail && !(p.OnItem && SelectedIndex(c.State) >= 0) && c.State.Transcript.Scroll == 0
+	}
+	return true
+}
+
+// chatTyping says the input takes the keys: the chat box under a page, or
+// the input at the end of a role's conversation, entered.
+func (h Hub) chatTyping() bool { return h.Chat && !h.App.Moving && !h.List }
 
 // Place is where the keys are, read from the flags the reducers keep.
 func (h Hub) Place() Place {
@@ -700,6 +726,10 @@ func (h Hub) Place() Place {
 		return Place{Box: BoxPages, In: h.Into}
 	case h.List:
 		return Place{Box: BoxRoles, In: h.Into}
+	case h.Chat && h.App.Board.OpenPage() == nil:
+		// Typing in the input is the keys inside the conversation: it is
+		// the last thing in it, so there is no box to step into.
+		return Place{Box: BoxMain, In: true}
 	case h.Chat:
 		return Place{Box: BoxChat, In: !h.App.Moving}
 	case h.App.PaneFocus:
@@ -732,11 +762,25 @@ func (h Hub) pageRows() []ListRow {
 }
 
 // goTo puts the keys at p. A box that is not on screen is skipped to the
-// one that is, and everything but the chat box is moving.
+// one that is, and everything but the chat box is moving. On a role's
+// conversation there is no chat box: asking for it, entered, is typing in
+// the conversation's input, and asking for it outside is the keys inside
+// the conversation.
 func (r *hubReducer) goTo(p Place, at time.Time) {
 	h := &r.h
 	l := h.Layout()
-	if !l.Has(p.Box) {
+	inConv := false
+	if p.Box == BoxChat && !l.Chat && h.App.Board.OpenPage() == nil {
+		switch {
+		case h.ChatRole() == "":
+			p = Place{Box: BoxMain}
+		case p.In:
+			inConv = true
+		default:
+			p = Place{Box: BoxMain, In: true}
+		}
+	}
+	if !inConv && !l.Has(p.Box) {
 		if p.Box == BoxPages {
 			p = Place{Box: BoxRoles, In: p.In}
 		} else {

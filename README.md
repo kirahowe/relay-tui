@@ -75,17 +75,24 @@ other key keeps the card.
 
 ## Typing and moving
 
-relay-tui draws four boxes on a grid and the keys are always in one of
-them:
+relay-tui draws boxes on a grid and the keys are always in one of them.
+Under an open page there are four:
 
-    Roles | Main
+    Roles | Page
     Pages | Chat
 
-Roles and Pages are the sidebar. Main is the open page, or the
-conversation when no page is open. Chat is the input under an open page.
-On a role's conversation there is no separate Chat box: the input is the
-last thing inside the conversation's box, and Main and Chat are one box
-there (the keys still tell them apart: Enter or `i` types, Esc goes back). The keys
+On a role's conversation there are three, and the conversation takes the
+whole right side:
+
+    Roles | Conversation
+    Pages |
+
+Roles and Pages are the sidebar. Chat is the small box under an open page
+that talks to the page's owner, and it exists only there. On a role's
+conversation there is no Chat box: the input is the last item inside the
+conversation's box, after its messages. j and k move through them, down
+past the last line reaches the input, Enter or `i` there starts typing,
+Esc stops typing, and Esc again steps out of the box. The keys
 work at two levels. At the outer level they choose between boxes: h, j, k
 and l, or the arrows, move to the box by position, Tab goes round them,
 and Enter goes into the one the keys are on. Inside a box they work on
@@ -129,20 +136,26 @@ removed, the input keeps your text, says so, and sends nothing; in both,
 what you go on typing is still typed.
 
 Enter on a role in the Roles box opens its conversation, inside it, and
-you are moving. Enter again, with nothing under a reply chosen, or `i`,
-starts typing to it. In a conversation the input sits where your next
-message will land, in the same tinted block a sent message has: it grows
-upward as you write more lines and the conversation scrolls above it, and
-the hints (`ready · shift+enter for a new line · ? keys`) are in the box's
-bottom border. When relay is not running as a service, the note that
-chats end when you close relay-tui is at the right of the top border.
+you are moving, on the input. Enter again, with nothing under a reply
+chosen, or `i`, starts typing to it. In a conversation the input sits where
+your next message will land, in the same tinted block a sent message has,
+with a tinted row above and below it where the height allows (not at
+80x24, where every row counts): it grows upward as you write more lines and
+the conversation scrolls above it, and the hints
+(`ready · shift+enter for a new line · ? keys`) are in the box's bottom
+border. When relay is not running as a service, the note that chats end
+when you close relay-tui is at the right of the top border, and stays whole
+there, also while an item is open under a reply: a long role name is cut
+instead.
 Under an open page the Chat box, titled with the owner's name, talks to the role
 relay says keeps the page (the board's is the main role; a page relay
 gives no owner has no one to talk to under it), and shows up to two lines of
-that role's latest reply above the input, with "… pgup opens the whole
-conversation" when it is cut. It is the same size whether you are typing
-in it or not, so the page above never moves, and it is drawn faint when you
-are not typing. Enter on the Chat box with the
+text of that role's latest reply above the input, with "… pgup opens the
+whole conversation" when it is cut. It is the same size whether you are
+typing in it or not, so the page above never moves, and it is drawn faint
+when you are not typing. The page above it always keeps at least eight rows
+of its own: a long queue of messages waiting is cut to "… N more queued"
+before the page loses a row. Enter on the Chat box with the
 keys outside it, or pgup, opens the whole conversation with that role in
 the main area. Each role keeps its own draft.
 
@@ -177,7 +190,7 @@ Choosing a box:
 | `esc` | out one level (nothing at the top) |
 | `tab` | the next box |
 | `shift+tab` | the box before |
-| `i` | type in the chat box |
+| `i` | type a message (in the conversation, or the chat under a page) |
 | `1`, `alt+1` | role 1 (2 for 2, up to 9) |
 | `pgup` | scroll the conversation |
 | `pgdown` | scroll the conversation |
@@ -201,7 +214,7 @@ In a list:
 | `esc` | out of the box |
 | `tab` | the next box |
 | `shift+tab` | the box before |
-| `i` | type in the chat box |
+| `i` | type a message (in the conversation, or the chat under a page) |
 | `1`, `alt+1` | role 1 (2 for 2, up to 9) |
 | `pgup` | scroll the conversation |
 | `pgdown` | scroll the conversation |
@@ -217,16 +230,16 @@ In the conversation:
 | Key | What it does |
 |---|---|
 | `k`, `up` | up a line, or the reference above |
-| `j`, `down` | down a line, or the reference below |
+| `j`, `down` | down a line, the reference below, or the input at the end |
 | `g`, `home` | the top |
 | `G`, `end` | the bottom |
 | `pgup` | a page up |
 | `pgdown` | a page down |
-| `enter` | open the reference chosen, or start typing |
+| `enter` | open the reference chosen, or type in the input |
 | `esc` | out of the box |
 | `tab` | the next box |
 | `shift+tab` | the box before |
-| `i` | type in the chat box |
+| `i` | type a message (in the conversation, or the chat under a page) |
 | `1`, `alt+1` | role 1 (2 for 2, up to 9) |
 | `X` | end this conversation, after asking |
 | `R` | what is ready for you |
@@ -251,7 +264,7 @@ On a page:
 | `tab` | the next control |
 | `shift+tab` | the control before |
 | `esc` | out of the page |
-| `i` | type in the chat box |
+| `i` | type a message (in the conversation, or the chat under a page) |
 | `1`, `alt+1` | role 1 (2 for 2, up to 9) |
 | `R` | what is ready for you |
 | `r` | load the board again |

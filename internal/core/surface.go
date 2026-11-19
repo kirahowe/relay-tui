@@ -91,7 +91,7 @@ func HubSurface(h Hub) Surface {
 	col := h.col()
 	under := SurfaceOuter
 	switch pl := h.Place(); {
-	case pl.Box == BoxChat && pl.In:
+	case h.chatTyping():
 		under = SurfaceInput
 	case !pl.In:
 	case pl.Box == BoxRoles || pl.Box == BoxPages:

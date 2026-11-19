@@ -142,9 +142,9 @@ func TestEnterOnARoleOpensItWithoutTyping(t *testing.T) {
 	var calls []call
 	clock := time.Now()
 	m := surfaceHub(&calls, &clock)
-	m = update(m, key("esc"), key("h"), key("k")) // out of typing, left to the pages, up to the roles
-	m = update(m, key("enter"))                   // in the roles
-	m = update(m, key("enter"))                   // opens Dev
+	m = update(m, key("esc"), key("esc"), key("h")) // out of typing, out of the conversation, left to the roles
+	m = update(m, key("enter"))                     // in the roles
+	m = update(m, key("enter"))                     // opens Dev
 	if m.hub.Focus != "dev" || typingOf(m).Kind != core.TypingNone {
 		t.Fatalf("focus %q typing %+v", m.hub.Focus, typingOf(m))
 	}

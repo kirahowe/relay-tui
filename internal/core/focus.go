@@ -1,13 +1,23 @@
 package core
 
 // Where the keys are, as a client that only presents and navigates. The
-// screen is four boxes placed on a grid:
+// screen is boxes placed on a grid, and which are there depends on what is
+// open. Under a page:
 //
-//	Roles | Main
+//	Roles | Page
 //	Pages | Chat
 //
-// Main is the open page, or the conversation when no page is open. Chat
-// is the input under it. The keys are at one of two levels. Outside, they
+// On a role's conversation:
+//
+//	Roles | Conversation
+//	Pages |
+//
+// Main is the open page, or the conversation when no page is open. Chat is
+// the small box under a page that talks to the page's owner; it exists
+// only there. On a role's conversation there is no Chat box (decision 12):
+// the input is the last item inside the conversation's box, after its
+// messages, so j and k reach it and Enter or i types in it, and Esc stops
+// typing and then steps out. The keys are at one of two levels. Outside, they
 // move between boxes by position, and Enter goes into one. Inside, they
 // work on what the box holds, and Esc steps back out. Nothing here knows
 // what a box holds: a key becomes an intent (see package ui), an intent
@@ -56,7 +66,9 @@ const (
 type Layout struct {
 	// Pages says the Pages box is there: relay listed pages.
 	Pages bool
-	// Chat says the Chat box is there: there is a conversation to type in.
+	// Chat says the Chat box is there: a page is open and has an owner to
+	// talk to. A role's conversation has no Chat box; its input is part of
+	// it.
 	Chat bool
 }
 

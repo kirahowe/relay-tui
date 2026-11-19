@@ -17,7 +17,8 @@ import "strings"
 type KeyState int
 
 const (
-	// KeysTyping is the chat box entered: the input takes what is typed.
+	// KeysTyping is the input entered (the conversation's, or the chat box
+	// under a page): it takes what is typed.
 	KeysTyping KeyState = iota
 	// KeysOuter is the keys choosing between boxes.
 	KeysOuter
@@ -114,6 +115,10 @@ var commonRows = []KeyRow{
 	row(CmdHelp, "these keys", "?"),
 }
 
+// typeHelp is the help for i, which is the same in every state: it types to
+// the role, in the conversation's input or in the chat under a page.
+const typeHelp = "type a message (in the conversation, or the chat under a page)"
+
 var jumpRow = row(CmdJump, "role 1 (2 for 2, up to 9)", "1", "alt+1")
 
 var keymaps = map[KeyState][]KeyRow{
@@ -139,7 +144,7 @@ var keymaps = map[KeyState][]KeyRow{
 		row(CmdBack, "out one level (nothing at the top)", "esc"),
 		row(CmdNext, "the next box", "tab"),
 		row(CmdPrev, "the box before", "shift+tab"),
-		row(CmdType, "type in the chat box", "i").Hinted("i type"),
+		row(CmdType, typeHelp, "i").Hinted("i type"),
 		jumpRow,
 		row(CmdPageUp, "scroll the conversation", "pgup"),
 		row(CmdPageDown, "scroll the conversation", "pgdown"),
@@ -155,7 +160,7 @@ var keymaps = map[KeyState][]KeyRow{
 		row(CmdBack, "out of the box", "esc").Hinted("esc out"),
 		row(CmdNext, "the next box", "tab"),
 		row(CmdPrev, "the box before", "shift+tab"),
-		row(CmdType, "type in the chat box", "i"),
+		row(CmdType, typeHelp, "i"),
 		jumpRow,
 		row(CmdPageUp, "scroll the conversation", "pgup"),
 		row(CmdPageDown, "scroll the conversation", "pgdown"),
@@ -163,16 +168,16 @@ var keymaps = map[KeyState][]KeyRow{
 	}, commonRows...),
 	KeysConversation: append([]KeyRow{
 		row(CmdUp, "up a line, or the reference above", "k", "up").Hinted("jk scroll"),
-		row(CmdDown, "down a line, or the reference below", "j", "down"),
+		row(CmdDown, "down a line, the reference below, or the input at the end", "j", "down"),
 		row(CmdTop, "the top", "g", "home"),
 		row(CmdBottom, "the bottom", "G", "end"),
 		row(CmdPageUp, "a page up", "pgup"),
 		row(CmdPageDown, "a page down", "pgdown"),
-		row(CmdEnter, "open the reference chosen, or start typing", "enter").Hinted("enter open"),
+		row(CmdEnter, "open the reference chosen, or type in the input", "enter").Hinted("enter open"),
 		row(CmdBack, "out of the box", "esc"),
 		row(CmdNext, "the next box", "tab"),
 		row(CmdPrev, "the box before", "shift+tab"),
-		row(CmdType, "type in the chat box", "i"),
+		row(CmdType, typeHelp, "i"),
 		jumpRow,
 		row(CmdEnd, "end this conversation, after asking", "X"),
 		row(CmdReady, "what is ready for you", "R"),
@@ -189,7 +194,7 @@ var keymaps = map[KeyState][]KeyRow{
 		row(CmdNext, "the next control", "tab"),
 		row(CmdPrev, "the control before", "shift+tab"),
 		row(CmdBack, "out of the page", "esc").Hinted("esc out"),
-		row(CmdType, "type in the chat box", "i"),
+		row(CmdType, typeHelp, "i"),
 		jumpRow,
 		row(CmdReady, "what is ready for you", "R"),
 		row(CmdRefresh, "load the board again", "r"),
