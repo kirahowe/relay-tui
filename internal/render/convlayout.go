@@ -164,6 +164,10 @@ func planBottom(s bottomSpec, budget, above int) ([]string, int) {
 	// what is above and the input block, so the prompt doesn't sit right
 	// under the reply (decision 12).
 	gap := pad && left >= 3
+	if gap {
+		n := len(queue) + len(replyCut) + len(reply) + len(notes) + len(in) + 3
+		gap = above-n >= padKeepRows
+	}
 	var rows []string
 	rows = append(rows, queue...)
 	rows = append(rows, notes...)

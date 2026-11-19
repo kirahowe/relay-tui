@@ -170,8 +170,8 @@ Typing:
 | `shift+enter`, `ctrl+enter`, `alt+enter`, `ctrl+j` | a new line |
 | `esc` | stop typing; what you typed stays |
 | `alt+1` | role 1 (alt+2 for 2, up to 9), still typing |
-| `pgup` | scroll the conversation |
-| `pgdown` | scroll the conversation |
+| `shift+up`, `pgup` | scroll the conversation |
+| `shift+down`, `pgdown` | scroll the conversation |
 | `ctrl+t` | show or hide tool calls |
 | `ctrl+o` | show or hide thinking |
 | `ctrl+c` | stop the turn, clear, or quit |
@@ -192,8 +192,8 @@ Choosing a box:
 | `shift+tab` | the box before |
 | `i` | type a message (in the conversation, or the chat under a page) |
 | `1`, `alt+1` | role 1 (2 for 2, up to 9) |
-| `pgup` | scroll the conversation |
-| `pgdown` | scroll the conversation |
+| `shift+up`, `pgup` | scroll the conversation |
+| `shift+down`, `pgdown` | scroll the conversation |
 | `X` | end this conversation, after asking |
 | `R` | what is ready for you |
 | `ctrl+t` | show or hide tool calls |
@@ -216,8 +216,8 @@ In a list:
 | `shift+tab` | the box before |
 | `i` | type a message (in the conversation, or the chat under a page) |
 | `1`, `alt+1` | role 1 (2 for 2, up to 9) |
-| `pgup` | scroll the conversation |
-| `pgdown` | scroll the conversation |
+| `shift+up`, `pgup` | scroll the conversation |
+| `shift+down`, `pgdown` | scroll the conversation |
 | `R` | what is ready for you |
 | `ctrl+t` | show or hide tool calls |
 | `ctrl+o` | show or hide thinking |
@@ -233,8 +233,8 @@ In the conversation:
 | `j`, `down` | down a line, the reference below, or the input at the end |
 | `g`, `home` | the top |
 | `G`, `end` | the bottom |
-| `pgup` | a page up |
-| `pgdown` | a page down |
+| `shift+up`, `pgup` | a page up |
+| `shift+down`, `pgdown` | a page down |
 | `enter` | open the reference chosen, or type in the input |
 | `esc` | out of the box |
 | `tab` | the next box |
@@ -257,8 +257,8 @@ On a page:
 | `j`, `down` | the control below |
 | `g`, `home` | the first line |
 | `G`, `end` | the last line |
-| `pgup` | scroll a page up |
-| `pgdown` | scroll a page down |
+| `shift+up`, `pgup` | scroll a page up |
+| `shift+down`, `pgdown` | scroll a page down |
 | `enter` | edit the title, an item, a row or a column, add on a + add line, or tick, choose, press and type on a control |
 | `space` | tick a box or item, mark a cell, choose, or press |
 | `tab` | the next control |

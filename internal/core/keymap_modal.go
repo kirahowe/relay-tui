@@ -33,9 +33,9 @@ func ClassifyReady(key string) (ReadyAction, string) {
 		return ReadyUp, ""
 	case "down", "j":
 		return ReadyDown, ""
-	case "pgup":
+	case "pgup", "shift+up":
 		return ReadyPageUp, ""
-	case "pgdown":
+	case "pgdown", "shift+down":
 		return ReadyPageDown, ""
 	case "g", "home":
 		return ReadyTop, ""
