@@ -183,9 +183,16 @@ func sidebarLines(h core.Hub, now time.Time, inner int) (rows []string, sel int)
 	onScreen := focusedThread(h)
 	cursorHere := h.List && h.Into && h.CursorPage == ""
 	focusAt := -1
-	for i, row := range h.SidebarRows() {
+	mainSeen, helpersShown := false, false
+	for _, row := range h.SidebarRows() {
 		var l string
 		atCursor, onShow := cursorHere && h.OnRow(row), false
+		if row.Thread == nil && !row.Older {
+			if r := h.RoleByID(row.Role); r != nil && !r.Main && mainSeen && !helpersShown {
+				rows = append(rows, styled(faint, edgeLabel("helpers", inner)))
+				helpersShown = true
+			}
+		}
 		switch {
 		case row.Thread != nil:
 			l = threadRow(*row.Thread, inner)
@@ -198,7 +205,16 @@ func sidebarLines(h core.Hub, now time.Time, inner int) (rows []string, sel int)
 				continue
 			}
 			m := marks(h, *r, now)
-			title := truncate(roleName(*r), max(inner-Method.StringWidth(m)-1, 1))
+			if tag := reachTag(*r); tag != "" {
+				m = strings.TrimSpace(styled(faint, tag) + " " + m)
+			}
+			lead := ""
+			if r.Main {
+				// The main role leads the list, marked as relay is in the
+				// top bar: it coordinates the others.
+				lead = styled(accent, "◆") + " "
+			}
+			title := lead + truncate(roleName(*r), max(inner-Method.StringWidth(m)-Method.StringWidth(lead)-1, 1))
 			inFocus := h.Shown().Role == r.ID
 			switch {
 			case inFocus:
@@ -220,11 +236,15 @@ func sidebarLines(h core.Hub, now time.Time, inner int) (rows []string, sel int)
 		}
 		switch {
 		case atCursor:
-			sel = i
+			sel = len(rows)
 		case onShow:
-			focusAt = i
+			focusAt = len(rows)
 		}
 		rows = append(rows, l)
+		if r := h.RoleByID(row.Role); row.Thread == nil && !row.Older && r != nil && r.Main {
+			mainSeen = true
+			rows = append(rows, styled(faint, truncate("  leads the others", inner)))
+		}
 		if detail != "" {
 			rows = append(rows, detail)
 		}
@@ -233,4 +253,22 @@ func sidebarLines(h core.Hub, now time.Time, inner int) (rows []string, sel int)
 		sel = focusAt
 	}
 	return rows, sel
+}
+
+// reachTag is the word beside a helper for what it can touch, or "" for
+// the main role and for a role relay gave no reach: private for one that
+// reads the operator's things, public for one that never sees them, web
+// for a public one that reaches the internet.
+func reachTag(r core.Role) string {
+	if r.Main {
+		return ""
+	}
+	return map[string]string{"house": "private", "public": "public", "web": "web"}[r.Reach]
+}
+
+// edgeLabel is a faint rule across the sidebar with a word in it, setting
+// the helpers apart from the main role.
+func edgeLabel(word string, width int) string {
+	l := "── " + word + " "
+	return truncate(l+strings.Repeat("─", max(width-Method.StringWidth(l), 0)), width)
 }

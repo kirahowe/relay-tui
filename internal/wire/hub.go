@@ -94,6 +94,8 @@ func NewMeta(role string) map[string]json.RawMessage {
 type rawRole struct {
 	ID           string `json:"id"`
 	Title        string `json:"title"`
+	Main         bool   `json:"main"`
+	Reach        string `json:"reach"`
 	Working      bool   `json:"working"`
 	Conversation *struct {
 		SessionID    string `json:"sessionId"`
@@ -135,7 +137,7 @@ func roster(raw json.RawMessage, at time.Time) core.RosterUpdate {
 			continue // a role is named once
 		}
 		seen[x.ID] = true
-		role := core.Role{ID: x.ID, Title: x.Title, Working: x.Working}
+		role := core.Role{ID: x.ID, Title: x.Title, Main: x.Main, Reach: knownReach(x.Reach), Working: x.Working}
 		if role.Title == "" {
 			role.Title = x.ID
 		}
@@ -149,6 +151,16 @@ func roster(raw json.RawMessage, at time.Time) core.RosterUpdate {
 		u.Roles = append(u.Roles, role)
 	}
 	return u
+}
+
+// knownReach is a role's reach as relay sent it, or "" for a word this
+// client doesn't know, which it then doesn't show.
+func knownReach(r string) string {
+	switch r {
+	case "house", "public", "web":
+		return r
+	}
+	return ""
 }
 
 // Attached translates the answer to an attach.

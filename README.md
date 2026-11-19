@@ -87,7 +87,12 @@ whole right side:
     Roles | Conversation
     Pages |
 
-Roles and Pages are the sidebar. Chat is the box that talks to an open
+Roles and Pages are the sidebar. The main role, the one relay says
+leads the others, is always first in Roles, marked ◆ with "leads the
+others" under it; the rest sit under a "helpers" rule, each with the reach
+relay gives it: private (it reads your things and sends nothing out),
+public (it never sees anything private) or web (public, and it reaches the
+internet). Chat is the box that talks to an open
 page's owner, and it exists only while a page is open: at the right of the
 page when the screen is wide enough, otherwise under it. On a role's
 conversation there is no Chat box: the input is the last item inside the

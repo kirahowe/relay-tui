@@ -33,6 +33,12 @@ const (
 // Role is one row of the roster.
 type Role struct {
 	ID, Title string
+	// Main says relay names it the main role, the one that coordinates the
+	// others; relay sends it first. Reach is what relay says the role can
+	// touch: "house" (the operator's things, nothing sent out), "public"
+	// (nothing private) or "web" (public, and reaches the internet).
+	Main  bool
+	Reach string
 	// Working says a scheduled wake of the role runs.
 	Working bool
 	// Conv is the role's live conversation, or nil.

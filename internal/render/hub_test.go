@@ -455,3 +455,33 @@ func TestNoConversationStatusKeepsEscAtTheLeastWidth(t *testing.T) {
 		}
 	}
 }
+
+// The main role leads the sidebar, marked with ◆ and a line saying it
+// leads the others; the rest sit under a "helpers" rule, each with
+// the reach relay gave it. All of it is relay's data: the order, which
+// role is main, and the reach.
+func TestTheMainRoleLeadsTheSidebarAndHelpersShowTheirReach(t *testing.T) {
+	h := hubStep(hubFixture(), core.RosterUpdate{At: t0, Roles: []core.Role{
+		{ID: "steward", Title: "Steward", Main: true, Reach: "house"},
+		{ID: "scout", Title: "Scout", Reach: "web"},
+		{ID: "books", Title: "Books", Reach: "house"},
+	}})
+	plain := ansi.Strip(HubView(h, "", "", t0, 120, 30).Content)
+	var side []string
+	for _, l := range strings.Split(plain, "\n")[1:] {
+		side = append(side, string([]rune(l)[:SidebarWidth(120)]))
+	}
+	joined := strings.Join(side, "\n")
+	at := func(s string) int { return strings.Index(joined, s) }
+	for _, want := range []string{"◆ Steward", "leads the others", "── helpers", "Scout", "web", "Books", "private"} {
+		if at(want) < 0 {
+			t.Fatalf("%q missing from the sidebar:\n%s", want, joined)
+		}
+	}
+	if !(at("◆ Steward") < at("leads the others") && at("leads the others") < at("── helpers") && at("── helpers") < at("Scout")) {
+		t.Errorf("the main role does not lead, set apart from the helpers:\n%s", joined)
+	}
+	if strings.Count(joined, "◆") != 1 {
+		t.Errorf("more than one role is marked main:\n%s", joined)
+	}
+}
