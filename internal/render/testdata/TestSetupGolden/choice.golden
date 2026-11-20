@@ -1,0 +1,24 @@
+␛[0;36m ◆ ␛[m␛[0;1mrelay␛[m   ␛[0;2mfirst run␛[m
+
+
+
+    ␛[0;36m╭═␛[m ␛[0;1mrelay · first run␛[m ␛[0;36m══════════════════════════════════════════════════␛[m␛[0;36m╮␛[m
+    ␛[0;36m║␛[m                                                                     ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m ␛[0;1mKeep relay running?␛[m                                                 ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m ␛[0;2mquestion 3 of 3␛[m                                                     ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m                                                                     ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m   ( ) Yes, keep relay running                                       ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m ␛[0;36m› ␛[m␛[0;36m(•)␛[m ␛[0;1mNo, only while relay-tui is open␛[m                              ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m                                                                     ␛[m ␛[0;36m║␛[m
+    ␛[0;36m╰␛[m␛[0;36m══════════════════════════════════════════════════════════════════════␛[m␛[0;36m╯␛[m
+
+
+
+
+
+
+
+
+
+
+ ␛[0;2mj/k or arrows move · enter or space chooses · ctrl+c quits␛[m
