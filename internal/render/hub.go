@@ -43,6 +43,9 @@ func ChatBeside(h core.Hub, width int) bool {
 // part of the conversation. What a reply cites is listed under the reply.
 func hubColumns(h core.Hub, width int) (main, chat int) {
 	m := HubMainWidth(width)
+	if h.Bare() {
+		return width, width // no sidebar: the conversation has the whole screen
+	}
 	if ChatBeside(h, width) {
 		c := max(m*2/5, chatMinCols)
 		return m - c, c
@@ -194,6 +197,9 @@ func window(rows []string, per, sel, room int) []string {
 // width: the text area must be the box's inside, or text typed past it
 // would be out of sight.
 func HubInputWidth(h core.Hub, width int) int {
+	if welcomeShown(h) {
+		return max(welcomeWidth(width)-1, 1)
+	}
 	_, cw := hubColumns(h, width)
 	// The text area has a prompt mark of its own, two columns, and the
 	// block it is drawn in leads with a space before it.
@@ -626,10 +632,20 @@ func panels(h core.Hub, input, hint string, now time.Time, width, height int, he
 	cw, _ := hubColumns(h, width)
 	surf := core.HubSurface(h)
 
+	bare := h.Bare() && h.App.Board.OpenPage() == nil
+	if bare {
+		sw = 0 // relay said there is nothing to list: no sidebar
+	}
+
 	var f HubFrame
 	box := h.Place().Box
 	var main []string
-	if h.App.Board.OpenPage() != nil {
+	inputX := sw + 3 // the sidebar, the border and its space, the space before the mark
+	if welcomeShown(h) && help == nil {
+		// The first screen: relay's welcome and the prompt, centred, with no
+		// frame and no sidebar.
+		f, main, inputX = welcomeScreen(h, input, hint, now, width, mid)
+	} else if h.App.Board.OpenPage() != nil {
 		f, main = pageWithChat(h, input, hint, now, width, mid, help)
 	} else {
 		f = hubConv(h, input, hint, now, framed(cw), mid-2, help)
@@ -640,7 +656,10 @@ func panels(h core.Hub, input, hint string, now time.Time, width, height int, he
 		main = hubBox(boxTitle(f.title, focus), f.right, f.foot, lines, cw, mid, focus)
 		f.InputY = 1 + 1 + f.room + f.inputAt // the top bar, the panel's border
 	}
-	side := sidebarPanels(h, now, sw, mid)
+	var side []string
+	if !bare {
+		side = sidebarPanels(h, now, sw, mid)
+	}
 
 	if help == nil {
 		switch surf.Kind {
@@ -651,6 +670,10 @@ func panels(h core.Hub, input, hint string, now time.Time, width, height int, he
 	keys := hubKeys(h, surf)
 	rows := []string{topBar(h, now, width)}
 	for i := 0; i < mid; i++ {
+		if bare {
+			rows = append(rows, main[i])
+			continue
+		}
 		rows = append(rows, side[i]+sgr(0)+main[i])
 	}
 	rows = append(rows, modeRow(h, surf, keys, width))
@@ -658,7 +681,7 @@ func panels(h core.Hub, input, hint string, now time.Time, width, height int, he
 		rows[i] = truncate(rows[i], width)
 	}
 	f.Content = strings.Join(rows[:min(len(rows), height)], "\n")
-	f.InputX += sw + 3 // the sidebar, the border and its space, the space before the mark
+	f.InputX += inputX
 	return f
 }
 

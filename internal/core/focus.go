@@ -62,8 +62,13 @@ const (
 	DirDown
 )
 
-// Layout says which boxes are on screen. Roles and Main always are.
+// Layout says which boxes are on screen. Roles and Main always are, unless
+// the screen is bare.
 type Layout struct {
+	// Bare says there is no sidebar: relay said there is nothing to list
+	// beside the conversation, so the Roles and Pages boxes are not on
+	// screen and the keys cannot go to them (see Hub.Bare).
+	Bare bool
 	// Pages says the Pages box is there: relay listed pages.
 	Pages bool
 	// Chat says the Chat box is there: a page is open and has an owner to
@@ -79,8 +84,10 @@ type Layout struct {
 // Has says box b is on screen.
 func (l Layout) Has(b Box) bool {
 	switch b {
+	case BoxRoles:
+		return !l.Bare
 	case BoxPages:
-		return l.Pages
+		return l.Pages && !l.Bare
 	case BoxChat:
 		return l.Chat
 	}

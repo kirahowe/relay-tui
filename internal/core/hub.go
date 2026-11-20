@@ -107,6 +107,11 @@ type Hub struct {
 	KeepsKnown, Keeps bool
 	Roles             []Role
 	RosterLoaded      bool
+	// Home is how relay says the main screen starts, as of the last roster;
+	// Grew says relay once said there was something to list beside the
+	// conversation, which the sidebar then keeps showing (see Bare).
+	Home Home
+	Grew bool
 	// Threads are what relay says each role has been doing: its
 	// conversations and its tasks (see threads.go).
 	Threads       []Thread
@@ -172,6 +177,32 @@ const maxEnded = 64
 func (h Hub) noteEnded(session string) []string {
 	out := append(slices.Clone(h.Ended), session)
 	return out[max(len(out)-maxEnded, 0):]
+}
+
+// Home is how relay says the main screen starts (_relay/roles, "home"):
+// Alone says the steward is alone, with nothing on the board or a page, no
+// helper and at most one conversation, so there is nothing to list beside
+// the conversation. Welcome is relay's words for a conversation that has
+// not begun, one paragraph a line. The client decides none of it.
+type Home struct {
+	Alone   bool
+	Welcome []string
+}
+
+// Bare says the screen is just the conversation with the steward, with no
+// sidebar: relay said there is nothing to list, and has not said otherwise
+// since. The sidebar comes the first time there is something in it, and
+// stays.
+func (h Hub) Bare() bool { return h.Home.Alone && !h.Grew }
+
+// MainRole is the id of the role relay marks as the main one, or "".
+func (h Hub) MainRole() string {
+	for _, r := range h.Roles {
+		if r.Main {
+			return r.ID
+		}
+	}
+	return ""
 }
 
 // NewHub is the state at start: open names the role to focus, or "".
@@ -258,7 +289,9 @@ type (
 	RosterUpdate struct {
 		At    time.Time
 		Roles []Role
-		Err   string
+		// Home is how relay says the main screen starts (see Home).
+		Home Home
+		Err  string
 	}
 	// Routed is an event for the conversation with this session id.
 	Routed struct {
@@ -753,6 +786,7 @@ func (h Hub) ChatRole() string {
 // Layout is which boxes are on screen.
 func (h Hub) Layout() Layout {
 	return Layout{
+		Bare:  h.Bare(),
 		Pages: h.App.Board.Loaded && !h.App.Board.Unavailable && len(h.App.Board.Pages) > 0,
 		// Only under a page: on a role's conversation the input is the
 		// last thing in the conversation, not a box of its own.
@@ -1499,8 +1533,13 @@ func (r *hubReducer) roster(e RosterUpdate) {
 		return
 	}
 	old := h.Roles
+	first := !h.RosterLoaded
 	h.Roles = slices.Clone(e.Roles)
 	h.RosterLoaded = true
+	h.Home = e.Home
+	if !e.Home.Alone {
+		h.Grew = true
+	}
 	// A session the roster no longer lists cannot come back from a stale
 	// roster, so it need not be remembered.
 	h.Ended = slices.DeleteFunc(slices.Clone(h.Ended), func(s string) bool {
@@ -1508,6 +1547,16 @@ func (r *hubReducer) roster(e RosterUpdate) {
 	})
 	r.clampCursor()
 	r.reconcile(old)
+	// A screen that is only the conversation starts in it, typing: there is
+	// nothing else to do there, so the first thing a newcomer types goes to
+	// the steward. Only at the start, and never over a view that was saved
+	// or a role named with --open.
+	if first && e.Home.Alone && h.Open == "" && (h.Restore == nil || !h.Restore.Layout) {
+		if id := h.MainRole(); id != "" {
+			r.focus(id, true, e.At)
+			r.startTyping(e.At)
+		}
+	}
 	if h.Focus != "" && h.RoleByID(h.Focus) == nil {
 		// The pane keeps the keys if it had them; otherwise the list takes
 		// them (settleColumn).

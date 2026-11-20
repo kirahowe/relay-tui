@@ -126,11 +126,18 @@ func RosterChanged(params json.RawMessage, at time.Time) (core.RosterUpdate, boo
 func roster(raw json.RawMessage, at time.Time) core.RosterUpdate {
 	var r struct {
 		Roles []rawRole `json:"roles"`
+		Home  *struct {
+			Alone   bool     `json:"alone"`
+			Welcome []string `json:"welcome"`
+		} `json:"home"`
 	}
 	if strictjson.Unmarshal(raw, &r) != nil {
 		return core.RosterUpdate{At: at, Err: "unreadable roster"}
 	}
 	u := core.RosterUpdate{At: at, Roles: []core.Role{}}
+	if r.Home != nil {
+		u.Home = core.Home{Alone: r.Home.Alone, Welcome: r.Home.Welcome}
+	}
 	seen := map[string]bool{}
 	for _, x := range r.Roles {
 		if x.ID == "" || seen[x.ID] {
