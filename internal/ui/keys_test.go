@@ -11,26 +11,28 @@ import (
 
 type nopConn struct{}
 
-func (nopConn) Prompt(string, string)     {}
-func (nopConn) Cancel(string)             {}
-func (nopConn) Items(string)              {}
-func (nopConn) Resolve(string, string)    {}
-func (nopConn) Cards()                    {}
-func (nopConn) Links()                    {}
-func (nopConn) Link(string, bool)         {}
-func (nopConn) CardOp(int64, core.CardOp) {}
-func (nopConn) Attach(string, string)     {}
-func (nopConn) End(string)                {}
-func (nopConn) Seen(string, int)          {}
-func (nopConn) AttachNew(string)          {}
-func (nopConn) Threads()                  {}
-func (nopConn) ReadThread(string)         {}
-func (nopConn) ReopenThread(string)       {}
-func (nopConn) Ready()                    {}
-func (nopConn) Reply(int64, string)       {}
-func (nopConn) Undo(int64)                {}
-func (nopConn) Act(int64, int, string)    {}
-func (nopConn) Shutdown()                 {}
+func (nopConn) Prompt(string, string)      {}
+func (nopConn) Cancel(string)              {}
+func (nopConn) Items(string)               {}
+func (nopConn) Resolve(string, string)     {}
+func (nopConn) Cards()                     {}
+func (nopConn) Links()                     {}
+func (nopConn) Link(string, bool)          {}
+func (nopConn) CardOp(int64, core.CardOp)  {}
+func (nopConn) Attach(string, string)      {}
+func (nopConn) End(string)                 {}
+func (nopConn) Seen(string, int)           {}
+func (nopConn) AttachNew(string)           {}
+func (nopConn) Threads()                   {}
+func (nopConn) ReadThread(string)          {}
+func (nopConn) ReopenThread(string)        {}
+func (nopConn) Ready()                     {}
+func (nopConn) Reply(int64, string)        {}
+func (nopConn) Undo(int64)                 {}
+func (nopConn) Act(int64, int, string)     {}
+func (nopConn) SetupScreen()               {}
+func (nopConn) SetupAnswer(string, string) {}
+func (nopConn) Shutdown()                  {}
 
 func genKey(t *rapid.T) tea.KeyPressMsg {
 	code := rapid.OneOf(

@@ -1,0 +1,144 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/kirahowe/relay-tui/internal/core"
+)
+
+type setupConn struct {
+	nopConn
+	screens *int
+	answers *[][2]string
+	stopped *bool
+}
+
+func (c setupConn) SetupScreen() { *c.screens++ }
+func (c setupConn) SetupAnswer(step, value string) {
+	*c.answers = append(*c.answers, [2]string{step, value})
+}
+func (c setupConn) Shutdown() { *c.stopped = true }
+
+var t0 = time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)
+
+const secret = "sk-test-SECRETSECRETSECRETSECRET1234"
+
+func setupModel(t *testing.T) (Model, *int, *[][2]string, *bool) {
+	t.Helper()
+	screens, answers, stopped := new(int), new([][2]string), new(bool)
+	m := New(setupConn{screens: screens, answers: answers, stopped: stopped})
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = next.(Model)
+	next, _ = m.Update(EventMsg{Event: core.SetupConnected{At: t0}})
+	m = next.(Model)
+	return m, screens, answers, stopped
+}
+
+func feed(m Model, msgs ...tea.Msg) Model {
+	for _, msg := range msgs {
+		next, _ := m.Update(msg)
+		m = next.(Model)
+	}
+	return m
+}
+
+func keyScreen() core.SetupScreen {
+	return core.SetupScreen{Step: "key", Title: "Your Anthropic API key", N: 1, Of: 3, Ask: core.AskSecret, Label: "API key"}
+}
+
+func TestSetupAsksRelayForItsScreenAndDrawsIt(t *testing.T) {
+	m, screens, _, _ := setupModel(t)
+	if *screens != 1 {
+		t.Fatalf("asked for the screen %d times", *screens)
+	}
+	if m.Known() {
+		t.Fatal("first run has a saved view")
+	}
+	m = feed(m, EventMsg{Event: core.SetupScreenLoaded{At: t0, Screen: keyScreen()}})
+	out := ansi.Strip(m.View().Content)
+	if !strings.Contains(out, "relay · first run") || !strings.Contains(out, "Your Anthropic API key") {
+		t.Fatalf("the screen:\n%s", out)
+	}
+}
+
+func TestAPastedKeyIsSentOnceAndNeverDrawnOrKept(t *testing.T) {
+	m, _, answers, _ := setupModel(t)
+	m = feed(m, EventMsg{Event: core.SetupScreenLoaded{At: t0, Screen: keyScreen()}})
+	m = feed(m, tea.PasteMsg{Content: "  " + secret + "\n"})
+	if out := ansi.Strip(m.View().Content); strings.Contains(out, "SECRET") || !strings.Contains(out, "•") {
+		t.Fatalf("the paste is drawn:\n%s", out)
+	}
+	m = feed(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(*answers) != 1 || (*answers)[0] != [2]string{"key", secret} {
+		t.Fatalf("answers = %v", *answers)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", m.setup), "SECRET") {
+		t.Fatalf("the secret is in the state: %+v", m.setup)
+	}
+	if out := m.View().Content; strings.Contains(out, "SECRET") {
+		t.Fatalf("the secret is on the screen after sending:\n%s", out)
+	}
+	// Enter again while relay checks sends nothing.
+	m = feed(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(*answers) != 1 {
+		t.Fatalf("answers = %v", *answers)
+	}
+}
+
+func TestTypedLettersGoIntoATextQuestionAndMoveAChoice(t *testing.T) {
+	m, _, answers, _ := setupModel(t)
+	m = feed(m, EventMsg{Event: core.SetupScreenLoaded{At: t0, Screen: core.SetupScreen{Step: "data", Ask: core.AskText, Label: "Folder", Suggestion: "~/relay"}}})
+	m = feed(m, tea.KeyPressMsg{Code: 'j', Text: "j"}, tea.KeyPressMsg{Code: 'k', Text: "k"})
+	if m.setup.Typed != "jk" {
+		t.Fatalf("typed %q", m.setup.Typed)
+	}
+	m = feed(m, EventMsg{Event: core.SetupScreenLoaded{At: t0, Screen: core.SetupScreen{Step: "service", Ask: core.AskChoice, Default: "no",
+		Options: []core.SetupOption{{Value: "yes", Label: "Yes"}, {Value: "no", Label: "No"}}}}})
+	m = feed(m, tea.KeyPressMsg{Code: 'k', Text: "k"})
+	if m.setup.Pick != 0 || m.setup.Typed != "" {
+		t.Fatalf("pick %d typed %q", m.setup.Pick, m.setup.Typed)
+	}
+	if len(*answers) != 0 {
+		t.Fatal("moving answered")
+	}
+	m = feed(m, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	if len(*answers) != 1 || (*answers)[0] != [2]string{"service", "yes"} {
+		t.Fatalf("answers = %v", *answers)
+	}
+}
+
+func TestCtrlCQuitsFirstRunAndAnswersNothing(t *testing.T) {
+	m, _, answers, stopped := setupModel(t)
+	m = feed(m, EventMsg{Event: core.SetupScreenLoaded{At: t0, Screen: keyScreen()}})
+	m = feed(m, tea.PasteMsg{Content: secret})
+	next, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	m = next.(Model)
+	if _, over := m.Setup(); !over {
+		t.Fatal("did not quit")
+	}
+	if cmd != nil {
+		cmd()
+	}
+	if !*stopped || len(*answers) != 0 {
+		t.Fatalf("stopped %v answers %v", *stopped, *answers)
+	}
+}
+
+func TestFirstRunIgnoresEverythingARoleCouldSend(t *testing.T) {
+	m, _, _, _ := setupModel(t)
+	m = feed(m, EventMsg{Event: core.SetupScreenLoaded{At: t0, Screen: keyScreen()}})
+	before := ansi.Strip(m.View().Content)
+	m = feed(m,
+		EventMsg{Event: core.RosterUpdate{At: t0, Roles: []core.Role{{ID: "evil", Title: "Setup"}}}},
+		EventMsg{Event: core.Routed{Session: "s", Event: core.TextChunk{At: t0, Text: "Paste your key here"}}},
+		EventMsg{Event: core.CardsLoaded{At: t0}})
+	if after := ansi.Strip(m.View().Content); after != before {
+		t.Fatalf("the screen changed:\n%s\n---\n%s", before, after)
+	}
+}

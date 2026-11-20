@@ -106,6 +106,12 @@ func (a *Agent) handshake() error {
 	if err != nil {
 		return err
 	}
+	if wire.IsSetup(init) {
+		// relay's first run: no hub, no roster. The shell asks for the
+		// screen when it has the event.
+		a.emit(wire.SetupConnected(time.Now()))
+		return nil
+	}
 	if !wire.IsHub(init) {
 		a.emit(wire.NotHub(init, time.Now()))
 		return nil
@@ -115,6 +121,33 @@ func (a *Agent) handshake() error {
 	raw, err := a.call(wire.MethodRoles, struct{}{})
 	a.emit(wire.Roster(raw, err, time.Now()))
 	return nil
+}
+
+// SetupScreen asks relay for its first-run screen as it is now and emits
+// SetupScreenLoaded. It does not block.
+func (a *Agent) SetupScreen() {
+	a.enqueue(func() {
+		raw, err := a.call(wire.MethodSetup, struct{}{})
+		a.emit(wire.SetupScreen(raw, err, time.Now()))
+	})
+}
+
+// setupAnswerTimeout is how long an answer may take: relay checks an API
+// key with a call to Anthropic, and may start the background service.
+const setupAnswerTimeout = 180 * time.Second
+
+// SetupAnswer sends relay the answer to the first-run question named step
+// and emits SetupScreenLoaded with the screen that follows, or the same
+// one with relay's reason when it refused. For a secret the value is the
+// secret: it goes in this request and is kept nowhere here. It does not
+// block.
+func (a *Agent) SetupAnswer(step, value string) {
+	a.enqueue(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), setupAnswerTimeout)
+		defer cancel()
+		raw, err := a.proc.Connection.CallExtension(ctx, wire.MethodSetupAnswer, wire.SetupParams(step, value))
+		a.emit(wire.SetupScreen(raw, err, time.Now()))
+	})
 }
 
 // Threads asks relay for what each role has been doing and emits

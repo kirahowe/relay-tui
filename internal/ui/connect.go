@@ -55,6 +55,22 @@ func (m Model) connecting(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch e := msg.Event.(type) {
 		case core.HubConnected:
 			return m.known(kindHub, msg)
+		case core.SetupConnected:
+			// relay asking its first-run questions: no hub, so no saved view
+			// and nothing held is replayed.
+			m.kind, m.held = kindSetup, nil
+			var cmds []tea.Cmd
+			if m.size != nil {
+				next, cmd := m.updateSetup(*m.size)
+				m, cmds = next.(Model), append(cmds, cmd)
+			}
+			if m.caps0 != nil {
+				next, cmd := m.updateSetup(*m.caps0)
+				m, cmds = next.(Model), append(cmds, cmd)
+			}
+			m.size, m.caps0 = nil, nil
+			next, cmd := m.updateSetup(msg)
+			return next, tea.Batch(append(cmds, cmd)...)
 		case core.NotHub:
 			m.isNotHub, m.notHub, m.quitting = true, e.Agent, true
 			return m, m.stop()

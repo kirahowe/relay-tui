@@ -65,6 +65,11 @@ type Conn interface {
 	ReopenThread(id string)
 	End(session string)
 	Seen(session string, turn int)
+	// SetupScreen and SetupAnswer are relay's first run: the screen it asks
+	// now, and the answer to its question (a secret's value is the secret).
+	// Both answer with a screen, as an event.
+	SetupScreen()
+	SetupAnswer(step, value string)
 	Shutdown()
 }
 
@@ -100,7 +105,10 @@ type Model struct {
 	// inputRole, and its text goes back to the core through syncDraft.
 	kind agentKind
 	hub  core.Hub
-	open string
+	// setup is relay's first run, when the agent said it is asking its
+	// first-run questions (kindSetup) and there is no hub.
+	setup core.Setup
+	open  string
 	// inputRole is the role whose draft the input box holds.
 	inputRole string
 	// onView is told the saved view whenever it changes; seen is the
@@ -147,6 +155,9 @@ type agentKind int
 const (
 	kindUnknown agentKind = iota
 	kindHub
+	// kindSetup is relay with nothing set up: it asks its first-run
+	// questions and has no roles, no pages and no conversations.
+	kindSetup
 )
 
 // New returns the model for relay's hub through conn.
@@ -198,7 +209,7 @@ func (m Model) OnView(f func(core.View)) Model {
 // agent has said what it is, nothing has happened, so it is the view
 // as loaded (see Known).
 func (m Model) SavedView() core.View {
-	if m.kind == kindUnknown || m.holding {
+	if m.kind != kindHub || m.holding {
 		return m.saved
 	}
 	m.syncDraft()
@@ -207,7 +218,7 @@ func (m Model) SavedView() core.View {
 
 // tellView tells onView the saved view if it has changed.
 func (m *Model) tellView() {
-	if m.onView == nil || m.kind == kindUnknown || m.holding {
+	if m.onView == nil || m.kind != kindHub || m.holding {
 		return
 	}
 	if v := m.SavedView(); !reflect.DeepEqual(v, m.seen) {
@@ -241,7 +252,11 @@ func (m Model) NotHub() (bool, string) { return m.isNotHub, m.notHub }
 // been replayed, so the model has a state of its own and a view to save.
 // A model closed before then saves nothing: the saved view stays as it
 // was.
-func (m Model) Known() bool { return m.kind != kindUnknown && !m.holding }
+func (m Model) Known() bool { return m.kind == kindHub && !m.holding }
+
+// Setup says the agent is relay asking its first-run questions, and that
+// they are over: the operator went on from the last screen or quit.
+func (m Model) Setup() (asked, over bool) { return m.kind == kindSetup, m.setup.Quit }
 
 // Init does nothing: the first size message starts the ticks.
 // Init asks the terminal for its colours. A terminal that never answers
@@ -263,6 +278,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if m.kind == kindUnknown {
 		return m.connecting(msg)
+	}
+	if m.kind == kindSetup {
+		return m.updateSetup(msg)
 	}
 	if m.holding {
 		switch msg.(type) {
@@ -291,7 +309,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // does so after every message, whatever the core holds: a frame that
 // draws nothing tells it that nothing is on the screen.
 func (m *Model) tellCardDrawn() {
-	if m.kind == kindUnknown {
+	if m.kind != kindHub {
 		return
 	}
 	now := m.now()
@@ -477,6 +495,9 @@ func (m Model) View() tea.View {
 		v := tea.NewView(fmt.Sprintf("Terminal too small: relay-tui needs %d×%d.", MinWidth, MinHeight))
 		v.AltScreen = true
 		return v
+	}
+	if m.kind == kindSetup {
+		return m.setupView()
 	}
 	return m.hubView(time.Now())
 }

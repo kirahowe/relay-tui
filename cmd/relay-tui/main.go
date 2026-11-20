@@ -7,7 +7,10 @@
 // operator was (the saved view) in a file under DIR, by default
 // ~/.local/state/relay-tui, one per COMMAND. It speaks ACP and relay's
 // _relay/ extensions, and presents and navigates only: what relay answers
-// is what it draws. Exit status: 0 after a normal quit, 1 when the agent
+// is what it draws. With nothing set up, relay says it is asking its
+// first-run questions (_meta["relay/setup"]) and relay-tui draws them, sends
+// the answers, and exits 0 when the operator goes on from the last screen:
+// relay then opens it again on the hub. Exit status: 0 after a normal quit, 1 when the agent
 // fails to start, is not relay's hub, or exits on its own, 2 for a usage
 // error.
 package main

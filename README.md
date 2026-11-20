@@ -29,6 +29,39 @@ conversation, with the keys inside it and no typing (see "Several
 conversations"). `--state-dir DIR` says where to keep the saved view (see
 "Reopening where you left off").
 
+### First run
+
+With nothing set up, `relay` (which runs relay-tui against `relay acp`)
+has no hub yet. `relay acp` says so in its first answer
+(`_meta["relay/setup"]`) and asks its own questions through two methods,
+`_relay/setup` (the screen now) and `_relay/setup/answer` (the answer to
+the question on screen). relay-tui draws each screen in a frame titled
+"relay · first run", under the top bar's "◆ relay", and sends what is typed
+or chosen. The questions, their words, their checks and everything that is
+written (the key in the login keychain, the settings, the background
+service) are relay's, so the macOS and iOS apps show the same first run
+from the same two methods. Nothing a role built can be on this screen:
+there is no hub, so no role, page or card exists to draw.
+
+A question is one of four kinds. A secret (the API key) is typed or
+pasted and drawn as a dot for each character. It goes to relay in one
+request when Enter is pressed and leaves relay-tui's state at that moment:
+it is never drawn after it is sent, never kept, never written to a file and
+never put in a log. A text question takes a line, and an empty answer takes
+relay's suggestion (relay applies it). A choice is a vertical list: j and k
+or the arrows move the highlight, which never answers, and Enter or Space
+chooses. A notice is answered by Enter. Ctrl-C quits at any point and
+answers nothing; Ctrl-U clears what was typed. When relay says the last
+screen is done, Enter ends relay-tui and relay opens it again on the hub.
+
+Then the first screen is only the conversation with the steward: relay's
+welcome and the prompt, centred, with no sidebar and no frame, and the
+keys already in the prompt. relay says when that is the case (`_relay/roles`
+answers `home: {alone, welcome}`): the steward is the only role, with at
+most one conversation, nothing on the board and no page. The first time
+relay says there is something to list (a page, a second conversation, a
+helper's task) the sidebar appears, and it stays.
+
 The conversation shows your messages in blocks of their own, so your turns
 stand apart from the role's. Tool calls made one after another share one
 line, a mark and one word (`worked`, `working`, `failed`), and the role's
