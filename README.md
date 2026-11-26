@@ -1194,6 +1194,12 @@ against `cmd/fakehub`, once in process on an emulated terminal and once as a
 built binary on a real pseudo-terminal. `cmd/fakeagent` plays a script as a
 plain ACP agent, which relay-tui refuses (`testdata/scripts/simple.jsonl`).
 
+`walks/` holds scripts that use the built binary the way a person would:
+in tmux against `cmd/fakehub`, with real bracketed pastes, checking what
+the screen shows and what the hub received. `walks/paste.sh` covers
+pasting. `make walk` runs them all and `make check` runs `make walk`;
+they need tmux.
+
 ## License
 
 MIT
