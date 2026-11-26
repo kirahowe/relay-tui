@@ -221,7 +221,7 @@ func hubScreen(h core.Hub, input, hint string, now time.Time, width, height int)
 	// decides it, and nothing here decides it again.
 	switch surf := core.HubSurface(h); surf.Kind {
 	case core.SurfaceSettings:
-		return SettingsView(h.Settings.Setup, width, height)
+		return SettingsView(h.Settings.Setup, h.Notice, width, height)
 	case core.SurfaceReady, core.SurfaceReadyInput, core.SurfaceReadyLinkAsk:
 		return readyScreen(h, now, width, height)
 	case core.SurfaceHelp:

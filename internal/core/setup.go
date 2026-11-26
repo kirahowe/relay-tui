@@ -92,6 +92,9 @@ type Setup struct {
 	Quit bool
 	// Finished says relay's last screen said first run is done.
 	Finished bool
+	// Screens counts the screens that have come, so each one names a new
+	// surface and a yes on it waits ArmDelay (HubSurfaceID).
+	Screens int
 }
 
 // Events of the first-run screens.
@@ -200,6 +203,7 @@ func ReduceSetup(s Setup, e Event) (Setup, []Effect) {
 		return s, []Effect{RequestSetup{}}
 	case SetupScreenLoaded:
 		s.Sending = false
+		s.Screens++
 		s.Typed = "" // whatever was typed was sent, or is no longer the question
 		if e.Err != "" {
 			s.Err = oneLineText(e.Err)

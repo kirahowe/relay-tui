@@ -73,19 +73,20 @@ var (
 
 // SetupView draws the first-run screen s at width, height rows.
 func SetupView(s core.Setup, now time.Time, width, height int) SetupFrame {
-	return setupScreen(s, firstRunOpts, width, height)
+	return setupScreen(s, firstRunOpts, "", width, height)
 }
 
 // SettingsView draws the settings overlay: relay's own frame over the
 // whole screen, the same as first run's. Nothing a role builds is drawn
-// in it, and its title says whose it is.
-func SettingsView(s core.Setup, width, height int) HubFrame {
-	f := setupScreen(s, settingsOpts, width, height)
+// in it, and its title says whose it is. A notice, such as why a key was
+// refused, takes the place of the key hints.
+func SettingsView(s core.Setup, notice string, width, height int) HubFrame {
+	f := setupScreen(s, settingsOpts, notice, width, height)
 	return HubFrame{Content: f.Content, Active: core.SurfaceSettings, Top: f.Start, Max: f.Max, Page: f.Page,
 		Cursor: f.Cursor, InputX: f.CursorX, InputY: f.CursorY}
 }
 
-func setupScreen(s core.Setup, o setupOpts, width, height int) SetupFrame {
+func setupScreen(s core.Setup, o setupOpts, notice string, width, height int) SetupFrame {
 	height = max(height, 2)
 	bw := setupWidth(width)
 	if o.settings {
@@ -234,7 +235,11 @@ func setupScreen(s core.Setup, o setupOpts, width, height int) SetupFrame {
 	for len(out) < height-1 {
 		out = append(out, "")
 	}
-	out = append(out[:min(len(out), height-1)], " "+Faint(o.hint(s), max(width-2, 1)))
+	bottom := " " + Faint(o.hint(s), max(width-2, 1))
+	if notice != "" {
+		bottom = " " + styled(warnColour, said(notice))
+	}
+	out = append(out[:min(len(out), height-1)], bottom)
 	for i := range out {
 		out[i] = truncate(out[i], width)
 	}

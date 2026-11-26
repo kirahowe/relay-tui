@@ -217,6 +217,7 @@ func TestSettingsScrollAndRetryThroughTheModel(t *testing.T) {
 		m = feed(m, tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 	m = feed(m, tea.KeyPressMsg{Code: tea.KeyEnter}, EventMsg{Event: core.SettingsScreenLoaded{At: t0, Err: "refused"}})
+	m.clock = func() time.Time { return t0.Add(core.ArmDelay) } // an answer waits ArmDelay
 	m = feed(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if asked != 2 {
 		t.Fatalf("asked %d times, want a retry", asked)

@@ -2,6 +2,7 @@ package core
 
 import (
 	"testing"
+	"time"
 
 	"pgregory.net/rapid"
 )
@@ -22,7 +23,7 @@ func TestSettingsScreenTakesTheKeysAndAnswersGoToSettings(t *testing.T) {
 	if !h.Settings.Setup.Loaded {
 		t.Fatal("screen not loaded")
 	}
-	h, fx := apply(t, h, SetupEnter{At: t0})
+	h, fx := apply(t, h, armedEnter()...)
 	if len(fx) != 1 || fx[0] != (SendSettingsAnswer{Step: "list", Value: "apple"}) {
 		t.Fatalf("effects %v", fx)
 	}
@@ -33,7 +34,7 @@ func TestSettingsMultiAnswerIsAJSONArrayValue(t *testing.T) {
 	h := openedSettings(t)
 	h, _ = apply(t, h, SettingsScreenLoaded{At: t0, Screen: multiScreen("b")})
 	h, _ = apply(t, h, SetupMove{At: t0, Delta: 1}, SetupToggle{At: t0})
-	_, fx := apply(t, h, SetupEnter{At: t0})
+	_, fx := apply(t, h, armedEnter()...)
 	got := fx[0].(SendSettingsAnswer)
 	vals, ok := got.Value.([]string)
 	if !ok || len(vals) != 0 {
@@ -61,7 +62,7 @@ func TestSettingsDoneWithNoLinesClosesAtOnceAndWithLinesOnEnter(t *testing.T) {
 	if !h.Settings.Open {
 		t.Fatal("closed before it was read")
 	}
-	h, _ = apply(t, h, SetupEnter{At: t0})
+	h, _ = apply(t, h, armedEnter()...)
 	if h.Settings.Open {
 		t.Fatal("Enter did not close it")
 	}
@@ -132,7 +133,7 @@ func TestEnterOnTheSettingsLineOpensTheOverlay(t *testing.T) {
 func TestSettingsRetryAsksRelayAgainAndEscCloses(t *testing.T) {
 	h := openedSettings(t)
 	h, _ = apply(t, h, SettingsScreenLoaded{At: t0, Err: "refused"})
-	h2, fx := apply(t, h, SetupEnter{At: t0})
+	h2, fx := apply(t, h, armedEnter()...)
 	if !h2.Settings.Open || len(fx) != 1 || fx[0] != (RequestSettings{}) {
 		t.Fatalf("open %v fx %v", h2.Settings.Open, fx)
 	}
@@ -148,9 +149,75 @@ func TestSettingsRetryAsksRelayAgainAndEscCloses(t *testing.T) {
 func TestSettingsTicksEveryOptionThroughTheHub(t *testing.T) {
 	h := openedSettings(t)
 	h, _ = apply(t, h, SettingsScreenLoaded{At: t0, Screen: multiScreen("b")}, SetupToggleAll{At: t0})
-	_, fx := apply(t, h, SetupEnter{At: t0})
+	_, fx := apply(t, h, armedEnter()...)
 	got := fx[0].(SendSettingsAnswer)
 	if vals, _ := got.Value.([]string); !slicesEqual(vals, []string{"a", "b", "c"}) {
 		t.Fatalf("value %#v", got.Value)
+	}
+}
+
+// pressed is an operator's key as the ui sends it: KeyPressed first, then
+// the event the key made.
+func pressed(at time.Time, replayed bool, e Event) []Event {
+	return []Event{KeyPressed{At: at, Replayed: replayed}, e}
+}
+
+// An answer to relay's settings is a yes: Apply writes relay.edn and gives
+// a role access. A key replayed from connecting, or one pressed before a
+// new screen has been up ArmDelay, answers nothing and says why. Each
+// screen is a new surface, so Enter twice in a row cannot answer the
+// screen the first Enter brought up.
+func TestASettingsAnswerWaitsForALiveKeyOnTheScreenItAnswers(t *testing.T) {
+	h := openedSettings(t)
+	h, _ = apply(t, h, SettingsScreenLoaded{At: t0, Screen: listScreen()})
+
+	h2, fx := apply(t, h, pressed(t0.Add(ArmDelay/2), false, SetupEnter{At: t0.Add(ArmDelay / 2)})...)
+	if len(effectsOf[SendSettingsAnswer](fx)) != 0 || h2.Notice != TooSoonNote {
+		t.Fatalf("too soon: %v, %q", fx, h2.Notice)
+	}
+	h2, fx = apply(t, h, pressed(t0.Add(time.Hour), true, SetupEnter{At: t0.Add(time.Hour)})...)
+	if len(effectsOf[SendSettingsAnswer](fx)) != 0 || h2.Notice != ReplayedNote {
+		t.Fatalf("replayed: %v, %q", fx, h2.Notice)
+	}
+	at := t0.Add(ArmDelay)
+	h, fx = apply(t, h, pressed(at, false, SetupEnter{At: at})...)
+	if len(effectsOf[SendSettingsAnswer](fx)) != 1 {
+		t.Fatalf("armed: %v, %q", fx, h.Notice)
+	}
+
+	// The next screen, the same step and all, waits afresh.
+	next := at.Add(time.Millisecond)
+	h, _ = apply(t, h, SettingsScreenLoaded{At: next, Screen: listScreen()})
+	soon := next.Add(ArmDelay / 2)
+	if _, fx = apply(t, h, pressed(soon, false, SetupEnter{At: soon})...); len(effectsOf[SendSettingsAnswer](fx)) != 0 {
+		t.Fatalf("the next screen took a key at once: %v", fx)
+	}
+	late := next.Add(ArmDelay)
+	if _, fx = apply(t, h, pressed(late, false, SetupEnter{At: late})...); len(effectsOf[SendSettingsAnswer](fx)) != 1 {
+		t.Fatalf("the next screen never armed: %v", fx)
+	}
+}
+
+// Moving and ticking are not answers: they need no wait, and a replayed
+// key may do them.
+func TestMovingAndTickingInSettingsNeedNoWait(t *testing.T) {
+	h := openedSettings(t)
+	h, _ = apply(t, h, SettingsScreenLoaded{At: t0, Screen: multiScreen()})
+	h, _ = apply(t, h, append(pressed(t0, true, SetupMove{At: t0, Delta: 1}), pressed(t0, true, SetupToggleAll{At: t0})...)...)
+	if h.Settings.Setup.Pick != 1 || !slicesEqual(h.Settings.Setup.Ticked, []bool{true, true, true}) || h.Notice != "" {
+		t.Fatalf("pick %d ticked %v notice %q", h.Settings.Setup.Pick, h.Settings.Setup.Ticked, h.Notice)
+	}
+}
+
+// armedEnter is Enter pressed live, ArmDelay after a screen that came at t0.
+func armedEnter() []Event { return pressed(t0.Add(ArmDelay), false, SetupEnter{At: t0.Add(ArmDelay)}) }
+
+// Every key of relay's screens is the operator's (relay#474: fromOperator
+// listed none of them).
+func TestEverySetupKeyIsTheOperators(t *testing.T) {
+	for _, e := range []SetupKey{SetupType{}, SetupBackspace{}, SetupClear{}, SetupMove{}, SetupScroll{}, SetupToggle{}, SetupToggleAll{}, SetupEnter{}, SetupQuit{}} {
+		if !fromOperator(e) {
+			t.Errorf("%T is not the operator's", e)
+		}
 	}
 }

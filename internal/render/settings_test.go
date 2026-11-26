@@ -34,7 +34,7 @@ func TestSettingsGolden(t *testing.T) {
 	for name, s := range settingsCases() {
 		for _, w := range []int{80, 120} {
 			t.Run(fmt.Sprintf("%s_%d", name, w), func(t *testing.T) {
-				requireGolden(t, SettingsView(s, w, 24).Content)
+				requireGolden(t, SettingsView(s, "", w, 24).Content)
 			})
 		}
 	}
@@ -60,7 +60,7 @@ func TestSettingsIsDrawnInRelaysOwnFrame(t *testing.T) {
 }
 
 func TestSettingsReviewLinesAreTintedBySign(t *testing.T) {
-	out := SettingsView(settingsCases()["review"], 80, 24).Content
+	out := SettingsView(settingsCases()["review"], "", 80, 24).Content
 	var removed, added, plain string
 	for _, l := range strings.Split(out, "\n") {
 		switch {
@@ -104,7 +104,7 @@ func TestSettingsFramesFitAndEscapeRelaysText(t *testing.T) {
 			s.Pick = rapid.IntRange(0, n-1).Draw(t, "pick")
 		}
 		w, rows := rapid.IntRange(20, 160).Draw(t, "w"), rapid.IntRange(6, 40).Draw(t, "rows")
-		out := SettingsView(s, w, rows).Content
+		out := SettingsView(s, "", w, rows).Content
 		lines := strings.Split(out, "\n")
 		if len(lines) != rows {
 			t.Fatalf("%d rows, want %d", len(lines), rows)
@@ -136,7 +136,7 @@ func TestSettingsLongListKeepsTheHighlightInView(t *testing.T) {
 		ticked = append(ticked, false)
 	}
 	for _, pick := range []int{0, 1, 17, 38, 39} {
-		out := ansi.Strip(SettingsView(core.Setup{Loaded: true, Screen: sc, Pick: pick, Ticked: ticked}, 80, 24).Content)
+		out := ansi.Strip(SettingsView(core.Setup{Loaded: true, Screen: sc, Pick: pick, Ticked: ticked}, "", 80, 24).Content)
 		if !strings.Contains(out, fmt.Sprintf("Calendar number %d\n", pick)) && !strings.Contains(out, fmt.Sprintf("Calendar number %d ", pick)) {
 			t.Errorf("pick %d is out of view:\n%s", pick, out)
 		}
@@ -193,7 +193,7 @@ func longReview() core.Setup {
 // markers say how much is out of view.
 func TestSettingsLongReviewScrollsAndSaysWhatIsHidden(t *testing.T) {
 	s := longReview()
-	f := SettingsView(s, 80, 24)
+	f := SettingsView(s, "", 80, 24)
 	if f.Max == 0 || f.Page == 0 {
 		t.Fatalf("no scroll offered: %+v", f)
 	}
@@ -201,12 +201,12 @@ func TestSettingsLongReviewScrollsAndSaysWhatIsHidden(t *testing.T) {
 	if !strings.Contains(out, "Apply") || !strings.Contains(out, "↑ ") || strings.Contains(out, "↓ ") {
 		t.Errorf("the follow view:\n%s", out)
 	}
-	t.Run("follow", func(t *testing.T) { requireGolden(t, SettingsView(s, 80, 24).Content) })
+	t.Run("follow", func(t *testing.T) { requireGolden(t, SettingsView(s, "", 80, 24).Content) })
 	// Paging up from there reaches every line, each seen at some page.
 	seen := map[string]bool{}
 	s.Manual, s.Scroll = true, f.Max
 	for i := 0; i < 20; i++ {
-		fr := SettingsView(s, 80, 24)
+		fr := SettingsView(s, "", 80, 24)
 		for _, l := range strings.Split(ansi.Strip(fr.Content), "\n") {
 			for _, w := range strings.Fields(l) {
 				if strings.HasPrefix(w, ":old-") || strings.HasPrefix(w, ":new-") {
@@ -227,5 +227,5 @@ func TestSettingsLongReviewScrollsAndSaysWhatIsHidden(t *testing.T) {
 	}
 	top := s
 	top.Scroll = 0
-	t.Run("top", func(t *testing.T) { requireGolden(t, SettingsView(top, 80, 24).Content) })
+	t.Run("top", func(t *testing.T) { requireGolden(t, SettingsView(top, "", 80, 24).Content) })
 }

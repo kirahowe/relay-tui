@@ -157,6 +157,8 @@ func HubSurfaceID(h Hub) string {
 		extra = h.ChatRole()
 	case SurfaceReadyLinkAsk:
 		extra = LinkAskID("ready", *h.Ready.Links.Ask)
+	case SurfaceSettings:
+		extra = fmt.Sprint(h.Settings.Setup.Screens)
 	}
 	return surfaceID(surf, h.App, extra)
 }
@@ -171,6 +173,8 @@ func surfaceID(surf Surface, a App, extra string) string {
 		return extra
 	case SurfaceEnd:
 		return EndID(extra)
+	case SurfaceSettings:
+		return "settings/" + extra
 	case SurfaceInput:
 		return InputID(extra)
 	case SurfaceConversation:
@@ -211,6 +215,12 @@ func authorityOf(e Event, surf Surface, a App) authority {
 		}
 	case ConfirmEnd:
 		if e.Yes {
+			return needsArmed
+		}
+	case SetupEnter:
+		// Every answer to relay's settings can change what roles may use,
+		// and the review's Apply writes relay.edn, so each is a yes.
+		if surf.Kind == SurfaceSettings {
 			return needsArmed
 		}
 	}

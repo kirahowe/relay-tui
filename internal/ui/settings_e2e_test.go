@@ -7,6 +7,9 @@ package ui_test
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/kirahowe/relay-tui/internal/core"
 
 	"github.com/kirahowe/relay-tui/internal/fakehub"
 )
@@ -15,6 +18,41 @@ func settingsHub(refuses bool) fakehub.Config {
 	c := threeRoles()
 	c.Settings, c.SettingsRefuses = true, refuses
 	return c
+}
+
+// answer presses Enter once the screen has been up ArmDelay: an answer to
+// relay's settings is a yes, and a key sooner than that answers nothing.
+func (h *hubHarness) answer() {
+	time.Sleep(core.ArmDelay + 100*time.Millisecond)
+	h.keys("\r")
+}
+
+// Enter twice in a row answers the screen the first Enter left, not the
+// one it brought up: the review is never applied by a key meant for the
+// lists before it.
+func TestADoubleEnterNeverAppliesTheReviewItBroughtUp(t *testing.T) {
+	h := startHub(t, settingsHub(false), 100, 30, "dev")
+	h.waitScreen("the roster", contains("hello from dev"))
+	h.keys("/setup\r")
+	h.waitScreen("relay's settings frame", contains("relay · settings"))
+	h.answer() // apple
+	h.waitScreen("the apple screen", contains("Turn on"))
+	h.answer() // on
+	h.waitScreen("the role question", contains("Which role holds it?"))
+	h.answer()
+	h.waitScreen("the calendars", contains("[x] Home"))
+	h.answer()
+	h.waitScreen("the lists", contains("[x] Todo"))
+	time.Sleep(core.ArmDelay + 100*time.Millisecond)
+	h.keys("\r")
+	h.waitScreen("the review", contains("Review the change"))
+	h.keys("\r") // at once, as a second press of a double Enter
+	h.waitScreen("refused", contains(core.TooSoonNote))
+	for _, l := range h.logged("settings-answer ") {
+		if strings.Contains(l, `"review"`) {
+			t.Fatalf("a key pressed as the review came up answered it: %s", l)
+		}
+	}
 }
 
 func TestSlashSetupWalksTheSettingsToApplyAndBackToTheList(t *testing.T) {
@@ -28,31 +66,31 @@ func TestSlashSetupWalksTheSettingsToApplyAndBackToTheList(t *testing.T) {
 	if strings.Contains(s, "Roles") || strings.Contains(s, "hello from dev") {
 		t.Fatalf("a role's screen shows through relay's own:\n%s", s)
 	}
-	h.keys("\r") // apple
+	h.answer() // apple
 	h.waitScreen("the apple screen", contains("Turn on"))
-	h.keys("\r") // on
+	h.answer() // on
 	h.waitScreen("the role question", contains("Which role holds it?"))
-	h.keys("\r") // the first role, Dev
+	h.answer() // the first role, Dev
 	h.waitScreen("the calendars", func(s string) bool {
 		return strings.Contains(s, "[x] Home") && strings.Contains(s, "[ ] Work")
 	})
 	h.keys("j ") // down to Work, tick it
 	h.waitScreen("work ticked", contains("[x] Work"))
-	h.keys("\r")
+	h.answer()
 	h.waitScreen("the lists", contains("[x] Todo"))
 	h.keys("a") // tick every list
 	h.waitScreen("every list ticked", contains("[x] Groceries"))
-	h.keys("\r")
+	h.answer()
 	s = h.waitScreen("the review", contains("Review the change"))
 	for _, want := range []string{"- :apple nil", "+ :apple {:role :dev}", "+   :calendar home", "+   :calendar work", "+   :list groceries", "+   :list todo"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("the review lacks %q:\n%s", want, s)
 		}
 	}
-	h.keys("\r") // apply
+	h.answer() // apply
 	h.waitScreen("saved", contains("Saved. It takes effect now."))
 	h.waitLog("settings-applied role=dev calendars=home,work lists=groceries,todo")
-	h.keys("\r")
+	h.answer()
 	h.waitScreen("the list again", contains("Calendar and reminders on this Mac: on for dev"))
 
 	// What went out: a string for choices, a list of strings for multis.
@@ -70,7 +108,8 @@ func TestSlashSetupWalksTheSettingsToApplyAndBackToTheList(t *testing.T) {
 	}
 
 	// Close, and the role's conversation is back; nothing went to the role.
-	h.keys("j\r")
+	h.keys("j")
+	h.answer()
 	h.waitScreen("the conversation", func(s string) bool {
 		return !strings.Contains(s, "relay · settings") && strings.Contains(s, "hello from dev")
 	})
@@ -110,17 +149,17 @@ func TestSettingsAtTheLeastSupportedSize(t *testing.T) {
 	h.waitScreen("the roster", contains("hello from dev"))
 	h.keys("/setup\r")
 	h.waitScreen("the settings", contains("Calendar and reminders on this Mac: off"))
-	h.keys("\r") // apple
+	h.answer() // apple
 	h.waitScreen("the apple screen", contains("Turn on"))
-	h.keys("\r") // on
+	h.answer() // on
 	h.waitScreen("the role question", contains("Which role holds it?"))
-	h.keys("\r")
+	h.answer()
 	h.waitScreen("the calendars", contains("[x] Home"))
-	h.keys("\r")
+	h.answer()
 	h.waitScreen("the lists", contains("[x] Todo"))
 	h.keys("a") // tick every list
 	h.waitScreen("every list ticked", contains("[x] Groceries"))
-	h.keys("\r")
+	h.answer()
 	s := h.waitScreen("the review with its choices", func(s string) bool { return strings.Contains(s, "Apply") && strings.Contains(s, "Back") })
 	if !strings.Contains(s, "+ :apple {:role :dev}") {
 		t.Errorf("the review is cut:\n%s", s)
