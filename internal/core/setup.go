@@ -151,6 +151,24 @@ func (e SetupToggleAll) at() time.Time    { return e.At }
 func (e SetupEnter) at() time.Time        { return e.At }
 func (e SetupQuit) at() time.Time         { return e.At }
 
+// SetupKey marks the events a key makes on a relay-driven screen. The hub
+// routes them to the settings overlay by this mark, not by a list of names,
+// so a new one cannot be left out (relay#474: SetupToggleAll was).
+type SetupKey interface {
+	Event
+	setupKey()
+}
+
+func (SetupType) setupKey()      {}
+func (SetupBackspace) setupKey() {}
+func (SetupClear) setupKey()     {}
+func (SetupMove) setupKey()      {}
+func (SetupScroll) setupKey()    {}
+func (SetupToggle) setupKey()    {}
+func (SetupToggleAll) setupKey() {}
+func (SetupEnter) setupKey()     {}
+func (SetupQuit) setupKey()      {}
+
 // Effects of the first-run screens.
 type (
 	// RequestSetup asks relay for the screen now.

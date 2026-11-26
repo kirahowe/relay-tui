@@ -141,3 +141,16 @@ func TestSettingsRetryAsksRelayAgainAndEscCloses(t *testing.T) {
 		t.Fatal("Esc did not close it")
 	}
 }
+
+// An event the reducer knows must also be routed to the settings overlay.
+// relay#474: "a" ticked all in the reducer's own tests but did nothing in
+// /setup, because the hub's two routing lists did not name SetupToggleAll.
+func TestSettingsTicksEveryOptionThroughTheHub(t *testing.T) {
+	h := openedSettings(t)
+	h, _ = apply(t, h, SettingsScreenLoaded{At: t0, Screen: multiScreen("b")}, SetupToggleAll{At: t0})
+	_, fx := apply(t, h, SetupEnter{At: t0})
+	got := fx[0].(SendSettingsAnswer)
+	if vals, _ := got.Value.([]string); !slicesEqual(vals, []string{"a", "b", "c"}) {
+		t.Fatalf("value %#v", got.Value)
+	}
+}

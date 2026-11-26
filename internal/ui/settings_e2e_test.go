@@ -40,16 +40,18 @@ func TestSlashSetupWalksTheSettingsToApplyAndBackToTheList(t *testing.T) {
 	h.waitScreen("work ticked", contains("[x] Work"))
 	h.keys("\r")
 	h.waitScreen("the lists", contains("[x] Todo"))
+	h.keys("a") // tick every list
+	h.waitScreen("every list ticked", contains("[x] Groceries"))
 	h.keys("\r")
 	s = h.waitScreen("the review", contains("Review the change"))
-	for _, want := range []string{"- :apple nil", "+ :apple {:role :dev}", "+   :calendar home", "+   :calendar work", "+   :list todo"} {
+	for _, want := range []string{"- :apple nil", "+ :apple {:role :dev}", "+   :calendar home", "+   :calendar work", "+   :list groceries", "+   :list todo"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("the review lacks %q:\n%s", want, s)
 		}
 	}
 	h.keys("\r") // apply
 	h.waitScreen("saved", contains("Saved. It takes effect now."))
-	h.waitLog("settings-applied role=dev calendars=home,work lists=todo")
+	h.waitLog("settings-applied role=dev calendars=home,work lists=groceries,todo")
 	h.keys("\r")
 	h.waitScreen("the list again", contains("Calendar and reminders on this Mac: on for dev"))
 
@@ -60,7 +62,7 @@ func TestSlashSetupWalksTheSettingsToApplyAndBackToTheList(t *testing.T) {
 	}
 	want := []string{
 		`{"step":"list","value":"apple"}`, `{"step":"apple","value":"on"}`, `{"step":"apple-role","value":"dev"}`,
-		`{"step":"apple-calendars","value":["home","work"]}`, `{"step":"apple-lists","value":["todo"]}`,
+		`{"step":"apple-calendars","value":["home","work"]}`, `{"step":"apple-lists","value":["groceries","todo"]}`,
 		`{"step":"review","value":"apply"}`, `{"step":"apple-done","value":"ok"}`,
 	}
 	if strings.Join(answers, "\n") != strings.Join(want, "\n") {
@@ -116,6 +118,8 @@ func TestSettingsAtTheLeastSupportedSize(t *testing.T) {
 	h.waitScreen("the calendars", contains("[x] Home"))
 	h.keys("\r")
 	h.waitScreen("the lists", contains("[x] Todo"))
+	h.keys("a") // tick every list
+	h.waitScreen("every list ticked", contains("[x] Groceries"))
 	h.keys("\r")
 	s := h.waitScreen("the review with its choices", func(s string) bool { return strings.Contains(s, "Apply") && strings.Contains(s, "Back") })
 	if !strings.Contains(s, "+ :apple {:role :dev}") {

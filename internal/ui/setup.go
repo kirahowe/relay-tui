@@ -18,11 +18,11 @@ import (
 // setupIntent turns a key press into the event for it, given the question
 // on screen. Letters type into a text or a secret question and move in a
 // choice. It never decides what an answer means.
-func setupIntent(k tea.KeyPressMsg, s core.Setup, now time.Time) core.Event {
+func setupIntent(k tea.KeyPressMsg, s core.Setup, now time.Time) core.SetupKey {
 	return setupKey(k, s, now, render.SetupFrame{})
 }
 
-func setupKey(k tea.KeyPressMsg, s core.Setup, now time.Time, f render.SetupFrame) core.Event {
+func setupKey(k tea.KeyPressMsg, s core.Setup, now time.Time, f render.SetupFrame) core.SetupKey {
 	switch k.String() {
 	case "pgup":
 		return core.SetupScroll{At: now, Delta: -f.Page, From: f.Start, Max: f.Max}
@@ -132,7 +132,7 @@ func (m Model) setupView() tea.View {
 // has the keys: the same keys as first run's screens, and Esc, which
 // closes it and sends nothing. The overlay has no key that quits relay-tui;
 // Ctrl-C closes it like Esc.
-func settingsIntent(k tea.KeyPressMsg, s core.Setup, now time.Time, f render.HubFrame) core.Event {
+func settingsIntent(k tea.KeyPressMsg, s core.Setup, now time.Time, f render.HubFrame) core.SetupKey {
 	switch k.String() {
 	case "esc":
 		return core.SetupQuit{At: now}
