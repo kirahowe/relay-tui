@@ -294,3 +294,30 @@ func TestAScreenHiddenByATooSmallTerminalWaitsFromWhenItShows(t *testing.T) {
 		t.Fatalf("armed Enter: %v", answers)
 	}
 }
+
+// Before the first size nothing is drawn, so a screen that came then waits
+// from the first size (Codex, round 2 on relay#474).
+func TestAScreenBeforeTheFirstSizeWaitsFromIt(t *testing.T) {
+	var answers []string
+	m := New(answerConn{nopConn: nopConn{}, answers: &answers}).Open("dev")
+	at := t0
+	m.clock = func() time.Time { return at }
+	m = feed(m, EventMsg{Event: core.HubConnected{At: t0}},
+		EventMsg{Event: core.RosterUpdate{At: t0, Roles: []core.Role{{ID: "dev", Title: "Dev", Conv: &core.RosterConv{Session: "s1", Turn: core.TurnIdle}}}}},
+		EventMsg{Event: core.Attached{At: t0, Role: "dev", Session: "s1"}}, tea.KeyPressMsg{Code: 'i', Text: "i"})
+	for _, r := range "/setup" {
+		m = feed(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	m = feed(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	review := core.SetupScreen{Step: "review", Title: "Review", Ask: core.AskChoice, Options: []core.SetupOption{{Value: "apply", Label: "Apply"}}}
+	m = feed(m, EventMsg{Event: core.SettingsScreenLoaded{At: at, Screen: review}})
+	at = at.Add(time.Hour)
+	m = feed(m, tea.WindowSizeMsg{Width: 80, Height: 24}, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(answers) != 0 {
+		t.Fatalf("the first key after the first size answered: %v", answers)
+	}
+	at = at.Add(core.ArmDelay)
+	if m = feed(m, tea.KeyPressMsg{Code: tea.KeyEnter}); len(answers) != 1 {
+		t.Fatalf("armed Enter: %v", answers)
+	}
+}
