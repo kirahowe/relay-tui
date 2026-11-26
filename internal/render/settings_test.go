@@ -18,7 +18,8 @@ func settingsCases() map[string]core.Setup {
 	multi := core.SetupScreen{Step: "apple-calendars", Title: "Which calendars?", Lines: []string{"It reads the ones you tick."}, Ask: core.AskMulti,
 		Options: []core.SetupOption{{Value: "home", Label: "Home"}, {Value: "work", Label: "Work"}, {Value: "birthdays", Label: "Birthdays"}}}
 	review := core.SetupScreen{Step: "review", Title: "Review the change", Ask: core.AskChoice, Options: []core.SetupOption{{Value: "apply", Label: "Apply"}, {Value: "back", Label: "Back"}},
-		Lines: []string{"This is what will change in relay.edn:", "- :apple nil", "+ :apple {:role :dev}", "+   :calendar home", "+   :calendar work"}}
+		Lines: []string{"This is what will change in relay.edn:", "- :apple nil", "+ :apple {:role :dev}", "+   :calendar home", "+   :calendar work",
+			"+   \"mac-reminders\" {:kind :apple-reminders :lists [\"300 hour YTT\" \"Baby Gifts\" \"Baby Names\" \"Board Games To Buy\" \"Books To Download\" \"Canadian Tire\"] :to \"clerk\"}"}}
 	done := core.SetupScreen{Step: "apple-done", Title: "Done", Lines: []string{"Saved. It takes effect now."}, Ask: core.AskContinue}
 	return map[string]core.Setup{
 		"list":   {Loaded: true, Screen: list},

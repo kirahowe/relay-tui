@@ -35,6 +35,11 @@ const setupRoom = 16
 // setupWidth is how wide the first-run box is at screen width width.
 func setupWidth(width int) int { return min(max(width-2, 1), 72) }
 
+// settingsWidth is how wide the settings box is: wider than first run's,
+// so a review's lines of relay.edn (up to 100 columns, as relay writes
+// them) fit without wrapping.
+func settingsWidth(width int) int { return min(max(width-2, 1), 112) }
+
 // dots is a secret as it is drawn: a dot for each character, never the
 // character, and never more than room.
 func dots(n, room int) string {
@@ -83,6 +88,9 @@ func SettingsView(s core.Setup, width, height int) HubFrame {
 func setupScreen(s core.Setup, o setupOpts, width, height int) SetupFrame {
 	height = max(height, 2)
 	bw := setupWidth(width)
+	if o.settings {
+		bw = settingsWidth(width)
+	}
 	inner := framed(bw)
 	sc := s.Screen
 
@@ -122,7 +130,16 @@ func setupScreen(s core.Setup, o setupOpts, width, height int) SetupFrame {
 				case strings.HasPrefix(l, "+ "):
 					st = addedLine
 				}
-				say(st, l)
+				if st == 0 {
+					say(st, l)
+					continue
+				}
+				// A diff line that wraps goes on under its own text, past the
+				// sign and the line's indent, so each line of relay.edn reads
+				// as one.
+				for _, r := range hanging(o.text(l), inner) {
+					add(styled(st, r))
+				}
 				continue
 			}
 			say(0, l)
@@ -263,4 +280,34 @@ func scrollBody(body []string, sel, n, scroll int, manual bool) (rows []string, 
 		}
 	}
 	return rows, start, maxStart
+}
+
+// hanging wraps a review's diff line to width, each row after the first
+// indented to where the line's text starts after its sign ("- " or "+ ")
+// and its own leading spaces. A line indented past half the width hangs
+// at the sign instead, so every row keeps room for text.
+func hanging(l string, width int) []string {
+	if Width(l) <= width {
+		return []string{l}
+	}
+	body := l[2:]
+	ind := 2 + len(body) - len(strings.TrimLeft(body, " "))
+	if ind > width/2 {
+		ind = 2
+	}
+	first := wrap(l, width)
+	if len(first) == 0 {
+		return []string{l}
+	}
+	head := first[0]
+	if !strings.HasPrefix(l, head) {
+		return first // wrap reshaped the line: draw it as it wrapped
+	}
+	rest := strings.TrimLeft(strings.TrimPrefix(l, head), " ")
+	out := []string{head}
+	pad := strings.Repeat(" ", ind)
+	for _, r := range wrap(rest, max(width-ind, 1)) {
+		out = append(out, pad+r)
+	}
+	return out
 }
