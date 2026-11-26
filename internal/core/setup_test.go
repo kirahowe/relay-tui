@@ -1,6 +1,8 @@
 package core
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -301,6 +303,55 @@ func TestMultiToggleProperties(t *testing.T) {
 			t.Fatalf("sent %v, ticked %v", got, want)
 		}
 	})
+}
+
+// Tick all ticks every box unless every one is ticked, which it clears;
+// so twice from all ticked is all ticked again, and it never mutates the
+// state it was given.
+func TestMultiToggleAllProperties(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		n := rapid.IntRange(1, 40).Draw(t, "n")
+		sc := SetupScreen{Step: "x", Ask: AskMulti}
+		var defaults []string
+		for i := 0; i < n; i++ {
+			v := fmt.Sprint(i)
+			sc.Options = append(sc.Options, SetupOption{Value: v, Label: v})
+			if rapid.Bool().Draw(t, "default") {
+				defaults = append(defaults, v)
+			}
+		}
+		sc.Defaults = defaults
+		s := loadedSetup(sc)
+		before := append([]bool(nil), s.Ticked...)
+		all := !slices.Contains(before, false)
+		once, fx := ReduceSetup(s, SetupToggleAll{At: t0})
+		if len(fx) != 0 {
+			t.Fatalf("tick all sent %v", fx)
+		}
+		if !slicesEqual(s.Ticked, before) {
+			t.Fatal("tick all changed the state it was given")
+		}
+		for i, v := range once.Ticked {
+			if v == all {
+				t.Fatalf("all ticked %v: box %d is %v after tick all", all, i, v)
+			}
+		}
+		twice, _ := ReduceSetup(once, SetupToggleAll{At: t0})
+		if !all && slices.Contains(twice.Ticked, true) {
+			t.Fatalf("twice from a mix should clear: %v", twice.Ticked)
+		}
+		if all && slices.Contains(twice.Ticked, false) {
+			t.Fatalf("twice from all should tick all again: %v", twice.Ticked)
+		}
+	})
+}
+
+func TestToggleAllDoesNothingOnOtherKinds(t *testing.T) {
+	s := loadedSetup(SetupScreen{Step: "x", Ask: AskChoice, Options: []SetupOption{{"a", "A"}}})
+	s2, fx := ReduceSetup(s, SetupToggleAll{At: t0})
+	if len(fx) != 0 || len(s2.Ticked) != 0 {
+		t.Fatalf("%+v %v", s2, fx)
+	}
 }
 
 func TestToggleDoesNothingOnOtherKinds(t *testing.T) {

@@ -129,6 +129,9 @@ type (
 	// SetupToggle ticks or unticks the highlighted option of a multi
 	// question.
 	SetupToggle struct{ At time.Time }
+	// SetupToggleAll ticks every option of a multi question, or unticks
+	// them all when every one is ticked already.
+	SetupToggleAll struct{ At time.Time }
 	// SetupEnter answers the question with what was typed or highlighted,
 	// or ends the screens when the last one is only a notice.
 	SetupEnter struct{ At time.Time }
@@ -144,6 +147,7 @@ func (e SetupClear) at() time.Time        { return e.At }
 func (e SetupMove) at() time.Time         { return e.At }
 func (e SetupScroll) at() time.Time       { return e.At }
 func (e SetupToggle) at() time.Time       { return e.At }
+func (e SetupToggleAll) at() time.Time    { return e.At }
 func (e SetupEnter) at() time.Time        { return e.At }
 func (e SetupQuit) at() time.Time         { return e.At }
 
@@ -229,6 +233,15 @@ func ReduceSetup(s Setup, e Event) (Setup, []Effect) {
 	case SetupScroll:
 		if s.Loaded {
 			s.Scroll, s.Manual = min(max(e.From+e.Delta, 0), max(e.Max, 0)), true
+		}
+		return s, nil
+	case SetupToggleAll:
+		if s.Loaded && !s.Sending && s.Screen.Ask == AskMulti && len(s.Ticked) > 0 {
+			all := !slices.Contains(s.Ticked, false)
+			s.Ticked = make([]bool, len(s.Ticked))
+			for i := range s.Ticked {
+				s.Ticked[i] = !all
+			}
 		}
 		return s, nil
 	case SetupToggle:
@@ -323,7 +336,7 @@ func SetupHint(s Setup) string {
 	case AskChoice:
 		return "j/k or arrows move · enter or space chooses · ctrl+c quits"
 	case AskMulti:
-		return "j/k or arrows move · space ticks · enter sends the ticked · ctrl+c quits"
+		return "j/k or arrows move · space ticks · a ticks all · enter sends the ticked · ctrl+c quits"
 	}
 	return "enter continues · ctrl+c quits"
 }

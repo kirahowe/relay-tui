@@ -55,6 +55,8 @@ func setupKey(k tea.KeyPressMsg, s core.Setup, now time.Time, f render.SetupFram
 			return core.SetupMove{At: now, Delta: 1}
 		case "space", " ":
 			return core.SetupToggle{At: now}
+		case "a":
+			return core.SetupToggleAll{At: now}
 		}
 	case core.AskSecret, core.AskText:
 		if t := typedText(k); t != "" {

@@ -108,7 +108,7 @@ func SettingsHint(s Setup) string {
 		AskSecret:   "paste or type · enter sends · ctrl+u clears",
 		AskText:     "type · enter sends",
 		AskChoice:   "j/k or arrows move · enter or space chooses",
-		AskMulti:    "j/k or arrows move · space ticks · enter sends the ticked",
+		AskMulti:    "j/k or arrows move · space ticks · a ticks all · enter sends the ticked",
 		AskContinue: "enter continues",
 		AskNone:     "enter closes",
 	}[s.Screen.Ask]
