@@ -2,6 +2,7 @@ package core
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -103,12 +104,23 @@ type (
 	// StartNew is n on the list: a new conversation with the role the
 	// cursor is under.
 	StartNew struct{ At time.Time }
+	// DumpShown is ctrl+x: save the shown thread's whole record.
+	DumpShown struct{ At time.Time }
+	// ThreadDumped is the answer to dumping a thread: the folder relay
+	// wrote it to, or why it could not.
+	ThreadDumped struct {
+		At      time.Time
+		ID, Dir string
+		Err     string
+	}
 )
 
 func (e ThreadsUpdate) at() time.Time  { return e.At }
 func (e ThreadRead) at() time.Time     { return e.At }
 func (e ThreadReopened) at() time.Time { return e.At }
 func (e StartNew) at() time.Time       { return e.At }
+func (e DumpShown) at() time.Time      { return e.At }
+func (e ThreadDumped) at() time.Time   { return e.At }
 
 // Effects for the shell.
 type (
@@ -119,11 +131,15 @@ type (
 	ReadThread struct{ ID string }
 	// ReopenThread asks relay to bring a retired thread back.
 	ReopenThread struct{ ID string }
+	// DumpThread asks relay to save a thread's whole record, raw, in a
+	// folder relay picks (_relay/threads/dump).
+	DumpThread struct{ ID string }
 )
 
 func (RequestThreads) effect() {}
 func (ReadThread) effect()     {}
 func (ReopenThread) effect()   {}
+func (DumpThread) effect()     {}
 
 // RoleSession is the session of a role's conversation that the operator
 // has open, or "" for the role's latest.
@@ -246,6 +262,60 @@ func (h Hub) currentSession(role string) string {
 		}
 	}
 	return ""
+}
+
+// ShownThread is the id of the thread the conversation in focus is, or ""
+// when it is none yet: a read-only view is its thread, and a live
+// conversation is the thread relay lists with its session, which it has
+// from its first turn.
+func (h Hub) ShownThread() string {
+	c := h.Focused()
+	switch {
+	case c == nil:
+		return ""
+	case c.Thread != nil:
+		return c.Thread.ID
+	case c.Session == "":
+		return ""
+	}
+	for _, t := range h.Threads {
+		if t.SessionID == c.Session {
+			return t.ID
+		}
+	}
+	return ""
+}
+
+// dumpShown is ctrl+x: relay saves the shown thread's record, and the
+// status line says where once it has.
+func (r *hubReducer) dumpShown() {
+	h := &r.h
+	id := h.ShownThread()
+	if id == "" {
+		h.Notice = "no thread to save here yet"
+		return
+	}
+	h.Notice = "saving the thread's record…"
+	r.emit(DumpThread{ID: id})
+}
+
+// threadDumped says where relay saved a thread, or why it could not.
+func (r *hubReducer) threadDumped(e ThreadDumped) {
+	if e.Err != "" {
+		r.h.Notice = "could not save the thread: " + oneLineText(e.Err)
+		return
+	}
+	r.h.Notice = "saved to " + dumpShort(oneLineText(e.Dir))
+}
+
+// dumpShort is where a dump went, from relay's _dumps folder on, so the
+// part that names it fits the status line; the README says where _dumps
+// is, and relay dump prints the whole path.
+func dumpShort(dir string) string {
+	if i := strings.LastIndex(dir, "/_dumps/"); i >= 0 {
+		return dir[i+1:]
+	}
+	return dir
 }
 
 // ReadOnly says the conversation in focus is a thread that cannot be

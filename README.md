@@ -273,6 +273,7 @@ Typing:
 | `ctrl+o` | show or hide thinking |
 | `ctrl+c` | stop the turn, clear, or quit |
 | `ctrl+d` | quit, from an empty input |
+| `ctrl+x` | save the thread's raw record, for debugging |
 | `?` | these keys, from an empty input |
 
 Choosing a box:
@@ -343,6 +344,7 @@ In the conversation:
 | `1`, `alt+1` | role 1 (2 for 2, up to 9) |
 | `X` | end this conversation, after asking |
 | `R` | what is ready for you |
+| `ctrl+x` | save the thread's raw record, for debugging |
 | `ctrl+t` | show or hide tool calls |
 | `ctrl+o` | show or hide thinking |
 | `ctrl+c` | stop the turn, or quit |
@@ -910,6 +912,13 @@ says `task: grant search, asked by Steward`, the row of hints begins with
 task. Text from outside in a task is shown as it is everywhere else, with
 its links broken and hidden characters shown as `\u{...}`; so are the
 names. A task that runs is read again as it moves on.
+
+For debugging relay, `ctrl+x` in a thread (in the conversation, or while
+typing to it) asks relay to save the thread's whole record, as `relay dump`
+does: the transcript with thinking and every tool call in full, the log
+events about it and its trace, raw, in a new folder relay picks under its
+`runs/_dumps/`. The status line says where. A conversation has no thread
+until its first turn, so there is nothing to save before then.
 
 A thread with no new turn for 14 days retires. relay decides that, from
 its log and the clock: it leaves the list under the role, which then ends

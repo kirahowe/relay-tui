@@ -493,3 +493,49 @@ func TestToolsShowInATaskViewAsInAConversation(t *testing.T) {
 		t.Fatal("and hides them again")
 	}
 }
+
+func TestCtrlXAsksRelayToSaveTheShownThreadAndSaysWhere(t *testing.T) {
+	open := func(t *testing.T, delta int) Hub {
+		t.Helper()
+		h := threadsHub(t)
+		h, _ = apply(t, h, ListMove{At: t0, Delta: delta}, ListOpen{At: t0})
+		return h
+	}
+	for _, c := range []struct {
+		name  string
+		delta int
+		id    string
+	}{{"a task", 3, "t1"}, {"a live conversation, by its session", 2, "c1"}, {"the latest conversation", 1, "c2"}} {
+		t.Run(c.name, func(t *testing.T) {
+			h, fx := apply(t, open(t, c.delta), DumpShown{At: t0})
+			if got := effectsOf[DumpThread](fx); len(got) != 1 || got[0].ID != c.id {
+				t.Fatalf("dump %v", fx)
+			}
+			if !strings.Contains(h.Notice, "saving") {
+				t.Fatalf("notice %q", h.Notice)
+			}
+			h2, _ := apply(t, h, ThreadDumped{At: t0, ID: c.id, Dir: "/d/runs/_dumps/dev-1-x"})
+			if h2.Notice != "saved to _dumps/dev-1-x" {
+				t.Fatalf("notice %q", h2.Notice)
+			}
+			h2, _ = apply(t, h, ThreadDumped{At: t0, ID: c.id, Err: "There is no thread"})
+			if !strings.HasPrefix(h2.Notice, "could not save the thread: ") {
+				t.Fatalf("notice %q", h2.Notice)
+			}
+		})
+	}
+	t.Run("what relay says is one line (render's said makes it safe to draw)", func(t *testing.T) {
+		h, _ := apply(t, open(t, 3), ThreadDumped{At: t0, ID: "t1", Dir: "/d/x\n/y"})
+		if h.Notice != "saved to /d/x /y" {
+			t.Fatalf("notice %q", h.Notice)
+		}
+	})
+	t.Run("a conversation before its first turn has no thread, and nothing is asked", func(t *testing.T) {
+		h, _ := apply(t, NewHub(""), HubConnected{At: t0},
+			RosterUpdate{At: t0, Roles: []Role{role("dev", "s9")}}, ThreadsUpdate{At: t0})
+		h, fx := apply(t, h, DumpShown{At: t0})
+		if len(effectsOf[DumpThread](fx)) != 0 || h.Notice != "no thread to save here yet" {
+			t.Fatalf("notice %q fx %v", h.Notice, fx)
+		}
+	})
+}

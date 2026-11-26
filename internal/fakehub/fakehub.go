@@ -693,7 +693,7 @@ func (h *Hub) HandleExtensionMethod(ctx context.Context, method string, params j
 		h.mu.Unlock()
 		h.notifyRoster()
 		return map[string]any{}, nil
-	case "_relay/threads", "_relay/threads/read", "_relay/threads/reopen":
+	case "_relay/threads", "_relay/threads/read", "_relay/threads/reopen", "_relay/threads/dump":
 		return h.threadMethod(method, params)
 	}
 	return nil, acp.NewMethodNotFound(method)

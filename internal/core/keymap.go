@@ -67,6 +67,7 @@ const (
 	CmdThinking
 	CmdInterrupt
 	CmdEOF
+	CmdDump // ctrl+x: save the shown thread's whole record, for debugging
 	CmdSend
 	CmdNewline
 	CmdShowPaste // ctrl+r: a paste's placeholder in full
@@ -124,6 +125,11 @@ var commonRows = []KeyRow{
 // the role, in the conversation's input or in the chat under a page.
 const typeHelp = "type a message (in the conversation, or the chat under a page)"
 
+// dumpHelp is ctrl+x's help. It is for debugging relay, so it has no hint
+// along the bottom, and it is bound only in the thread: in the conversation
+// and while typing to it.
+const dumpHelp = "save the thread's raw record, for debugging"
+
 var jumpRow = row(CmdJump, "role 1 (2 for 2, up to 9)", "1", "alt+1")
 
 var keymaps = map[KeyState][]KeyRow{
@@ -139,6 +145,7 @@ var keymaps = map[KeyState][]KeyRow{
 		row(CmdThinking, "show or hide thinking", "ctrl+o"),
 		row(CmdInterrupt, "stop the turn, clear, or quit", "ctrl+c"),
 		row(CmdEOF, "quit, from an empty input", "ctrl+d"),
+		row(CmdDump, dumpHelp, "ctrl+x"),
 		row(CmdHelp, "these keys, from an empty input", "?").Hinted("? keys"),
 	},
 	KeysOuter: append([]KeyRow{
@@ -190,6 +197,7 @@ var keymaps = map[KeyState][]KeyRow{
 		jumpRow,
 		row(CmdEnd, "end this conversation, after asking", "X"),
 		row(CmdReady, "what is ready for you", "R"),
+		row(CmdDump, dumpHelp, "ctrl+x"),
 	}, commonRows...),
 	KeysPage: append([]KeyRow{
 		row(CmdUp, "the control above", "k", "up").Hinted("jk move"),

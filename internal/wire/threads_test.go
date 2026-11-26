@@ -85,3 +85,17 @@ func TestANewConversationAsksForOneOfItsOwn(t *testing.T) {
 		t.Error("the role's own meta asks for its latest")
 	}
 }
+
+func TestADumpAnswerSaysTheFolderOrWhyNot(t *testing.T) {
+	if r := ThreadDumped("9", json.RawMessage(`{"dir": "/d/runs/_dumps/dev-9-x"}`), nil, time.Time{}); r.Dir != "/d/runs/_dumps/dev-9-x" || r.Err != "" || r.ID != "9" {
+		t.Fatalf("%+v", r)
+	}
+	for _, raw := range []string{`{}`, `{"dir": 1}`, `{"dir": ""}`, `[]`} {
+		if r := ThreadDumped("9", json.RawMessage(raw), nil, time.Time{}); r.Err == "" || r.Dir != "" {
+			t.Fatalf("%s: %+v", raw, r)
+		}
+	}
+	if r := ThreadDumped("9", nil, errors.New("There is no thread"), time.Time{}); r.Err == "" {
+		t.Fatalf("%+v", r)
+	}
+}

@@ -65,6 +65,9 @@ type Conn interface {
 	Threads()
 	ReadThread(id string)
 	ReopenThread(id string)
+	// DumpThread asks relay to save a thread's whole record, for
+	// debugging; the answer says where.
+	DumpThread(id string)
 	End(session string)
 	Seen(session string, turn int)
 	// SetupScreen and SetupAnswer are relay's first run: the screen it asks

@@ -564,7 +564,7 @@ func newConv(session, role string) Conv {
 func (r *hubReducer) apply(e Event) {
 	h := &r.h
 	switch e.(type) {
-	case Tick, TerminalReady, Printed, HubConnected, RosterUpdate, ThreadsUpdate, ThreadRead, ThreadReopened, Routed, Attached, Replayed,
+	case Tick, TerminalReady, Printed, HubConnected, RosterUpdate, ThreadsUpdate, ThreadRead, ThreadReopened, ThreadDumped, Routed, Attached, Replayed,
 		ConversationEnded, CardsLoaded, CardsChanged, CardOpDone, AgentExited,
 		ReadyLoaded, ReadyChanged, ReplyDone, UndoDone, ActDone, LinksLoaded, LinksChanged, LinkDone, SettingsScreenLoaded:
 	default:
@@ -596,6 +596,10 @@ func (r *hubReducer) apply(e Event) {
 		r.threads(e)
 	case ThreadRead:
 		r.threadRead(e)
+	case DumpShown:
+		r.dumpShown()
+	case ThreadDumped:
+		r.threadDumped(e)
 	case ThreadReopened:
 		if e.Err != "" {
 			h.Notice = "could not bring it back: " + oneLineText(e.Err)

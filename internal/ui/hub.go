@@ -113,6 +113,8 @@ func (m *Model) hubEffect(f core.Effect) {
 		m.conn.ReadThread(f.ID)
 	case core.ReopenThread:
 		m.conn.ReopenThread(f.ID)
+	case core.DumpThread:
+		m.conn.DumpThread(f.ID)
 	case core.EndConversation:
 		m.conn.End(f.Session)
 	case core.SendSeen:
@@ -274,6 +276,8 @@ func (m *Model) boxKey(st core.KeyState, k tea.KeyPressMsg, now time.Time) core.
 		return core.ShowTools{At: now}
 	case core.CmdThinking:
 		return core.ShowThinking{At: now}
+	case core.CmdDump:
+		return core.DumpShown{At: now}
 	case core.CmdInterrupt:
 		return core.Interrupt{At: now, InputEmpty: true}
 	case core.CmdEOF:
@@ -309,6 +313,8 @@ func (m *Model) pageKey(k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.Cmd
 		return one(core.ShowTools{At: now})
 	case core.CmdThinking:
 		return one(core.ShowThinking{At: now})
+	case core.CmdDump:
+		return one(core.DumpShown{At: now})
 	case core.CmdInterrupt:
 		return one(core.Interrupt{At: now, InputEmpty: true})
 	case core.CmdEOF:
@@ -393,6 +399,8 @@ func (m *Model) typingKey(k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.C
 		return one(core.ShowTools{At: now})
 	case core.CmdThinking:
 		return one(core.ShowThinking{At: now})
+	case core.CmdDump:
+		return one(core.DumpShown{At: now})
 	case core.CmdHelp:
 		if empty {
 			return one(core.ToggleHelp{At: now})

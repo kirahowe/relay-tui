@@ -212,6 +212,22 @@ func (a *Agent) ReopenThread(id string) {
 	})
 }
 
+// dumpTimeout is how long saving a thread's record may take: relay replays
+// its log and copies the run files.
+const dumpTimeout = 120 * time.Second
+
+// DumpThread asks relay to save a thread's whole record and emits
+// ThreadDumped. It does not block, and does not wait behind the other
+// extension calls, nor hold them up.
+func (a *Agent) DumpThread(id string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), dumpTimeout)
+		defer cancel()
+		raw, err := a.proc.Connection.CallExtension(ctx, wire.MethodThreadDump, wire.ThreadParams(id))
+		a.emit(wire.ThreadDumped(id, raw, err, time.Now()))
+	}()
+}
+
 // Prompt sends text and, when the agent answers, emits PromptDone or
 // PromptFailed. It does not block.
 func (a *Agent) Prompt(session, text string) {

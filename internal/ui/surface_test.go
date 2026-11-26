@@ -47,6 +47,7 @@ func (c callConn) AttachNew(string)               {}
 func (c callConn) Threads()                       {}
 func (c callConn) ReadThread(string)              {}
 func (c callConn) ReopenThread(string)            {}
+func (c callConn) DumpThread(string)              {}
 func (c callConn) Resolve(string, string)         {}
 func (c callConn) Cards()                         {}
 func (c callConn) Links()                         {}

@@ -119,3 +119,18 @@ func ThreadReopened(id string, err error, at time.Time) core.ThreadReopened {
 	}
 	return e
 }
+
+// ThreadDumped translates the answer to _relay/threads/dump: the folder
+// relay saved the thread's record to.
+func ThreadDumped(id string, raw json.RawMessage, err error, at time.Time) core.ThreadDumped {
+	if err != nil {
+		return core.ThreadDumped{At: at, ID: id, Err: errText(err)}
+	}
+	var r struct {
+		Dir string `json:"dir"`
+	}
+	if strictjson.Unmarshal(raw, &r) != nil || r.Dir == "" {
+		return core.ThreadDumped{At: at, ID: id, Err: "relay did not say where"}
+	}
+	return core.ThreadDumped{At: at, ID: id, Dir: r.Dir}
+}

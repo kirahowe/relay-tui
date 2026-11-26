@@ -34,6 +34,7 @@ const (
 	MethodThreadsChanged = "_relay/threads/changed"
 	MethodThreadRead     = "_relay/threads/read"
 	MethodThreadReopen   = "_relay/threads/reopen"
+	MethodThreadDump     = "_relay/threads/dump"
 	MethodEnd            = "_relay/conversations/end"
 	MethodReplayed       = "_relay/replayed"
 	MethodSeen           = "_relay/seen"

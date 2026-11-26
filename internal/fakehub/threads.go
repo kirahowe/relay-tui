@@ -111,6 +111,14 @@ func (h *Hub) threadMethod(method string, params json.RawMessage) (any, error) {
 			}
 		}
 		return nil, &acp.RequestError{Code: -32602, Message: fmt.Sprintf("There is no thread %q.", p.Thread)}
+	case "_relay/threads/dump":
+		h.logf("dump-thread %s", p.Thread)
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if !slices.ContainsFunc(h.threads, func(ts *threadState) bool { return ts.ID == p.Thread }) {
+			return nil, &acp.RequestError{Code: -32602, Message: fmt.Sprintf("There is no thread %q.", p.Thread)}
+		}
+		return map[string]any{"dir": "/data/runs/_dumps/thread-" + p.Thread}, nil
 	case "_relay/threads/reopen":
 		h.logf("reopen-thread %s", p.Thread)
 		h.mu.Lock()

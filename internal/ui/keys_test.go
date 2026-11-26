@@ -26,6 +26,7 @@ func (nopConn) AttachNew(string)            {}
 func (nopConn) Threads()                    {}
 func (nopConn) ReadThread(string)           {}
 func (nopConn) ReopenThread(string)         {}
+func (nopConn) DumpThread(string)           {}
 func (nopConn) Ready()                      {}
 func (nopConn) Reply(int64, string)         {}
 func (nopConn) Undo(int64)                  {}
