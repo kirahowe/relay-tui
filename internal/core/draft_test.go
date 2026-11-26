@@ -95,14 +95,14 @@ func (s *draftShell) check(t *rapid.T, step int, e Event) {
 func TestEndingAConversationLeavesItsRolesDraft(t *testing.T) {
 	h, _ := apply(t, NewHub("dev"), HubConnected{At: t0}, RosterUpdate{At: t0, Roles: []Role{role("dev", "s1")}},
 		Attached{At: t0, Role: "dev", Session: "s1"}, KeyPressed{At: t0}, Type{At: t0})
-	h, fx := apply(t, h, Pasted{At: t0, Text: "first"})
+	h, fx := apply(t, h, Pasted{At: t0, Text: longPaste("first")})
 	first, _ := insertText(fx)
 	h = SetDraftText(h, "dev", "see "+first)
 	h, _ = apply(t, h, RosterUpdate{At: t0, Roles: []Role{role("dev", "")}}) // ended elsewhere
 	if h.ConvOf("dev") != nil {
 		t.Fatal("the conversation is still there")
 	}
-	h, fx = apply(t, h, Pasted{At: t0, Text: "second"})
+	h, fx = apply(t, h, Pasted{At: t0, Text: longPaste("second")})
 	second, _ := insertText(fx)
 	if second == first {
 		t.Fatalf("the number was used again: %q", second)
@@ -119,7 +119,7 @@ func TestEndingAConversationLeavesItsRolesDraft(t *testing.T) {
 			}
 		}
 	}
-	if fmt.Sprint(sent) != "[see first second]" {
+	if fmt.Sprint(sent) != "[see first\nline 2\nline 3\nline 4 second\nline 2\nline 3\nline 4]" {
 		t.Fatalf("sent %q", sent)
 	}
 }
@@ -139,7 +139,7 @@ func TestADraftsPastesSurviveItsConversations(t *testing.T) {
 			var e Event
 			switch rapid.IntRange(0, 12).Draw(t, "what") {
 			case 0, 1:
-				e = Pasted{At: at, Text: fmt.Sprint("payload ", step)}
+				e = Pasted{At: at, Text: longPaste(fmt.Sprint("payload ", step))}
 			case 2: // typing between placeholders
 				if focus != "" {
 					s.h = SetDraftText(s.h, focus, s.text(focus)+" words ")

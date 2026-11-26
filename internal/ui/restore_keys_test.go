@@ -229,19 +229,19 @@ func TestTypingBeforeTheHubIsKnownIsReplayed(t *testing.T) {
 	m := update(New(nopConn{}).Open("mail").Restore(saved, ""), tea.WindowSizeMsg{Width: 120, Height: 30})
 	m = update(m, letter('i')) // typing starts on i
 	m = typeText(m, "new ")
-	m = update(m, tea.PasteMsg{Content: "my own words"})
+	m = update(m, tea.PasteMsg{Content: longPaste("my own words")})
 	if m.input.Value() != "" || len(m.held) != 6 {
 		t.Fatalf("handled before the agent answered: input %q held %d", m.input.Value(), len(m.held))
 	}
 	m = update(m, ev(core.HubConnected{At: now}))
 	m = typeText(m, " more")
 	m = update(m, ev(core.RosterUpdate{At: now, Roles: roles}))
-	want := "old draftnew [pasted 1 line #1] more"
+	want := "old draftnew [pasted 4 lines #1] more"
 	if m.hub.Focus != "mail" || m.input.Value() != want {
 		t.Fatalf("focus %q input %q, want %q", m.hub.Focus, m.input.Value(), want)
 	}
 	ps := pastesOf(m, "mail")
-	if len(ps) != 1 || ps[0].Text != "my own words" {
+	if len(ps) != 1 || ps[0].Text != longPaste("my own words") {
 		t.Fatalf("pastes %+v", ps)
 	}
 
@@ -251,7 +251,7 @@ func TestTypingBeforeTheHubIsKnownIsReplayed(t *testing.T) {
 	// type. Nothing is saved for no role.
 	m = update(New(nopConn{}), tea.WindowSizeMsg{Width: 120, Height: 30})
 	m = typeText(m, "for whoever ")
-	m = update(m, tea.PasteMsg{Content: "an email"})
+	m = update(m, tea.PasteMsg{Content: longPaste("an email")})
 	m = update(m, ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: roles}))
 	if len(drafts(m)) != 0 || m.hub.Notice != core.UnboundNote || m.hub.Focus != "" {
 		t.Fatalf("drafts %q notice %q focus %q", drafts(m), m.hub.Notice, m.hub.Focus)
@@ -271,16 +271,16 @@ func TestTypingBeforeTheHubIsKnownIsReplayed(t *testing.T) {
 func TestAPasteBeforeTheAttachSurvivesAReplayThatCameFirst(t *testing.T) {
 	now := time.Now()
 	m := update(New(nopConn{}).Open("dev"), tea.WindowSizeMsg{Width: 120, Height: 30}, letter('i'),
-		tea.PasteMsg{Content: "an email"}, ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: restoreRoles}))
+		tea.PasteMsg{Content: longPaste("an email")}, ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: restoreRoles}))
 	tok := m.input.Value()
 	m = update(m, ev(core.Routed{Session: "s1", Event: core.TextChunk{At: now, Text: "earlier"}}),
 		ev(core.Attached{At: now, Role: "dev", Session: "s1"}))
 	if len(m.hub.Convs) != 1 {
 		t.Fatalf("convs %+v", m.hub.Convs)
 	}
-	m = update(m, tea.PasteMsg{Content: "another"})
+	m = update(m, tea.PasteMsg{Content: longPaste("another")})
 	ps := pastesOf(m, "dev")
-	if len(ps) != 2 || ps[0].Text != "an email" || ps[1].ID != 2 || m.input.Value() != tok+"[pasted 1 line #2]" {
+	if len(ps) != 2 || ps[0].Text != longPaste("an email") || ps[1].ID != 2 || m.input.Value() != tok+"[pasted 4 lines #2]" {
 		t.Fatalf("pastes %+v input %q", ps, m.input.Value())
 	}
 }
@@ -340,55 +340,5 @@ func TestALiveXRightAfterTheScreenAppearsDoesNotPressAHeldFocus(t *testing.T) {
 	clock = clock.Add(core.ArmDelay)
 	if m = update(m, letter(' ')); len(calls) != 1 || calls[0].option != "press" {
 		t.Fatalf("a live x once armed: %+v", calls)
-	}
-}
-
-// Pasting the same text again opens its placeholder in the input box:
-// the text takes its place, editable, with the cursor just after it, so
-// typing goes on from there.
-func TestPasteAgainShowsItInTheBox(t *testing.T) {
-	now := time.Now()
-	m := update(New(nopConn{}).Open("dev"), tea.WindowSizeMsg{Width: 120, Height: 30}, letter('i'),
-		ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: restoreRoles}),
-		ev(core.Attached{At: now, Role: "dev", Session: "s1"}))
-	m = typeText(m, "read ")
-	m = update(m, tea.PasteMsg{Content: "one\ntwo\nthree"})
-	m = typeText(m, " and ")
-	m = update(m, tea.PasteMsg{Content: "four"})
-	m = typeText(m, " now")
-	if got := m.input.Value(); got != "read [pasted 3 lines #1] and [pasted 1 line #2] now" {
-		t.Fatalf("input %q", got)
-	}
-	m = update(m, tea.PasteMsg{Content: "one\ntwo\nthree"})
-	if got := m.input.Value(); got != "read one\ntwo\nthree and [pasted 1 line #2] now" {
-		t.Fatalf("input %q", got)
-	}
-	if m.hub.Notice != core.PasteShownNote {
-		t.Fatalf("notice %q", m.hub.Notice)
-	}
-	m = typeText(m, "!")
-	if got := m.input.Value(); got != "read one\ntwo\nthree! and [pasted 1 line #2] now" {
-		t.Fatalf("typing after the shown paste went to %q", got)
-	}
-	if ps := pastesOf(m, "dev"); len(ps) != 1 || ps[0].Text != "four" {
-		t.Fatalf("pastes %+v", ps)
-	}
-}
-
-// The cursor lands after the shown paste when the lines before it wrap
-// in the box.
-func TestPasteAgainCursorPastWrappedLines(t *testing.T) {
-	now := time.Now()
-	m := update(New(nopConn{}).Open("dev"), tea.WindowSizeMsg{Width: 80, Height: 24}, letter('i'),
-		ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: restoreRoles}),
-		ev(core.Attached{At: now, Role: "dev", Session: "s1"}))
-	long := strings.Repeat("word ", 60)
-	m = typeText(m, long)
-	m = update(m, tea.PasteMsg{Content: "a\nb"})
-	m = typeText(m, " tail")
-	m = update(m, tea.PasteMsg{Content: "a\nb"})
-	m = typeText(m, "!")
-	if got, want := m.input.Value(), long+"a\nb! tail"; got != want {
-		t.Fatalf("input %q, want %q", got, want)
 	}
 }

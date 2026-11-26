@@ -807,7 +807,7 @@ func sentTexts(fx []Effect) []string {
 // draft, so it sends as typed once a conversation opens.
 func TestHubAttachFailureKeepsThePastes(t *testing.T) {
 	h, _ := apply(t, NewHub("dev"), HubConnected{At: t0}, Type{At: t0})
-	h, fx := apply(t, h, Pasted{At: t0, Text: "an email"})
+	h, fx := apply(t, h, Pasted{At: t0, Text: longPaste("an email")})
 	tok, _ := insertText(fx)
 	// The shell sends a key press ahead of each key, so the submit is one
 	// the operator made by typing.
@@ -817,7 +817,7 @@ func TestHubAttachFailureKeepsThePastes(t *testing.T) {
 		t.Fatalf("restore %v", fx)
 	}
 	_, fx = apply(t, h, StartConversation{At: t0}, Attached{At: t0, Role: "dev", Session: "s2"}, Submit{At: t0, Text: "read " + tok})
-	if got := sentTexts(fx); len(got) != 1 || got[0] != "read an email" {
+	if got := sentTexts(fx); len(got) != 1 || got[0] != longPaste("read an email") {
 		t.Fatalf("sent %q", got)
 	}
 }
@@ -845,7 +845,7 @@ func TestHubCtrlCStopsOnlyTheFocusedTurn(t *testing.T) {
 // comes to be.
 func TestHubPastesBeforeAConversationGoOutWithIt(t *testing.T) {
 	h, _ := apply(t, NewHub(""), HubConnected{At: t0}, RosterUpdate{At: t0, Roles: []Role{role("dev", "")}}, FocusIndex{At: t0, Index: 0}, Type{At: t0})
-	h, fx := apply(t, h, Pasted{At: t0, Text: "an email"})
+	h, fx := apply(t, h, Pasted{At: t0, Text: longPaste("an email")})
 	tok, _ := insertText(fx)
 	// The roster: another device opens the conversation.
 	h, fx = apply(t, h, RosterUpdate{At: t0, Roles: []Role{role("dev", "s7")}})
@@ -854,7 +854,7 @@ func TestHubPastesBeforeAConversationGoOutWithIt(t *testing.T) {
 	}
 	h, _ = apply(t, h, Attached{At: t0, Role: "dev", Session: "s7"})
 	_, fx = apply(t, h, Submit{At: t0, Text: "read " + tok})
-	if got := sentTexts(fx); len(got) != 1 || got[0] != "read an email" {
+	if got := sentTexts(fx); len(got) != 1 || got[0] != longPaste("read an email") {
 		t.Fatalf("the paste was lost: %q", got)
 	}
 }
@@ -926,7 +926,7 @@ func TestHubPastesSurviveAnyAttachOrder(t *testing.T) {
 
 func TestHubPastesWorkInAConversation(t *testing.T) {
 	h := loadedHub(t)
-	h, fx := apply(t, h, Pasted{At: t0, Text: "an email\nwith lines"})
+	h, fx := apply(t, h, Pasted{At: t0, Text: longPaste("an email\nwith lines")})
 	var ins []InsertInput
 	for _, f := range fx {
 		if i, ok := f.(InsertInput); ok {
@@ -938,11 +938,11 @@ func TestHubPastesWorkInAConversation(t *testing.T) {
 	}
 	// It goes out as the text itself.
 	_, fx = apply(t, h, Submit{At: t0, Text: ins[0].Text})
-	if got := sentTexts(fx); len(got) != 1 || got[0] != "an email\nwith lines" {
+	if got := sentTexts(fx); len(got) != 1 || got[0] != longPaste("an email\nwith lines") {
 		t.Fatalf("%q", got)
 	}
 	// Under the help, nothing goes in.
-	_, fx = apply(t, loadedHub(t), ToggleHelp{At: t0}, Pasted{At: t0, Text: "x"})
+	_, fx = apply(t, loadedHub(t), ToggleHelp{At: t0}, Pasted{At: t0, Text: longPaste("x")})
 	for _, f := range fx {
 		if _, ok := f.(InsertInput); ok {
 			t.Fatal("pasted under the help")
@@ -984,48 +984,5 @@ func TestHubQuitAnswersNothing(t *testing.T) {
 		if fs, ok := f.(ForSession); ok {
 			t.Fatalf("quitting sent %v", fs)
 		}
-	}
-}
-
-// Pasting the same text again while its placeholder is in the input shows
-// the paste in full: the shell puts the text in the placeholder's place,
-// the paste is no longer held, and the status line says so. A different
-// text, or the same text once its placeholder is gone, is a new paste.
-func TestHubPasteAgainShowsIt(t *testing.T) {
-	h := loadedHub(t)
-	h, fx := apply(t, h, KeyPressed{At: t0}, Pasted{At: t0, Text: "an email\r\nwith lines"})
-	tok, _ := insertText(fx)
-	if h.Notice != PasteAgainNote {
-		t.Fatalf("notice %q", h.Notice)
-	}
-	h = SetDraftText(h, "dev", "read "+tok+" please")
-	h, fx = apply(t, h, KeyPressed{At: t0}, Pasted{At: t0, Text: "an email\nwith lines"})
-	want := ShowPaste{Role: "dev", Token: tok, Text: "an email\nwith lines"}
-	if got := effectsOf[ShowPaste](fx); len(got) != 1 || got[0] != want || len(effectsOf[InsertInput](fx)) != 0 {
-		t.Fatalf("effects %v", fx)
-	}
-	if len(h.DraftOf("dev").Pastes) != 0 || h.Notice != PasteShownNote {
-		t.Fatalf("pastes %+v notice %q", h.DraftOf("dev").Pastes, h.Notice)
-	}
-	// The shell writes the text back; it sends as typed.
-	h = SetDraftText(h, "dev", "read an email\nwith lines please")
-	_, fx = apply(t, h, Submit{At: t0, Text: "read an email\nwith lines please"})
-	if got := sentTexts(fx); len(got) != 1 || got[0] != "read an email\nwith lines please" {
-		t.Fatalf("sent %q", got)
-	}
-
-	// The placeholder deleted: the same text is a new paste.
-	h = loadedHub(t)
-	h, _ = apply(t, h, Pasted{At: t0, Text: "x"})
-	h = SetDraftText(h, "dev", "")
-	h, fx = apply(t, h, Pasted{At: t0, Text: "x"})
-	if tok, ok := insertText(fx); !ok || tok != "[pasted 1 line #2]" || len(effectsOf[ShowPaste](fx)) != 0 {
-		t.Fatalf("effects %v", fx)
-	}
-	// Another text beside a held one: a new paste too.
-	h = SetDraftText(h, "dev", "[pasted 1 line #2]")
-	_, fx = apply(t, h, Pasted{At: t0, Text: "y"})
-	if tok, ok := insertText(fx); !ok || tok != "[pasted 1 line #3]" {
-		t.Fatalf("effects %v", fx)
 	}
 }

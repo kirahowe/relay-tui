@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
@@ -460,6 +461,19 @@ func (m *Model) showPaste(token, text string) {
 		m.input.CursorDown()
 	}
 	m.input.SetCursorColumn(col)
+}
+
+// inputCursor is where the cursor is in the input box's text, in runes
+// from the start.
+func (m Model) inputCursor() int {
+	n := 0
+	for i, line := range strings.Split(m.input.Value(), "\n") {
+		if i == m.input.Line() {
+			return n + min(m.input.Column(), utf8.RuneCountInString(line))
+		}
+		n += utf8.RuneCountInString(line) + 1
+	}
+	return n
 }
 
 // ahead is text put back ahead of what has been typed since.

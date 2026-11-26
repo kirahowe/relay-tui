@@ -5,15 +5,17 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // A pasted block of text is the operator's own: what Kira pastes is hers,
-// and relay cleans it on arrival. It is not typed into the prompt, though.
-// It is held, the input shows a placeholder so a long paste does not fill
-// the box, and on send the placeholder is replaced by the text itself.
-// Delete the placeholder and the paste is not sent. Paste the same text
-// again while its placeholder is in the input and the placeholder opens
-// up: the text itself takes its place, to read and edit like typed text.
+// and relay cleans it on arrival. A short paste is typed into the prompt
+// as it is. A longer one is held, the input shows a placeholder so it
+// does not fill the box, and on send the placeholder is replaced by the
+// text itself. Delete the placeholder and the paste is not sent. Paste
+// the same text again while its placeholder is in the input, or press
+// ctrl+r by it, and the placeholder opens up: the text itself takes its
+// place, to read and edit like typed text.
 
 // Paste is a block of pasted text held until its placeholder is sent.
 type Paste struct {
@@ -41,6 +43,14 @@ func NormalizeLineBreaks(text string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 }
 
+// A paste of at most shortPasteLines lines and shortPasteChars characters
+// is short: it is typed in, not held.
+const shortPasteLines, shortPasteChars = 3, 800
+
+func shortPaste(text string) bool {
+	return pasteLines(text) <= shortPasteLines && utf8.RuneCountInString(text) <= shortPasteChars
+}
+
 func pasteLines(text string) int {
 	text = strings.TrimRight(NormalizeLineBreaks(text), "\n")
 	return strings.Count(text, "\n") + 1
@@ -53,9 +63,16 @@ type (
 		At   time.Time
 		Text string
 	}
+	// RevealPaste is ctrl+r in the input: show a paste in full. Cursor is
+	// where the cursor is in the input's text, in runes from the start.
+	RevealPaste struct {
+		At     time.Time
+		Cursor int
+	}
 )
 
-func (e Pasted) at() time.Time { return e.At }
+func (e Pasted) at() time.Time      { return e.At }
+func (e RevealPaste) at() time.Time { return e.At }
 
 // InsertInput asks the shell to insert text at the cursor of Role's
 // input ("" against a single agent).
@@ -72,7 +89,11 @@ func (ShowPaste) effect() {}
 
 // PasteAgainNote is what the status line says when text is pasted: how
 // to see it.
-const PasteAgainNote = "paste it again to show it in full"
+const PasteAgainNote = "ctrl+r, or paste it again, shows it in full"
+
+// NoPasteNote is what the status line says for ctrl+r with no paste held
+// in the input.
+const NoPasteNote = "no paste to show: ctrl+r shows a [pasted …] placeholder in full"
 
 // PasteShownNote is what the status line says when a paste is shown.
 const PasteShownNote = "the paste is shown in full"
@@ -101,19 +122,69 @@ func (d *Draft) paste(text string) Paste {
 
 // pasted is what a paste into the draft does: when the draft holds a
 // paste of the same text whose placeholder is still in the input, that
-// paste is shown in full and is no longer held (the shell puts its text
-// in the input, which syncs back as the draft's text); otherwise the text is held as a new paste. role is the input's
-// role ("" against a single agent). The note says which, for the status
-// line.
+// paste is shown in full; a short paste is typed in as it is; otherwise
+// the text is held as a new paste. role is the input's role ("" against
+// a single agent). The note is for the status line.
 func (d *Draft) pasted(role, text string) (f Effect, note string) {
 	text = NormalizeLineBreaks(text)
 	for _, p := range d.Pastes {
 		if p.Text == text && strings.Contains(d.Text, p.Token()) {
-			d.Pastes = slices.DeleteFunc(slices.Clone(d.Pastes), func(q Paste) bool { return q.ID == p.ID })
-			return ShowPaste{Role: role, Token: p.Token(), Text: p.Text}, PasteShownNote
+			return d.show(role, p), PasteShownNote
 		}
 	}
+	if shortPaste(text) {
+		return InsertInput{Role: role, Text: text}, ""
+	}
 	return InsertInput{Role: role, Text: d.paste(text).Token()}, PasteAgainNote
+}
+
+// reveal is ctrl+r in the draft's input with the cursor at cursor: the
+// paste pasteAt picks is shown in full.
+func (d *Draft) reveal(role string, cursor int) (f Effect, note string) {
+	p, ok := pasteAt(d.Pastes, d.Text, cursor)
+	if !ok {
+		return nil, NoPasteNote
+	}
+	return d.show(role, p), PasteShownNote
+}
+
+// show is p shown in full: no longer held, since the shell puts its text
+// in the input, which syncs back as the draft's text.
+func (d *Draft) show(role string, p Paste) Effect {
+	d.Pastes = slices.DeleteFunc(slices.Clone(d.Pastes), func(q Paste) bool { return q.ID == p.ID })
+	return ShowPaste{Role: role, Token: p.Token(), Text: p.Text}
+}
+
+// pasteAt is the paste ctrl+r shows, with the cursor cursor runes into
+// text: the one whose placeholder the cursor is in or just after, else
+// the nearest before the cursor, else the first after it. A placeholder
+// counts where it first appears in text, as ShowPaste replaces it there.
+func pasteAt(ps []Paste, text string, cursor int) (Paste, bool) {
+	var best Paste
+	found := false
+	bestStart, bestEnd := 0, 0
+	for _, p := range ps {
+		i := strings.Index(text, p.Token())
+		if i < 0 {
+			continue
+		}
+		start := utf8.RuneCountInString(text[:i])
+		end := start + utf8.RuneCountInString(p.Token())
+		if start <= cursor && cursor <= end {
+			return p, true
+		}
+		better := !found
+		switch {
+		case found && end < cursor:
+			better = bestEnd > cursor || end > bestEnd // before the cursor, and nearer
+		case found:
+			better = bestEnd > cursor && start < bestStart // after it, and first
+		}
+		if better {
+			best, bestStart, bestEnd, found = p, start, end, true
+		}
+	}
+	return best, found
 }
 
 // take removes from the draft, and gives back, the pastes text names: a

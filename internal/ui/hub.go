@@ -377,6 +377,8 @@ func (m *Model) typingKey(k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.C
 	case core.CmdNewline:
 		m.input.InsertString("\n")
 		return nil, nil
+	case core.CmdShowPaste:
+		return one(core.RevealPaste{At: now, Cursor: m.inputCursor()})
 	case core.CmdInterrupt:
 		c := m.hub.ConvOf(m.hub.ChatRole())
 		if (c == nil || c.State.Phase == core.Idle) && !empty {

@@ -172,7 +172,7 @@ func (s Surface) takes(e Event) bool {
 		return k == SurfaceConversation
 	case SetupKey:
 		return k == SurfaceSettings
-	case Submit, Pasted, StartConversation, StopTyping:
+	case Submit, Pasted, RevealPaste, StartConversation, StopTyping:
 		return k == SurfaceInput
 	case PaneKey:
 		// The archive question answers y, and cancels on any other key.

@@ -48,7 +48,7 @@ func TestPasteIsSentAsPlainText(t *testing.T) {
 			case 0, 1:
 				n++
 				secret := fmt.Sprintf("<<S%d>>", n)
-				body := secret + strings.Repeat("\nmore text", rapid.IntRange(0, 3).Draw(t, "lines"))
+				body := secret + strings.Repeat("\nmore text", rapid.IntRange(3, 6).Draw(t, "lines"))
 				before := input
 				apply(Pasted{At: t0, Text: body})
 				tok := strings.TrimPrefix(input, before)
@@ -125,12 +125,12 @@ func TestResolveDoesNotExpandPastedPlaceholders(t *testing.T) {
 func TestPasteSurvivesQueue(t *testing.T) {
 	s := idleState()
 	s, _ = feedS(s, Submit{At: t0, Text: "first"})
-	s, fx := feedS(s, Pasted{At: t0, Text: "SECRET"})
+	s, fx := feedS(s, Pasted{At: t0, Text: longPaste("SECRET")})
 	tok := fx[0].(InsertInput).Text
 	s, _ = feedS(s, Submit{At: t0, Text: "second " + tok})
 	_, fx = feedS(s, PromptDone{At: t0, Stop: EndTurn})
 	ps := prompts(fx)
-	if len(ps) != 1 || ps[0].Text != "second SECRET" {
+	if len(ps) != 1 || ps[0].Text != "second "+longPaste("SECRET") {
 		t.Fatalf("prompt %+v", ps)
 	}
 	// Failure: the text returns to the input, and the paste is still held.
@@ -144,11 +144,11 @@ func TestPasteSurvivesQueue(t *testing.T) {
 // keys and the paste lands.
 func TestPasteOnlyWhileTyping(t *testing.T) {
 	x := idleState()
-	if typed, fx := feedS(x, Pasted{At: t0, Text: "x"}); len(fx) != 1 || len(typed.Draft.Pastes) != 1 {
+	if typed, fx := feedS(x, Pasted{At: t0, Text: longPaste("x")}); len(fx) != 1 || len(typed.Draft.Pastes) != 1 {
 		t.Fatalf("typing: the paste did not land: %+v", fx)
 	}
 	x, _ = feedS(x, StopTyping{At: t0})
-	if s2, fx := feedS(x, Pasted{At: t0, Text: "x"}); len(fx) != 0 || len(s2.Draft.Pastes) != 0 {
+	if s2, fx := feedS(x, Pasted{At: t0, Text: longPaste("x")}); len(fx) != 0 || len(s2.Draft.Pastes) != 0 {
 		t.Fatalf("moving: a paste got through: %+v", fx)
 	}
 }
@@ -157,7 +157,7 @@ func TestPasteOnlyWhileTyping(t *testing.T) {
 // and the text sent are the same for all three.
 func TestPasteLineBreaksAreAlike(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		lines := rapid.SliceOfN(rapid.StringMatching(`[a-z]{1,6}`), 1, 6).Draw(t, "lines")
+		lines := rapid.SliceOfN(rapid.StringMatching(`[a-z]{1,6}`), 4, 8).Draw(t, "lines")
 		var out []string
 		for _, br := range []string{"\n", "\r", "\r\n"} {
 			s := idleState()
@@ -174,13 +174,13 @@ func TestPasteLineBreaksAreAlike(t *testing.T) {
 	})
 }
 
-func TestCRPasteSaysThreeLines(t *testing.T) {
+func TestCRPasteSaysFourLines(t *testing.T) {
 	s := idleState()
-	s, fx := feedS(s, Pasted{At: t0, Text: "one\rtwo\rthree"})
-	if got := fx[0].(InsertInput).Text; got != "[pasted 3 lines #1]" {
+	s, fx := feedS(s, Pasted{At: t0, Text: "one\rtwo\rthree\rfour"})
+	if got := fx[0].(InsertInput).Text; got != "[pasted 4 lines #1]" {
 		t.Fatal(got)
 	}
-	if r := resolve("x "+s.Draft.Pastes[0].Token(), s.Draft.Pastes); r != "x one\ntwo\nthree" {
+	if r := resolve("x "+s.Draft.Pastes[0].Token(), s.Draft.Pastes); r != "x one\ntwo\nthree\nfour" {
 		t.Fatalf("%q", r)
 	}
 }

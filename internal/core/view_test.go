@@ -30,9 +30,9 @@ func leftHub(t *testing.T) (Hub, map[string]string) {
 	h, _ := apply(t, NewHub(""), HubConnected{At: t0}, RosterUpdate{At: t0, Roles: viewRoster()},
 		viewBoard(),
 		FocusIndex{At: t0, Index: 0}, Type{At: t0}, Attached{At: t0, Role: "dev", Session: "s1"},
-		Pasted{At: t0, Text: "dev paste"},
+		Pasted{At: t0, Text: longPaste("dev paste")},
 		FocusIndex{At: t0, Index: 1},
-		Pasted{At: t0, Text: "an email\nfrom outside"}, Pasted{At: t0, Text: "my own notes"})
+		Pasted{At: t0, Text: longPaste("an email\nfrom outside")}, Pasted{At: t0, Text: longPaste("my own notes")})
 	b := h.DraftOf("mail")
 	h = openPage(t, h, "board")
 	h, _ = apply(t, h, PaneKey{At: t0, Action: PaneDown}, PaneKey{At: t0, Action: PaneEnter},
@@ -416,7 +416,7 @@ func TestRestoreHubRenumbersSavedPastes(t *testing.T) {
 	left, drafts := leftHub(t)
 	v := saveHub(left, drafts)
 	v.Hub = nil
-	h, _ := apply(t, RestoreHub(NewHub("mail"), v), HubConnected{At: t0}, Type{At: t0}, Pasted{At: t0, Text: "new"})
+	h, _ := apply(t, RestoreHub(NewHub("mail"), v), HubConnected{At: t0}, Type{At: t0}, Pasted{At: t0, Text: longPaste("new")})
 	h, fx := apply(t, h, RosterUpdate{At: t0, Roles: viewRoster()})
 	got := restoredDrafts(fx)
 	saved := left.DraftOf("mail").Pastes // #1, #2
@@ -425,14 +425,14 @@ func TestRestoreHubRenumbersSavedPastes(t *testing.T) {
 		t.Fatalf("mail %q want %q notice %q", got["mail"], want, h.Notice)
 	}
 	d := h.DraftOf("mail")
-	if !reflect.DeepEqual(d.Pastes, append([]Paste{{ID: 1, Text: "new"}}, moved...)) || d.NextPaste != 3 {
+	if !reflect.DeepEqual(d.Pastes, append([]Paste{{ID: 1, Text: longPaste("new")}}, moved...)) || d.NextPaste != 3 {
 		t.Fatalf("mail %+v", d)
 	}
 }
 
 func TestRestoreSingle(t *testing.T) {
 	x, _ := feedS(Single{}, Connected{At: t0}, viewBoard(),
-		Pasted{At: t0, Text: "outside"}, PaneKey{At: t0, Action: PaneToggle}, PaneKey{At: t0, Action: PaneEnter})
+		Pasted{At: t0, Text: longPaste("outside")}, PaneKey{At: t0, Action: PaneToggle}, PaneKey{At: t0, Action: PaneEnter})
 	draft := "read " + x.Draft.Pastes[0].Token()
 	v := saveSingle(x, draft)
 	if v.Hub != nil || !v.PaneFocus || v.Card != 10 || !v.Detail || len(v.Drafts) != 1 || len(v.Drafts[0].Pastes) != 1 {
@@ -455,7 +455,7 @@ func TestRestoreSingle(t *testing.T) {
 	}
 	// The restored draft sends its paste as it was.
 	_, fx = feedS(y, Type{At: t0}, Submit{At: t0, Text: draft})
-	if p := effectsOf[SendPrompt](fx); len(p) != 1 || p[0].Text != "read outside" {
+	if p := effectsOf[SendPrompt](fx); len(p) != 1 || p[0].Text != "read "+longPaste("outside") {
 		t.Fatalf("sent %v", fx)
 	}
 }
@@ -492,7 +492,7 @@ func TestSaveKeepsADraftTypedBeforeTheRestore(t *testing.T) {
 	v := saveHub(left, drafts)
 	v.Hub = nil
 	saved := left.DraftOf("mail").Pastes
-	h, _ := apply(t, RestoreHub(NewHub("mail"), v), HubConnected{At: t0}, Type{At: t0}, Pasted{At: t0, Text: "new"})
+	h, _ := apply(t, RestoreHub(NewHub("mail"), v), HubConnected{At: t0}, Type{At: t0}, Pasted{At: t0, Text: longPaste("new")})
 	newer := h.DraftOf("mail").Pastes[0]
 	got := saveHub(h, map[string]string{"mail": "n " + newer.Token()})
 	i := slices.IndexFunc(got.Drafts, func(d Draft) bool { return d.Role == "mail" })

@@ -437,8 +437,8 @@ func TestHubAnOlderRelaysRequestsAreRefusedWithoutAWord(t *testing.T) {
 func TestHubPasteBecomesAPlaceholder(t *testing.T) {
 	h := startHub(t, threeRoles(), 100, 24, "dev")
 	h.waitScreen("dev", contains("hello from dev"))
-	h.keys("\x1b[200~line one\nline two\x1b[201~")
-	s := h.waitScreen("the placeholder", contains("[pasted 2 lines #1]"))
+	h.keys("\x1b[200~line one\nline two\nline three\nline four\x1b[201~")
+	s := h.waitScreen("the placeholder", contains("[pasted 4 lines #1]"))
 	if strings.Contains(s, "trusted") {
 		t.Errorf("the placeholder speaks of trust:\n%s", s)
 	}

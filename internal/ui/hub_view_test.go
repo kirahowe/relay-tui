@@ -110,10 +110,10 @@ func TestHubSavedViewComesBack(t *testing.T) {
 	r.keys("i")
 	r.waitScreen("typing", contains("TYPING"))
 	r.keys("draft for news ")
-	r.keys(bracketed("an email from outside"))
+	r.keys(bracketed(longPaste("an email from outside")))
 	r.keys(" and ")
-	r.keys(bracketed("my own words"))
-	r.waitScreen("two placeholders", contains("[pasted 1 line #2]"))
+	r.keys(bracketed(longPaste("my own words")))
+	r.waitScreen("two placeholders", contains("[pasted 4 lines #2]"))
 	r.escape()
 	r.keys("\x1b")      // out of the conversation
 	r.keys("hj\r\r\rj") // the pages box, in, open the board, open Trip prep, its first item
@@ -134,7 +134,7 @@ func TestHubSavedViewComesBack(t *testing.T) {
 	r.keys("3") // News takes the main area back, with its draft
 	r.waitScreen("news", contains("No conversation with News"))
 	s := r.screen()
-	for _, want := range []string{"draft for news", "[pasted 1 line #1]", "[pasted 1 line #2]"} {
+	for _, want := range []string{"draft for news", "[pasted 4 lines #1]", "[pasted 4 lines #2]"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("%q not on screen:\n%s", want, s)
 		}
@@ -149,8 +149,8 @@ func TestHubSavedViewComesBack(t *testing.T) {
 	}
 	// A paste made now takes the next number.
 	r.waitScreen("the reply", contains("draft for news"))
-	r.keys(bracketed("third"))
-	r.waitScreen("the next number", contains("[pasted 1 line #3]"))
+	r.keys(bracketed(longPaste("third")))
+	r.waitScreen("the next number", contains("[pasted 4 lines #3]"))
 }
 
 // A role removed between runs: its focus falls back to the list, the

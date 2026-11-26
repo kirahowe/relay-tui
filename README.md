@@ -264,6 +264,7 @@ Typing:
 |---|---|
 | `enter` | send |
 | `shift+enter`, `ctrl+enter`, `alt+enter`, `ctrl+j` | a new line |
+| `ctrl+r` | show the paste by the cursor in full |
 | `esc` | stop typing; what you typed stays |
 | `alt+1` | role 1 (alt+2 for 2, up to 9), still typing |
 | `shift+up`, `pgup` | scroll the conversation |
@@ -1013,21 +1014,23 @@ y, and no queued message is saved.
 
 ## Pasting
 
-What you paste is yours. relay-tui does not type a paste into the prompt,
-though, so a long one does not fill the box. A bracketed paste is held,
-and the input shows a placeholder such as `[pasted 42 lines #1]`, even
-for a single line. When you send, each placeholder still in the prompt is
+What you paste is yours. A short paste, of three lines and 800
+characters at most, goes into the prompt as if you had typed it. A longer
+one would fill the box, so relay-tui holds it, and the input shows a
+placeholder such as `[pasted 42 lines #1]`. When you send, each placeholder still in the prompt is
 replaced by the pasted text, in one pass (pasted text that happens to
 spell another placeholder is not expanded again). The prompt is plain
 text: no resource block, no label, no note in the transcript. Delete a
 placeholder from the input and that paste is not sent.
 
-To see what is behind a placeholder, paste the same text again. The
-placeholder turns into the text itself, which you can then read and edit
-like anything you typed, and the cursor goes just after it. After each
-paste the status line says `paste it again to show it in full` until the
-next key. A paste whose placeholder you deleted, or a different text, is
-held as a new paste.
+To see what is behind a placeholder, press `ctrl+r` with the cursor in
+it or just after it, or paste the same text again. The placeholder turns
+into the text itself, which you can then read and edit like anything you
+typed, and the cursor goes just after it. With the cursor elsewhere,
+`ctrl+r` shows the nearest placeholder before it, or the first one after
+it when none is before. After each held paste the status line says so
+until the next key. A paste whose placeholder you deleted, or a
+different text, is held as a new paste.
 
 Line breaks in a paste may arrive as LF, CR or CRLF depending on the terminal; all three
 count as lines and are sent as LF. A terminal that

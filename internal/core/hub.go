@@ -751,6 +751,16 @@ func (r *hubReducer) apply(e Event) {
 		f, note := r.draftOf(role).pasted(role, e.Text)
 		h.Notice = note
 		r.emit(f)
+	case RevealPaste:
+		role := h.ChatRole()
+		if role == "" || r.chatExited() {
+			return
+		}
+		f, note := r.draftOf(role).reveal(role, e.Cursor)
+		h.Notice = note
+		if f != nil {
+			r.emit(f)
+		}
 	case Submit:
 		role := h.ChatRole()
 		if strings.TrimSpace(e.Text) == "" || role == "" || h.List {

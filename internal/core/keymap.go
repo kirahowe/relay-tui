@@ -69,6 +69,7 @@ const (
 	CmdEOF
 	CmdSend
 	CmdNewline
+	CmdShowPaste // ctrl+r: a paste's placeholder in full
 	// The page's own commands.
 	CmdRefresh
 	CmdLinks
@@ -129,6 +130,7 @@ var keymaps = map[KeyState][]KeyRow{
 	KeysTyping: {
 		row(CmdSend, "send", "enter").Hinted("enter send"),
 		row(CmdNewline, "a new line", "shift+enter", "ctrl+enter", "alt+enter", "ctrl+j"),
+		row(CmdShowPaste, "show the paste by the cursor in full", "ctrl+r"),
 		row(CmdBack, "stop typing; what you typed stays", "esc").Hinted("esc stop typing"),
 		row(CmdJump, "role 1 (alt+2 for 2, up to 9), still typing", "alt+1").Hinted("alt+1 role"),
 		row(CmdPageUp, "scroll the conversation", "shift+up", "pgup"),

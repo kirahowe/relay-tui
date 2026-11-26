@@ -110,6 +110,13 @@ func reduceSingleTop(x Single, e Event) (Single, []Effect) {
 		f, note := x.Draft.pasted("", e.Text)
 		x.State.Message = Message{Text: note, At: e.At}
 		return x, []Effect{f}
+	case RevealPaste:
+		f, note := x.Draft.reveal("", e.Cursor)
+		x.State.Message = Message{Text: note, At: e.At}
+		if f == nil {
+			return x, nil
+		}
+		return x, []Effect{f}
 	case Submit:
 		if strings.TrimSpace(e.Text) != "" {
 			e.Pastes = x.Draft.take(e.Text)
