@@ -37,8 +37,46 @@ func dots(n, room int) string {
 	return strings.Repeat("•", max(min(n, room), 0))
 }
 
+// setupOpts are what first run and the settings overlay do differently
+// when they draw the same screens.
+type setupOpts struct {
+	// title is the frame's title and bar the faint word after "◆ relay" in
+	// the top bar; both mark the screen as relay's own (E6).
+	title, bar string
+	// hint is the row of keys along the bottom.
+	hint func(core.Setup) string
+	// text makes a string from relay safe to print. First run's own words
+	// are sanitised; the settings, which come from a relay that is a hub
+	// and may quote what a role could have shaped, are escaped and have
+	// their links broken.
+	text func(string) string
+	// settings draws the overlay: the box starts at the top and the body
+	// scrolls to keep the highlighted row in view, where first run centres
+	// a short box. Review lines starting "- " or "+ " are tinted.
+	settings bool
+}
+
+var (
+	firstRunOpts = setupOpts{title: "relay · first run", bar: "first run", hint: core.SetupHint, text: sanitize}
+	settingsOpts = setupOpts{title: "relay · settings", bar: "settings", hint: func(s core.Setup) string { return core.SettingsHint(s) },
+		text: func(t string) string { return paneText(t, true) }, settings: true}
+)
+
 // SetupView draws the first-run screen s at width, height rows.
 func SetupView(s core.Setup, now time.Time, width, height int) SetupFrame {
+	return setupScreen(s, firstRunOpts, width, height)
+}
+
+// SettingsView draws the settings overlay: relay's own frame over the
+// whole screen, the same as first run's. Nothing a role builds is drawn
+// in it, and its title says whose it is.
+func SettingsView(s core.Setup, width, height int) HubFrame {
+	f := setupScreen(s, settingsOpts, width, height)
+	return HubFrame{Content: f.Content, Active: core.SurfaceSettings,
+		Cursor: f.Cursor, InputX: f.CursorX, InputY: f.CursorY}
+}
+
+func setupScreen(s core.Setup, o setupOpts, width, height int) SetupFrame {
 	height = max(height, 2)
 	bw := setupWidth(width)
 	inner := framed(bw)
@@ -47,10 +85,11 @@ func SetupView(s core.Setup, now time.Time, width, height int) SetupFrame {
 	var body []string
 	add := func(rows ...string) { body = append(body, rows...) }
 	say := func(st style, text string) {
-		for _, l := range wrap(sanitize(text), inner) {
+		for _, l := range wrap(o.text(text), inner) {
 			add(styled(st, l))
 		}
 	}
+	sel := -1 // the row the highlight is on, for the overlay's scrolling
 
 	curRow, curCol := -1, 0
 	add("")
@@ -66,8 +105,21 @@ func SetupView(s core.Setup, now time.Time, width, height int) SetupFrame {
 		}
 		add("")
 		for i, l := range sc.Lines {
-			if i > 0 {
+			if i > 0 && !o.settings {
 				add("")
+			}
+			if o.settings {
+				// One line of relay's is one row (or more, wrapped): a review's
+				// diff lines are read as a list, tinted by the sign relay gave.
+				st := style(0)
+				switch {
+				case strings.HasPrefix(l, "- "):
+					st = removedLine
+				case strings.HasPrefix(l, "+ "):
+					st = addedLine
+				}
+				say(st, l)
+				continue
 			}
 			say(0, l)
 		}
@@ -76,31 +128,46 @@ func SetupView(s core.Setup, now time.Time, width, height int) SetupFrame {
 		}
 		switch sc.Ask {
 		case core.AskSecret:
-			lead := oneLine(sc.Label) + ": "
+			lead := o.text(oneLine(sc.Label)) + ": "
 			shown := dots(len([]rune(s.Typed)), max(inner-Width(lead)-1, 1))
 			add(styled(bold, lead) + shown)
 			curRow, curCol = len(body)-1, Width(lead)+Width(shown)
 		case core.AskText:
-			lead := oneLine(sc.Label) + ": "
+			lead := o.text(oneLine(sc.Label)) + ": "
 			shown := truncate(oneLine(s.Typed), max(inner-Width(lead)-1, 1))
 			row := styled(bold, lead) + shown
 			if s.Typed == "" && sc.Suggestion != "" {
-				row += styled(faint, truncate(oneLine(sc.Suggestion), max(inner-Width(lead)-1, 1)))
+				row += styled(faint, truncate(o.text(oneLine(sc.Suggestion)), max(inner-Width(lead)-1, 1)))
 			}
 			add(row)
 			curRow, curCol = len(body)-1, Width(lead)+Width(shown)
 		case core.AskChoice:
-			for i, o := range sc.Options {
-				mark, label := "( )", oneLine(o.Label)
+			for i, opt := range sc.Options {
+				mark, label := "( )", o.text(oneLine(opt.Label))
 				if i == s.Pick {
 					mark = styled(accent, "(•)")
 					label = styled(bold, label)
+					sel = len(body)
 				}
 				lead := "  "
 				if i == s.Pick {
 					lead = styled(accent, "› ")
 				}
-				add(lead + mark + " " + label)
+				add(truncate(lead+mark+" "+label, inner))
+			}
+		case core.AskMulti:
+			for i, opt := range sc.Options {
+				mark, label := "[ ]", o.text(oneLine(opt.Label))
+				if i < len(s.Ticked) && s.Ticked[i] {
+					mark = "[x]"
+				}
+				lead := "  "
+				if i == s.Pick {
+					mark, label = styled(accent, mark), styled(bold, label)
+					lead = styled(accent, "› ")
+					sel = len(body)
+				}
+				add(truncate(lead+mark+" "+label, inner))
 			}
 		}
 		if sc.Problem != "" && !s.Sending {
@@ -123,16 +190,22 @@ func SetupView(s core.Setup, now time.Time, width, height int) SetupFrame {
 	// It starts at the same row on every question, so the box does not jump as
 	// the questions change.
 	top := max((rows-setupRoom)/2, 0)
+	if o.settings {
+		top = 0
+	}
 	bh := min(len(body)+2, rows-top)
 	if len(body) > bh-2 {
+		if o.settings && sel >= 0 {
+			body = scrollTo(body, sel, bh-2)
+		}
 		body = body[:max(bh-2, 0)]
 	}
 	left := max((width-bw)/2, 0)
 	live := !s.Sending && s.Loaded && (sc.Ask == core.AskSecret || sc.Ask == core.AskText) && curRow >= 0 && curRow < bh-2
 
-	box := hubBox(styled(bold, "relay · first run"), "", "", body, bw, bh, true)
+	box := hubBox(styled(bold, o.title), "", "", body, bw, bh, true)
 	pad := strings.Repeat(" ", left)
-	out := []string{styled(accent, " ◆ ") + styled(bold, "relay") + "   " + styled(faint, "first run")}
+	out := []string{styled(accent, " ◆ ") + styled(bold, "relay") + "   " + styled(faint, o.bar)}
 	for i := 0; i < top; i++ {
 		out = append(out, "")
 	}
@@ -142,7 +215,7 @@ func SetupView(s core.Setup, now time.Time, width, height int) SetupFrame {
 	for len(out) < height-1 {
 		out = append(out, "")
 	}
-	out = append(out[:min(len(out), height-1)], " "+Faint(core.SetupHint(s), max(width-2, 1)))
+	out = append(out[:min(len(out), height-1)], " "+Faint(o.hint(s), max(width-2, 1)))
 	for i := range out {
 		out[i] = truncate(out[i], width)
 	}
@@ -153,4 +226,26 @@ func SetupView(s core.Setup, now time.Time, width, height int) SetupFrame {
 		f.CursorY = 1 + top + 1 + curRow
 	}
 	return f
+}
+
+// removedLine and addedLine tint the lines of a review that start with "- "
+// and "+ ": relay's text, drawn as it came.
+var (
+	removedLine = warnColour
+	addedLine   = accent
+)
+
+// scrollTo is body cut to the last n rows that end at row sel or after,
+// with sel in them: it keeps the top while the highlight fits, and
+// otherwise drops the rows above it. A faint row says how many went.
+func scrollTo(body []string, sel, n int) []string {
+	if n <= 1 || len(body) <= n {
+		return body
+	}
+	start := max(sel-n+1, 0)
+	out := append([]string(nil), body[start:min(start+n, len(body))]...)
+	if start > 0 {
+		out[0] = styled(faint, "↑ "+plural(start+1, "line")+" above")
+	}
+	return out
 }

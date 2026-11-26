@@ -150,6 +150,39 @@ func (a *Agent) SetupAnswer(step, value string) {
 	})
 }
 
+// SetupMulti answers a multi question of first run with the ticked values.
+func (a *Agent) SetupMulti(step string, values []string) {
+	a.enqueue(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), setupAnswerTimeout)
+		defer cancel()
+		raw, err := a.proc.Connection.CallExtension(ctx, wire.MethodSetupAnswer, wire.SetupParams(step, values))
+		a.emit(wire.SetupScreen(raw, err, time.Now()))
+	})
+}
+
+// SettingsScreen asks relay for the settings screen from the start and
+// emits SettingsScreenLoaded. It does not block.
+func (a *Agent) SettingsScreen() {
+	a.enqueue(func() {
+		raw, err := a.call(wire.MethodSettings, struct{}{})
+		a.emit(wire.SettingsScreen(raw, err, time.Now()))
+	})
+}
+
+// SettingsAnswer sends relay the answer to the settings question named
+// step (value is a string, or a []string for a multi question) and emits
+// SettingsScreenLoaded with the screen that follows. Applying a change may
+// take relay a while, so it has as long as first run's answers. It does not
+// block.
+func (a *Agent) SettingsAnswer(step string, value any) {
+	a.enqueue(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), setupAnswerTimeout)
+		defer cancel()
+		raw, err := a.proc.Connection.CallExtension(ctx, wire.MethodSettingsAnswer, wire.SetupParams(step, value))
+		a.emit(wire.SettingsScreen(raw, err, time.Now()))
+	})
+}
+
 // Threads asks relay for what each role has been doing and emits
 // ThreadsUpdate; relay then sends each change. A relay that does not know
 // the method answers an error, which is a ThreadsUpdate with Err. It does

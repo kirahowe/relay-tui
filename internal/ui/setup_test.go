@@ -142,3 +142,64 @@ func TestFirstRunIgnoresEverythingARoleCouldSend(t *testing.T) {
 		t.Fatalf("the screen changed:\n%s\n---\n%s", before, after)
 	}
 }
+
+// A multi question of first run is ticked with Space and answered with the
+// ticked values in one call, as the settings' are.
+type multiConn struct {
+	setupConn
+	multi *[][]string
+}
+
+func (c multiConn) SetupMulti(step string, values []string) {
+	*c.multi = append(*c.multi, append([]string{step}, values...))
+}
+
+func TestFirstRunMultiSendsTheTickedValues(t *testing.T) {
+	multi := new([][]string)
+	m := New(multiConn{setupConn: setupConn{screens: new(int), answers: new([][2]string), stopped: new(bool)}, multi: multi})
+	m = feed(m, tea.WindowSizeMsg{Width: 80, Height: 24}, EventMsg{Event: core.SetupConnected{At: t0}})
+	m = feed(m, EventMsg{Event: core.SetupScreenLoaded{At: t0, Screen: core.SetupScreen{Step: "pick", Title: "Pick", Ask: core.AskMulti,
+		Options: []core.SetupOption{{Value: "a", Label: "A"}, {Value: "b", Label: "B"}}}}})
+	m = feed(m, tea.KeyPressMsg{Code: tea.KeyDown}, tea.KeyPressMsg{Code: ' ', Text: " "}, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(*multi) != 1 || strings.Join((*multi)[0], ",") != "pick,b" {
+		t.Fatalf("multi answers = %v", *multi)
+	}
+}
+
+// The overlay's own keys: Esc closes it, j and the arrows move, Space ticks
+// a multi, and a paste into a text question is typed, never a command.
+func TestSettingsKeysThroughTheModel(t *testing.T) {
+	asked := 0
+	m := New(settingsConn{nopConn: nopConn{}, asked: &asked}).Open("dev")
+	m.clock = func() time.Time { return t0 }
+	m = feed(m, tea.WindowSizeMsg{Width: 100, Height: 30}, EventMsg{Event: core.HubConnected{At: t0}},
+		EventMsg{Event: core.RosterUpdate{At: t0, Roles: []core.Role{{ID: "dev", Title: "Dev", Conv: &core.RosterConv{Session: "s1", Turn: core.TurnIdle}}}}},
+		EventMsg{Event: core.Attached{At: t0, Role: "dev", Session: "s1"}}, tea.KeyPressMsg{Code: 'i', Text: "i"})
+	for _, r := range "/setup" {
+		m = feed(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	m = feed(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if asked != 1 || !m.hub.Settings.Open {
+		t.Fatalf("asked %d, open %v", asked, m.hub.Settings.Open)
+	}
+	m = feed(m, EventMsg{Event: core.SettingsScreenLoaded{At: t0, Screen: core.SetupScreen{Step: "m", Title: "Many", Ask: core.AskMulti,
+		Options: []core.SetupOption{{Value: "a", Label: "A"}, {Value: "b", Label: "B"}}}}})
+	m = feed(m, tea.KeyPressMsg{Code: 'j', Text: "j"}, tea.KeyPressMsg{Code: ' ', Text: " "})
+	if got := m.hub.Settings.Setup.Ticked; len(got) != 2 || got[0] || !got[1] {
+		t.Fatalf("ticked %v", got)
+	}
+	if out := ansi.Strip(m.View().Content); !strings.Contains(out, "[x] B") || !strings.Contains(out, "relay · settings") {
+		t.Fatalf("the overlay:\n%s", out)
+	}
+	m = feed(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.hub.Settings.Open || strings.Contains(ansi.Strip(m.View().Content), "relay · settings") {
+		t.Fatal("Esc did not close the overlay")
+	}
+}
+
+type settingsConn struct {
+	nopConn
+	asked *int
+}
+
+func (c settingsConn) SettingsScreen() { *c.asked++ }

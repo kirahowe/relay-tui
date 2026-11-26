@@ -159,6 +159,11 @@ type Hub struct {
 	Help   bool
 	// Ready is the view of what is ready for the operator (see ready.go).
 	Ready Ready
+	// Settings is relay's settings overlay (see settings.go).
+	Settings Settings
+	// CursorSettings says the list's cursor is on the Settings line at the
+	// foot of the sidebar (BoxSettings).
+	CursorSettings bool
 	// Drafts are what the operator is writing to each role: the text, as
 	// the shell last wrote it back, and the pastes it names. A role owns
 	// its draft; its conversations come and go without touching it.
@@ -547,7 +552,7 @@ func (r *hubReducer) apply(e Event) {
 	switch e.(type) {
 	case Tick, TerminalReady, Printed, HubConnected, RosterUpdate, ThreadsUpdate, ThreadRead, ThreadReopened, Routed, Attached, Replayed,
 		ConversationEnded, CardsLoaded, CardsChanged, CardOpDone, AgentExited,
-		ReadyLoaded, ReadyChanged, ReplyDone, UndoDone, ActDone, LinksLoaded, LinksChanged, LinkDone:
+		ReadyLoaded, ReadyChanged, ReplyDone, UndoDone, ActDone, LinksLoaded, LinksChanged, LinkDone, SettingsScreenLoaded:
 	default:
 		h.Notice = "" // a key was pressed
 	}
@@ -639,6 +644,12 @@ func (r *hubReducer) apply(e Event) {
 		}
 	case FocusStep:
 		r.focusStep(e)
+	case SetupType, SetupBackspace, SetupClear, SetupMove, SetupToggle, SetupEnter, SetupQuit, SettingsScreenLoaded:
+		var fx []Effect
+		r.h, fx = reduceSettings(r.h, e)
+		for _, f := range fx {
+			r.emit(f)
+		}
 	case ConvMove:
 		r.convMove(e)
 	case OpenReference:
@@ -726,6 +737,24 @@ func (r *hubReducer) apply(e Event) {
 	case Submit:
 		role := h.ChatRole()
 		if strings.TrimSpace(e.Text) == "" || role == "" || h.List {
+			return
+		}
+		switch sl := ParseSlash(e.Text); sl.Kind {
+		case SlashEscaped:
+			e.Text = sl.Text // "//rest" is the line "/rest", sent as it is
+		case SlashCommand:
+			// Relay-tui's own: nothing goes to the role. The line's pastes
+			// are released with it.
+			r.draftOf(role).take(e.Text)
+			var fx []Effect
+			r.h, fx = FindCommand(sl.Name).Run(r.h, sl.Args)
+			for _, f := range fx {
+				r.emit(f)
+			}
+			return
+		case SlashUnknown:
+			h.Notice = UnknownCommandNote(sl.Name)
+			r.emit(RestoreInput{Role: role, Text: e.Text})
 			return
 		}
 		if h.RosterLoaded && h.RoleByID(role) == nil {
@@ -822,6 +851,8 @@ func (h Hub) chatTyping() bool { return h.Chat && !h.App.Moving && !h.List }
 // Place is where the keys are, read from the flags the reducers keep.
 func (h Hub) Place() Place {
 	switch {
+	case h.List && h.CursorSettings:
+		return Place{Box: BoxSettings}
 	case h.List && h.CursorPage != "":
 		return Place{Box: BoxPages, In: h.Into}
 	case h.List:
@@ -881,17 +912,19 @@ func (r *hubReducer) goTo(p Place, at time.Time) {
 		}
 	}
 	if !inConv && !l.Has(p.Box) {
-		if p.Box == BoxPages {
+		if p.Box == BoxPages || p.Box == BoxSettings {
 			p = Place{Box: BoxRoles, In: p.In}
 		} else {
 			p = Place{Box: BoxMain}
 		}
 	}
 	wasPane := h.App.PaneFocus
-	h.Into, h.Chat = false, false
+	h.Into, h.Chat, h.CursorSettings = false, false, false
 	h.App.PaneFocus = false
 	h.App.Moving = true
 	switch p.Box {
+	case BoxSettings:
+		h.List, h.CursorSettings, h.Into = true, true, false // Enter opens the overlay; the keys are never inside
 	case BoxRoles:
 		h.List, h.CursorPage, h.Into = true, "", p.In
 		r.clampCursor()
@@ -930,6 +963,14 @@ func (r *hubReducer) focusStep(e FocusStep) {
 	h := &r.h
 	p, l := h.Place(), h.Layout()
 	if h.EndAsk && e.Intent != IntentNone {
+		return
+	}
+	if e.Intent == IntentEnter && p.Box == BoxSettings {
+		var fx []Effect
+		r.h, fx = openSettings(r.h)
+		for _, f := range fx {
+			r.emit(f)
+		}
 		return
 	}
 	r.goTo(Step(l, p, e.Intent), e.At)

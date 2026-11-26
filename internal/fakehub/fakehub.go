@@ -85,6 +85,10 @@ type Config struct {
 	// a replay starts with the role's labels, as agentloop sends them.
 	// The text itself is sent as configured: a test writes it inert.
 	InertText bool `json:"inertText"`
+	// Settings gives the hub relay's settings screens (see settings.go);
+	// SettingsRefuses makes every call of them answer a refusal.
+	Settings        bool `json:"settings"`
+	SettingsRefuses bool `json:"settings_refuses"`
 	// Threads are what each role has been doing besides the conversations
 	// the hub holds (those are listed from the sessions themselves): tasks,
 	// and conversations that ended or retired. See threads.go.
@@ -184,6 +188,9 @@ type Hub struct {
 	// says the client asked for the threads (see threads.go).
 	threads    []*threadState
 	subThreads bool
+	// settings is the flow of relay's settings, or nil for a relay from
+	// before them.
+	settings *settingsFlow
 }
 
 // New returns a hub with the config's roles. log receives one line per
@@ -200,6 +207,9 @@ func New(cfg Config, log io.Writer) *Hub {
 		fmt.Fprintf(log, "config: ready: %v\n", err)
 	}
 	h.ready = rv
+	if cfg.Settings {
+		h.settings = &settingsFlow{refuses: cfg.SettingsRefuses}
+	}
 	h.links = newLinks(cfg.Links)
 	h.relink()
 	for _, tc := range cfg.Threads {
@@ -641,6 +651,9 @@ func (h *Hub) HandleExtensionMethod(ctx context.Context, method string, params j
 	}
 	if slices.Contains(readyMethods, method) {
 		return h.readyMethod(ctx, method, params)
+	}
+	if slices.Contains(settingsMethods, method) {
+		return h.settingsMethod(method, params)
 	}
 	if slices.Contains(linkMethods, method) {
 		return h.linkMethod(ctx, method, params)

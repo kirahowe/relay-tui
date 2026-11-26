@@ -86,6 +86,50 @@ The agent's stderr would garble the screen, so relay-tui keeps the last
 writes all of it to a file. relay-tui's own notes about the connection,
 such as a line it dropped as unreadable, go to the same place.
 
+### Slash commands and settings
+
+A line typed in a role's input that starts with `/` is relay-tui's own, not
+the role's. Enter on it runs the command, the input is cleared and nothing
+goes to the role. `//rest` is the way to send a line that starts with a
+slash: it goes to the role as `/rest`. A name that is not a command sends
+nothing and keeps the line, and the status line says there is no such
+command, lists the commands, and says to start with `//` to send a line
+that begins with `/`. A draft of more than one line is ordinary text even
+when it starts with a single `/`, so a pasted block that begins with a path
+is sent, not taken for a command. While the line is `/` and the start of a
+name, with no space yet, a row above the input lists the commands it could
+become with what each does; Tab completes the name when exactly one
+matches, and the name can always be typed out.
+
+| Command  | What it does                                      |
+|----------|---------------------------------------------------|
+| `/setup` | Turn on what relay may use: opens the settings    |
+
+The commands are a registry in `internal/core/commands.go`: a name, a
+summary and a pure function of the hub and the text after the name, which
+returns the new state and effects. The shell only carries the effects out,
+so the next command is one entry there and, if it needs one, an effect.
+
+Settings is relay's own screen, in relay's own frame titled
+"relay · settings" under the top bar's "◆ relay", so nothing a role builds
+can look like it. It opens from `/setup` or from the Settings line at the
+foot of the sidebar: outside a box, down from Roles (or from Pages) moves
+to it, Tab reaches it, and Enter opens it. While it is open it has the
+keys, and Esc closes it and sends nothing. relay asks the questions and
+takes the answers (`_relay/settings`, `_relay/settings/answer`); the
+screens are first run's (a choice, a notice that Enter continues, a text
+or secret line) with one more kind, a list with a box for each option,
+where j and k or the arrows move, Space ticks and unticks, and Enter sends
+the ticked values as a list in the order of the options. A review is a
+screen of relay's lines, the ones starting `- ` and `+ ` tinted, and a
+choice to apply or go back; relay-tui draws it and sends the answer, and
+relay writes the change. A last screen with nothing to read closes the
+overlay at once, and one with lines waits for Enter. A relay from before
+settings answers method-not-found, and the status line says this relay has
+no settings yet and to upgrade it; any other refusal is drawn in the
+overlay, in relay's words, escaped. The first screen with only the
+steward has no sidebar and so no Settings line; `/setup` works there.
+
 ### Permission requests
 
 relay-tui advertises no approvals, and it asks you nothing about a tool
@@ -120,7 +164,9 @@ whole right side:
     Roles | Conversation
     Pages |
 
-Roles and Pages are the sidebar. The main role, the one relay says
+Roles and Pages are the sidebar, and the Settings line is the last row
+under them (a box of its own for the keys: Enter opens the settings, see
+"Slash commands and settings"). The main role, the one relay says
 leads the others, is always first in Roles, marked ◆ with "leads the
 others" under it; the rest sit under a "helpers" rule, each with the reach
 relay gives it: private (it reads your things and sends nothing out),
@@ -1010,6 +1056,14 @@ and `render` draws it all. relay's live links are the connection's too
 `render/links.go` is the one place that decides what a terminal is given
 to follow. The `agent` package makes the calls one at a
 time and in order.
+
+The settings overlay reuses first run's screens: `core.Setup` and
+`core.ReduceSetup` hold the screen, the typed text, the highlight and the
+ticks, and `core.Hub.Settings` wraps one. The two differ only in the
+methods their effects call (`RequestSetup` and `SendSetupAnswer` for first
+run, `RequestSettings` and `SendSettingsAnswer` for the overlay, which
+`core.reduceSettings` translates). The overlay is a surface of its own
+(`SurfaceSettings`), so it takes the keys and nothing under it takes any.
 
 The two questions live in `core/authority.go`. `core.authorityOf` says
 which events need a yes that is live and armed, `App.mayTake` decides

@@ -19,6 +19,6 @@
 ␛[0;2m│␛[m                           ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                           ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                           ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                                                       ␛[m ␛[0;36m║␛[m
-␛[0;2m│␛[m                           ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2mreading the task…␛[m                                                                     ␛[m ␛[0;36m║␛[m
-␛[0;2m╰␛[m␛[0;2m────────────────────────────␛[m␛[0;2m╯␛[m␛[m␛[0;36m╰═␛[m ␛[0;2ma task: nothing can be sent into it · esc out · ? keys␛[m ␛[0;36m═══════════════════════════════␛[m␛[0;36m╯␛[m
+␛[0;2m╰␛[m␛[0;2m────────────────────────────␛[m␛[0;2m╯␛[m␛[m␛[0;36m║␛[m ␛[0;2mreading the task…␛[m                                                                     ␛[m ␛[0;36m║␛[m
+ Settings              ␛[0;2m/setup␛[m ␛[m␛[0;36m╰═␛[m ␛[0;2ma task: nothing can be sent into it · esc out · ? keys␛[m ␛[0;36m═══════════════════════════════␛[m␛[0;36m╯␛[m
  ␛[0;1mMOVING␛[m ␛[0;1mConversation␛[m␛[0;2m:␛[m  ␛[0;36mtask,␛[m␛[0;2m read-only␛[m␛[0;2m • ␛[m␛[0;36mctrl+t␛[m␛[0;2m details␛[m␛[0;2m • ␛[m␛[0;36mjk␛[m␛[0;2m scroll␛[m

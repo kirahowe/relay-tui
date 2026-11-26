@@ -19,6 +19,6 @@
 ␛[0;2m│␛[m                   ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                      ␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                   ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m                                                      ␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                   ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2mNo conversation with Garden planner yet.␛[m             ␛[m ␛[0;36m║␛[m
-␛[0;2m│␛[m                   ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m  ␛[0;36m›␛[m                                                   ␛[m ␛[0;36m║␛[m
-␛[0;2m╰␛[m␛[0;2m────────────────────␛[m␛[0;2m╯␛[m␛[m␛[0;36m╰═␛[m ␛[0;2mno conversation · esc moves · ? keys␛[m ␛[0;36m════════════════␛[m␛[0;36m╯␛[m
+␛[0;2m╰␛[m␛[0;2m────────────────────␛[m␛[0;2m╯␛[m␛[m␛[0;36m║␛[m  ␛[0;36m›␛[m                                                   ␛[m ␛[0;36m║␛[m
+ Settings      ␛[0;2m/setup␛[m ␛[m␛[0;36m╰═␛[m ␛[0;2mno conversation · esc moves · ? keys␛[m ␛[0;36m════════════════␛[m␛[0;36m╯␛[m
  ␛[0;1mTYPING␛[m ␛[0;1mto Garden planner␛[m␛[0;2m:␛[m  ␛[0;36menter␛[m␛[0;2m send␛[m␛[0;2m • ␛[m␛[0;36mesc␛[m␛[0;2m stop typing␛[m␛[0;2m • ␛[m␛[0;36malt+1␛[m␛[0;2m role␛[m

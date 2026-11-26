@@ -70,6 +70,13 @@ type Conn interface {
 	// Both answer with a screen, as an event.
 	SetupScreen()
 	SetupAnswer(step, value string)
+	// SetupMulti answers a multi question with the ticked values.
+	SetupMulti(step string, values []string)
+	// SettingsScreen and SettingsAnswer are the same two calls for relay's
+	// settings, on a relay that is a hub; a multi answer's value is a
+	// []string. Both answer with a screen, as an event.
+	SettingsScreen()
+	SettingsAnswer(step string, value any)
 	Shutdown()
 }
 
@@ -375,6 +382,8 @@ func pasted(surf core.Surface, now time.Time, text string) core.Event {
 		return core.Pasted{At: now, Text: text}
 	case core.SurfaceEditor:
 		return core.PaneKey{At: now, Action: core.PaneChar, Text: text}
+	case core.SurfaceSettings:
+		return core.SetupType{At: now, Text: text}
 	}
 	return core.Unbound{At: now}
 }

@@ -19,6 +19,6 @@
 ␛[0;2m│␛[m                   ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2mtask: work a role did on its own, read-only (~ w…␛[m    ␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                   ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2mworking in the status line: it is running a tool␛[m     ␛[m ␛[0;36m║␛[m
 ␛[0;2m│␛[m                   ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2ma press goes Sent, working on it, done␛[m               ␛[m ␛[0;36m║␛[m
-␛[0;2m│␛[m                   ␛[m ␛[0;2m│␛[m␛[m␛[0;36m║␛[m ␛[0;2m ␛[0;2m›␛[m                                                   ␛[m␛[m ␛[0;36m║␛[m
-␛[0;2m╰␛[m␛[0;2m────────────────────␛[m␛[0;2m╯␛[m␛[m␛[0;36m╰═␛[m ␛[0;2mready · ctrl+j for a new line · ? keys␛[m ␛[0;36m══════════════␛[m␛[0;36m╯␛[m
+␛[0;2m╰␛[m␛[0;2m────────────────────␛[m␛[0;2m╯␛[m␛[m␛[0;36m║␛[m ␛[0;2m ␛[0;2m›␛[m                                                   ␛[m␛[m ␛[0;36m║␛[m
+ Settings      ␛[0;2m/setup␛[m ␛[m␛[0;36m╰═␛[m ␛[0;2mready · ctrl+j for a new line · ? keys␛[m ␛[0;36m══════════════␛[m␛[0;36m╯␛[m
  ␛[0;1mTYPING␛[m ␛[0;1mto Dev␛[m␛[0;2m:␛[m  ␛[0;36menter␛[m␛[0;2m send␛[m␛[0;2m • ␛[m␛[0;36mesc␛[m␛[0;2m stop typing␛[m␛[0;2m • ␛[m␛[0;36malt+1␛[m␛[0;2m role␛[m␛[0;2m • ␛[m␛[0;36mctrl+t␛[m␛[0;2m details␛[m

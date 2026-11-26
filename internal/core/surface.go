@@ -54,6 +54,10 @@ const (
 	// SurfaceOuter is the keys choosing between the boxes (hub mode):
 	// they move by position, Enter goes into a box, and nothing is typed.
 	SurfaceOuter
+	// SurfaceSettings is relay's settings overlay, over the whole screen.
+	// It takes the keys of first run's screens and Esc; nothing under it
+	// takes any.
+	SurfaceSettings
 )
 
 // Column is the column of the screen the keys are in: the list of
@@ -102,6 +106,10 @@ func HubSurface(h Hub) Surface {
 		under = SurfaceConversation
 	}
 	s := Surface{Kind: under, Under: under, Column: col}
+	if h.Settings.Open {
+		s.Kind, s.Under = SurfaceSettings, SurfaceSettings
+		return s
+	}
 	if h.Ready.Open {
 		// The view covers the screen, and has the keys whichever column
 		// had them: it asks nothing and answers nothing but its reply.
@@ -162,6 +170,8 @@ func (s Surface) takes(e Event) bool {
 		return in(SurfaceOuter, SurfaceList, SurfaceConversation)
 	case ConvMove, OpenReference, ItemScroll, ItemClose:
 		return k == SurfaceConversation
+	case SetupType, SetupBackspace, SetupClear, SetupMove, SetupToggle, SetupEnter, SetupQuit:
+		return k == SurfaceSettings
 	case Submit, Pasted, StartConversation, StopTyping:
 		return k == SurfaceInput
 	case PaneKey:
@@ -190,11 +200,11 @@ func (s Surface) takes(e Event) bool {
 		}
 		// The wheel scrolls the conversation wherever the keys are, but
 		// under the questions and the editor, which have the keys.
-		return !in(SurfaceHelp, SurfaceEnd, SurfaceEditor, SurfaceArchive, SurfaceLinkAsk, SurfaceReady, SurfaceReadyInput, SurfaceReadyLinkAsk)
+		return !in(SurfaceHelp, SurfaceEnd, SurfaceSettings, SurfaceEditor, SurfaceArchive, SurfaceLinkAsk, SurfaceReady, SurfaceReadyInput, SurfaceReadyLinkAsk)
 	case Interrupt:
-		return !in(SurfaceHelp, SurfaceEnd, SurfaceReady, SurfaceReadyInput, SurfaceReadyLinkAsk)
+		return !in(SurfaceHelp, SurfaceEnd, SurfaceSettings, SurfaceReady, SurfaceReadyInput, SurfaceReadyLinkAsk)
 	case EOF:
-		return !in(SurfaceHelp, SurfaceEnd, SurfaceEditor, SurfaceArchive, SurfaceLinkAsk, SurfaceReady, SurfaceReadyInput, SurfaceReadyLinkAsk)
+		return !in(SurfaceHelp, SurfaceEnd, SurfaceSettings, SurfaceEditor, SurfaceArchive, SurfaceLinkAsk, SurfaceReady, SurfaceReadyInput, SurfaceReadyLinkAsk)
 	}
 	return true
 }

@@ -220,6 +220,8 @@ func hubScreen(h core.Hub, input, hint string, now time.Time, width, height int)
 	// What has the keys is what is drawn as active: core.HubSurface
 	// decides it, and nothing here decides it again.
 	switch surf := core.HubSurface(h); surf.Kind {
+	case core.SurfaceSettings:
+		return SettingsView(h.Settings.Setup, width, height)
 	case core.SurfaceReady, core.SurfaceReadyInput, core.SurfaceReadyLinkAsk:
 		return readyScreen(h, now, width, height)
 	case core.SurfaceHelp:
@@ -433,7 +435,25 @@ func hubBottom(h core.Hub, s core.State, surf core.Surface, input string, now ti
 		spec.Queue = append(spec.Queue, styled(faint, truncate("queued › "+first, width)))
 	}
 	if h.Notice != "" {
-		spec.Notes = append(spec.Notes, styled(faint, truncate("! "+said(h.Notice), width)))
+		// A note that does not fit on a row goes on to the next, up to
+		// three, so what it says to do is not cut off.
+		rows := wrap(said(h.Notice), max(width-2, 1))
+		if len(rows) > 3 {
+			rows = rows[:3]
+			rows[2] = truncate(rows[2]+" …", max(width-2, 1))
+		}
+		for i, r := range rows {
+			lead := "! "
+			if i > 0 {
+				lead = "  "
+			}
+			spec.Notes = append(spec.Notes, styled(faint, truncate(lead+r, width)))
+		}
+	}
+	if typing && h.ChatRole() != "" {
+		if row := slashHint(h.DraftOf(h.ChatRole()).Text, width); row != "" {
+			spec.Notes = append(spec.Notes, row)
+		}
 	}
 	if page != nil {
 		spec.Notes = append(spec.Notes, pressLines(h, *page, width)...)
@@ -696,6 +716,8 @@ func boxName(h core.Hub) string {
 		return "Pages"
 	case core.BoxChat:
 		return "Chat" // under an open page only
+	case core.BoxSettings:
+		return "Settings"
 	}
 	if pg := h.App.Board.OpenPage(); pg != nil {
 		return "Page"
@@ -832,12 +854,38 @@ func pagesHeight(h core.Hub, height int) int {
 // sidebarPanels is the sidebar: the roles over the pages, each in a panel
 // of its own, height rows between them.
 func sidebarPanels(h core.Hub, now time.Time, width, height int) []string {
-	ph := pagesHeight(h, height)
-	roles := rolesPanel(h, now, width, height-ph)
-	if ph == 0 {
-		return roles
+	panels := height - 1 // the Settings line is the last row
+	ph := pagesHeight(h, panels)
+	roles := rolesPanel(h, now, width, panels-ph)
+	if ph > 0 {
+		roles = append(roles, pagesPanel(h, width, ph)...)
 	}
-	return append(roles, pagesPanel(h, width, ph)...)
+	return append(roles, settingsLine(h, width))
+}
+
+// SettingsLabel is the sidebar's line that opens the settings, and the
+// command that does the same from the input.
+const SettingsLabel = "Settings"
+
+// settingsLine is the foot of the sidebar: one row, not a box. It is on a
+// tinted bar while the keys are on it, and says the command that opens the
+// same screen.
+func settingsLine(h core.Hub, width int) string {
+	on := h.Place().Box == core.BoxSettings
+	hint := "/setup"
+	label := " " + SettingsLabel
+	if on {
+		label = styled(accent, " › ") + styled(bold, SettingsLabel)
+	}
+	gap := width - Method.StringWidth(label) - len(hint) - 1
+	row := label
+	if gap > 0 {
+		row += strings.Repeat(" ", gap) + styled(faint, hint)
+	}
+	if on {
+		return barRow(row, width)
+	}
+	return truncate(row, width) + strings.Repeat(" ", max(width-Method.StringWidth(truncate(row, width)), 0))
 }
 
 // pagesPanel is the PAGES section: one row per page in the order relay
@@ -890,4 +938,24 @@ func rolesPanel(h core.Hub, now time.Time, width, height int) []string {
 		count = styled(faint, fmt.Sprint(len(h.Roles)))
 	}
 	return hubBox(boxTitle("Roles", h.Place().Box == core.BoxRoles), count, "", lines, width, height, h.Place().Box == core.BoxRoles)
+}
+
+// slashHint is the row under the input while the draft is a slash command
+// still being typed: the commands it could become, each with what it does.
+// It is a hint only: nothing needs Tab to get there. Names and summaries
+// are relay-tui's own words, never relay's.
+func slashHint(draft string, width int) string {
+	ms := core.SlashMatches(draft)
+	if len(ms) == 0 {
+		return ""
+	}
+	parts := make([]string, len(ms))
+	for i, c := range ms {
+		parts[i] = styled(accent, "/"+c.Name) + styled(faint, "  "+c.Summary)
+	}
+	row := strings.Join(parts, styled(faint, " · "))
+	if len(ms) == 1 {
+		row += styled(faint, " · tab completes · enter runs it")
+	}
+	return truncate(" "+row, width)
 }

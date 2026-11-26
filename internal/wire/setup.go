@@ -21,6 +21,10 @@ const (
 
 	MethodSetup       = "_relay/setup"
 	MethodSetupAnswer = "_relay/setup/answer"
+
+	// The settings overlay asks the same screens of a relay that is a hub.
+	MethodSettings       = "_relay/settings"
+	MethodSettingsAnswer = "_relay/settings/answer"
 )
 
 // IsSetup says initialize answered with _meta["relay/setup"], a positive
@@ -37,11 +41,12 @@ func IsSetup(init acp.InitializeResponse) bool {
 // SetupConnected is the event for an agent that is relay's first run.
 func SetupConnected(at time.Time) core.SetupConnected { return core.SetupConnected{At: at} }
 
-// SetupParams are the parameters of _relay/setup/answer. The value of a
-// secret question is the secret: it goes in this one request, to relay, and
-// nowhere else.
-func SetupParams(step, value string) map[string]string {
-	return map[string]string{"step": step, "value": value}
+// SetupParams are the parameters of _relay/setup/answer and of
+// _relay/settings/answer. The value of a secret question is the secret: it
+// goes in this one request, to relay, and nowhere else. Value is a string,
+// or a []string for a multi question.
+func SetupParams(step string, value any) map[string]any {
+	return map[string]any{"step": step, "value": value}
 }
 
 type rawSetup struct {
@@ -60,7 +65,9 @@ type rawAsk struct {
 	Label      string `json:"label"`
 	Suggestion string `json:"suggestion"`
 	Default    string `json:"default"`
-	Options    []struct {
+	// Defaults are the values a multi question starts ticked.
+	Defaults []string `json:"defaults"`
+	Options  []struct {
 		Value string `json:"value"`
 		Label string `json:"label"`
 	} `json:"options"`
@@ -73,17 +80,26 @@ func SetupScreen(raw json.RawMessage, err error, at time.Time) core.SetupScreenL
 	if err != nil {
 		return core.SetupScreenLoaded{At: at, Err: errText(err)}
 	}
+	sc, ok := parseScreen(raw)
+	if !ok {
+		return core.SetupScreenLoaded{At: at, Err: "unreadable first-run screen"}
+	}
+	return core.SetupScreenLoaded{At: at, Screen: sc}
+}
+
+// parseScreen reads a screen, as first run and the settings both send it.
+func parseScreen(raw json.RawMessage) (core.SetupScreen, bool) {
 	var r rawSetup
 	if strictjson.Unmarshal(raw, &r) != nil || r.Step == "" {
-		return core.SetupScreenLoaded{At: at, Err: "unreadable first-run screen"}
+		return core.SetupScreen{}, false
 	}
 	s := core.SetupScreen{
 		Step: r.Step, Title: r.Title, N: r.N, Of: r.Of, Lines: r.Lines,
 		Ask: core.AskKind(r.Ask.Kind), Label: r.Ask.Label, Suggestion: r.Ask.Suggestion,
-		Default: r.Ask.Default, Problem: r.Problem, Done: r.Done,
+		Default: r.Ask.Default, Defaults: r.Ask.Defaults, Problem: r.Problem, Done: r.Done,
 	}
 	switch s.Ask {
-	case core.AskSecret, core.AskText, core.AskChoice, core.AskNone, core.AskContinue:
+	case core.AskSecret, core.AskText, core.AskChoice, core.AskNone, core.AskContinue, core.AskMulti:
 	default:
 		// A question this client does not know how to ask is a notice, so it
 		// is never answered with something it cannot show.
@@ -92,5 +108,19 @@ func SetupScreen(raw json.RawMessage, err error, at time.Time) core.SetupScreenL
 	for _, o := range r.Ask.Options {
 		s.Options = append(s.Options, core.SetupOption{Value: o.Value, Label: o.Label})
 	}
-	return core.SetupScreenLoaded{At: at, Screen: s}
+	return s, true
+}
+
+// SettingsScreen translates the answer to _relay/settings or to an answer.
+// A relay that does not know the method (an older one) is Missing; any
+// other failure is Err, relay's own words.
+func SettingsScreen(raw json.RawMessage, err error, at time.Time) core.SettingsScreenLoaded {
+	if err != nil {
+		return core.SettingsScreenLoaded{At: at, Err: errText(err), Missing: notFound(err)}
+	}
+	sc, ok := parseScreen(raw)
+	if !ok {
+		return core.SettingsScreenLoaded{At: at, Err: "unreadable settings screen"}
+	}
+	return core.SettingsScreenLoaded{At: at, Screen: sc}
 }

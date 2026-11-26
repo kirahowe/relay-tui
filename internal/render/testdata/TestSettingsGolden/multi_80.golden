@@ -1,0 +1,24 @@
+␛[0;36m ◆ ␛[m␛[0;1mrelay␛[m   ␛[0;2msettings␛[m
+    ␛[0;36m╭═␛[m ␛[0;1mrelay · settings␛[m ␛[0;36m═══════════════════════════════════════════════════␛[m␛[0;36m╮␛[m
+    ␛[0;36m║␛[m                                                                     ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m ␛[0;1mWhich calendars?␛[m                                                    ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m                                                                     ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m It reads the ones you tick.                                         ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m                                                                     ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m   [x] Home                                                          ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m ␛[0;36m› ␛[m␛[0;36m[x]␛[m ␛[0;1mWork␛[m                                                          ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m   [ ] Birthdays                                                     ␛[m ␛[0;36m║␛[m
+    ␛[0;36m║␛[m                                                                     ␛[m ␛[0;36m║␛[m
+    ␛[0;36m╰␛[m␛[0;36m══════════════════════════════════════════════════════════════════════␛[m␛[0;36m╯␛[m
+
+
+
+
+
+
+
+
+
+
+
+ ␛[0;2mj/k or arrows move · space ticks · enter sends the ticked · esc closes␛[m

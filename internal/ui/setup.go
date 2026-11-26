@@ -39,6 +39,15 @@ func setupIntent(k tea.KeyPressMsg, s core.Setup, now time.Time) core.Event {
 		case "space", " ":
 			return core.SetupEnter{At: now}
 		}
+	case core.AskMulti:
+		switch k.String() {
+		case "up", "k", "shift+tab":
+			return core.SetupMove{At: now, Delta: -1}
+		case "down", "j", "tab":
+			return core.SetupMove{At: now, Delta: 1}
+		case "space", " ":
+			return core.SetupToggle{At: now}
+		}
 	case core.AskSecret, core.AskText:
 		if t := typedText(k); t != "" {
 			return core.SetupType{At: now, Text: t}
@@ -86,6 +95,8 @@ func (m Model) updateSetup(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.conn.SetupScreen()
 			case core.SendSetupAnswer:
 				m.conn.SetupAnswer(f.Step, f.Value)
+			case core.SendSetupMulti:
+				m.conn.SetupMulti(f.Step, f.Values)
 			}
 		}
 		if m.setup.Quit {
@@ -105,4 +116,15 @@ func (m Model) setupView() tea.View {
 		v.Cursor = c
 	}
 	return v
+}
+
+// settingsIntent is the event for a key pressed while the settings overlay
+// has the keys: the same keys as first run's screens, and Esc, which
+// closes it and sends nothing. The overlay has no key that quits relay-tui;
+// Ctrl-C closes it like Esc.
+func settingsIntent(k tea.KeyPressMsg, s core.Setup, now time.Time) core.Event {
+	if k.String() == "esc" {
+		return core.SetupQuit{At: now}
+	}
+	return setupIntent(k, s, now)
 }

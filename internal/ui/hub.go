@@ -91,6 +91,10 @@ func (m *Model) hubEffect(f core.Effect) {
 		} else {
 			m.conn.Attach(f.Role, f.Session)
 		}
+	case core.RequestSettings:
+		m.conn.SettingsScreen()
+	case core.SendSettingsAnswer:
+		m.conn.SettingsAnswer(f.Step, f.Value)
 	case core.RequestThreads:
 		m.conn.Threads()
 	case core.ReadThread:
@@ -135,6 +139,8 @@ func (m *Model) routeKey(surf core.Surface, k tea.KeyPressMsg, now time.Time) ([
 	m.keysTo = surf
 	one := func(e core.Event) ([]core.Event, tea.Cmd) { return []core.Event{e}, nil }
 	switch surf.Kind {
+	case core.SurfaceSettings:
+		return one(settingsIntent(k, m.hub.Settings.Setup, now))
 	case core.SurfaceHelp:
 		// Any key closes the list of keys, and does only that: the list
 		// covers what the key would act on.
@@ -381,6 +387,14 @@ func (m *Model) typingKey(k tea.KeyPressMsg, now time.Time) ([]core.Event, tea.C
 	case core.CmdPageUp, core.CmdPageDown:
 		return one(m.pageScroll(cmd, now))
 	}
+	if k.String() == "tab" {
+		// Tab completes a command's name when only one matches. Nothing
+		// needs it: the name can be typed out.
+		if done, ok := core.CompleteSlash(m.input.Value()); ok {
+			m.input.SetValue(done)
+			return nil, nil
+		}
+	}
 	var tcmd tea.Cmd
 	m.input, tcmd = m.input.Update(k)
 	return nil, tcmd
@@ -482,7 +496,10 @@ func (m Model) hubView(now time.Time) tea.View {
 	v := tea.NewView(f.Content)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
-	if f.Cursor && core.HubSurface(m.hub).Kind == core.SurfaceInput {
+	if f.Cursor && core.HubSurface(m.hub).Kind == core.SurfaceSettings {
+		c := tea.NewCursor(f.InputX, f.InputY)
+		v.Cursor = c
+	} else if f.Cursor && core.HubSurface(m.hub).Kind == core.SurfaceInput {
 		if c := m.input.Cursor(); c != nil {
 			c.Position.X += f.InputX
 			c.Position.Y += f.InputY

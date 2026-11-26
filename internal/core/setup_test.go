@@ -214,3 +214,99 @@ func TestAnErrorFromRelayIsShownAndKeepsTheLastScreen(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 }
+
+func multiScreen(defaults ...string) SetupScreen {
+	return SetupScreen{Step: "apple-calendars", Title: "Calendars", Ask: AskMulti, Defaults: defaults,
+		Options: []SetupOption{{"a", "Home"}, {"b", "Work"}, {"c", "Birthdays"}}}
+}
+
+func TestMultiStartsOnItsDefaultsAndSendsTheTickedInOrder(t *testing.T) {
+	s := loadedSetup(multiScreen("c", "a"))
+	if want := []bool{true, false, true}; !slicesEqual(s.Ticked, want) {
+		t.Fatalf("ticked %v", s.Ticked)
+	}
+	s, fx := ReduceSetup(s, SetupEnter{At: t0})
+	got, ok := fx[0].(SendSetupMulti)
+	if !ok || got.Step != "apple-calendars" || !slicesEqual(got.Values, []string{"a", "c"}) {
+		t.Fatalf("effects %v", fx)
+	}
+	if !s.Sending {
+		t.Fatal("not sending")
+	}
+}
+
+func TestMultiWithNothingTickedSendsAnEmptyList(t *testing.T) {
+	_, fx := ReduceSetup(loadedSetup(multiScreen()), SetupEnter{At: t0})
+	got := fx[0].(SendSetupMulti)
+	if got.Values == nil || len(got.Values) != 0 {
+		t.Fatalf("values %#v", got.Values)
+	}
+}
+
+func slicesEqual[T comparable](a, b []T) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// Toggling twice at any place is a no-op; a toggle changes exactly the
+// highlighted box and never mutates the state it was given.
+func TestMultiToggleProperties(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		n := rapid.IntRange(1, 8).Draw(t, "n")
+		sc := SetupScreen{Step: "x", Ask: AskMulti}
+		var defaults []string
+		for i := 0; i < n; i++ {
+			v := string(rune('a' + i))
+			sc.Options = append(sc.Options, SetupOption{Value: v, Label: v})
+			if rapid.Bool().Draw(t, "default") {
+				defaults = append(defaults, v)
+			}
+		}
+		sc.Defaults = defaults
+		s := loadedSetup(sc)
+		for range rapid.IntRange(0, 20).Draw(t, "moves") {
+			s, _ = ReduceSetup(s, SetupMove{At: t0, Delta: rapid.IntRange(-2, 2).Draw(t, "delta")})
+		}
+		before := append([]bool(nil), s.Ticked...)
+		once, _ := ReduceSetup(s, SetupToggle{At: t0})
+		if !slicesEqual(s.Ticked, before) {
+			t.Fatal("the toggle changed the state it was given")
+		}
+		for i := range before {
+			if (once.Ticked[i] != before[i]) != (i == s.Pick) {
+				t.Fatalf("toggle at %d changed box %d: %v -> %v", s.Pick, i, before, once.Ticked)
+			}
+		}
+		twice, _ := ReduceSetup(once, SetupToggle{At: t0})
+		if !slicesEqual(twice.Ticked, before) {
+			t.Fatalf("twice: %v -> %v", before, twice.Ticked)
+		}
+		// What is sent is the ticked values in option order.
+		_, fx := ReduceSetup(once, SetupEnter{At: t0})
+		var want []string
+		for i, o := range sc.Options {
+			if once.Ticked[i] {
+				want = append(want, o.Value)
+			}
+		}
+		got := fx[0].(SendSetupMulti).Values
+		if !slicesEqual(got, want) {
+			t.Fatalf("sent %v, ticked %v", got, want)
+		}
+	})
+}
+
+func TestToggleDoesNothingOnOtherKinds(t *testing.T) {
+	s := loadedSetup(SetupScreen{Step: "x", Ask: AskChoice, Options: []SetupOption{{"a", "A"}}})
+	s2, fx := ReduceSetup(s, SetupToggle{At: t0})
+	if len(fx) != 0 || len(s2.Ticked) != 0 {
+		t.Fatalf("%+v %v", s2, fx)
+	}
+}

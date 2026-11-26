@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -35,6 +36,9 @@ const (
 	// AskContinue is a notice that relay waits on: Enter sends the answer
 	// "ok" and relay goes on to the next step.
 	AskContinue AskKind = "continue"
+	// AskMulti is a list of options with a box each: Space ticks and unticks
+	// the one under the highlight, and Enter sends the ticked values.
+	AskMulti AskKind = "multi"
 )
 
 // SetupOption is one choice of a choice question.
@@ -54,6 +58,8 @@ type SetupScreen struct {
 	Options    []SetupOption
 	// Default is the value a choice starts on.
 	Default string
+	// Defaults are the values of a multi question that start ticked.
+	Defaults []string
 	// Problem is why relay refused the last answer, in its words.
 	Problem string
 	Done    bool
@@ -67,8 +73,11 @@ type Setup struct {
 	// Typed is what has been typed for the question on screen. It is
 	// emptied when it is sent, and whenever a screen arrives.
 	Typed string
-	// Pick is the option a choice question has highlighted.
+	// Pick is the option a choice or a multi question has highlighted.
 	Pick int
+	// Ticked says, for each option of a multi question, whether it is
+	// ticked. It is never mutated in place.
+	Ticked []bool
 	// Sending says an answer is out and relay has not answered.
 	Sending bool
 	// Err is why relay could not be asked, when it could not.
@@ -106,6 +115,9 @@ type (
 		At    time.Time
 		Delta int
 	}
+	// SetupToggle ticks or unticks the highlighted option of a multi
+	// question.
+	SetupToggle struct{ At time.Time }
 	// SetupEnter answers the question with what was typed or highlighted,
 	// or ends the screens when the last one is only a notice.
 	SetupEnter struct{ At time.Time }
@@ -119,6 +131,7 @@ func (e SetupType) at() time.Time         { return e.At }
 func (e SetupBackspace) at() time.Time    { return e.At }
 func (e SetupClear) at() time.Time        { return e.At }
 func (e SetupMove) at() time.Time         { return e.At }
+func (e SetupToggle) at() time.Time       { return e.At }
 func (e SetupEnter) at() time.Time        { return e.At }
 func (e SetupQuit) at() time.Time         { return e.At }
 
@@ -130,10 +143,18 @@ type (
 	// Value is the secret itself for a secret question: the shell sends it
 	// and keeps nothing.
 	SendSetupAnswer struct{ Step, Value string }
+	// SendSetupMulti sends relay the ticked values of a multi question, in
+	// the order of its options. Values is never nil: nothing ticked is an
+	// empty array.
+	SendSetupMulti struct {
+		Step   string
+		Values []string
+	}
 )
 
 func (RequestSetup) effect()    {}
 func (SendSetupAnswer) effect() {}
+func (SendSetupMulti) effect()  {}
 
 // maxSetupText bounds what can be typed or pasted into one question.
 const maxSetupText = 512
@@ -151,10 +172,17 @@ func ReduceSetup(s Setup, e Event) (Setup, []Effect) {
 			return s, nil
 		}
 		s.Err = ""
-		s.Loaded, s.Screen, s.Pick = true, e.Screen, 0
+		s.Loaded, s.Screen, s.Pick, s.Ticked = true, e.Screen, 0, nil
 		for i, o := range e.Screen.Options {
 			if o.Value == e.Screen.Default {
 				s.Pick = i
+			}
+		}
+		if e.Screen.Ask == AskMulti {
+			s.Pick = 0
+			s.Ticked = make([]bool, len(e.Screen.Options))
+			for i, o := range e.Screen.Options {
+				s.Ticked[i] = slices.Contains(e.Screen.Defaults, o.Value)
 			}
 		}
 		if e.Screen.Done {
@@ -180,8 +208,14 @@ func ReduceSetup(s Setup, e Event) (Setup, []Effect) {
 		}
 		return s, nil
 	case SetupMove:
-		if s.Loaded && !s.Sending && s.Screen.Ask == AskChoice && len(s.Screen.Options) > 0 {
+		if s.Loaded && !s.Sending && (s.Screen.Ask == AskChoice || s.Screen.Ask == AskMulti) && len(s.Screen.Options) > 0 {
 			s.Pick = min(max(s.Pick+e.Delta, 0), len(s.Screen.Options)-1)
+		}
+		return s, nil
+	case SetupToggle:
+		if s.Loaded && !s.Sending && s.Screen.Ask == AskMulti && s.Pick >= 0 && s.Pick < len(s.Ticked) {
+			s.Ticked = slices.Clone(s.Ticked)
+			s.Ticked[s.Pick] = !s.Ticked[s.Pick]
 		}
 		return s, nil
 	case SetupEnter:
@@ -228,6 +262,15 @@ func enterSetup(s Setup) (Setup, []Effect) {
 		if s.Typed == "" {
 			return s, nil // nothing to send
 		}
+	case AskMulti:
+		values := []string{}
+		for i, o := range sc.Options {
+			if i < len(s.Ticked) && s.Ticked[i] {
+				values = append(values, o.Value)
+			}
+		}
+		s.Sending = true
+		return s, []Effect{SendSetupMulti{Step: sc.Step, Values: values}}
 	case AskChoice:
 		if len(sc.Options) == 0 {
 			return s, nil
@@ -255,6 +298,8 @@ func SetupHint(s Setup) string {
 		return "enter takes the suggestion, or sends what you typed · ctrl+c quits"
 	case AskChoice:
 		return "j/k or arrows move · enter or space chooses · ctrl+c quits"
+	case AskMulti:
+		return "j/k or arrows move · space ticks · enter sends the ticked · ctrl+c quits"
 	}
 	return "enter continues · ctrl+c quits"
 }

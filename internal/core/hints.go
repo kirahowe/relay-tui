@@ -63,6 +63,9 @@ func (h Hub) EnterHint() string {
 		if pl.Box == BoxChat { // only under a page
 			return "enter type"
 		}
+		if pl.Box == BoxSettings {
+			return "enter settings"
+		}
 		return "enter in"
 	}
 	return ""

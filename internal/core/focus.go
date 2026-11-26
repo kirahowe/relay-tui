@@ -30,13 +30,16 @@ type Box int
 const (
 	BoxRoles Box = iota
 	BoxPages
+	// BoxSettings is the Settings line at the foot of the sidebar: Enter on
+	// it opens the settings overlay.
+	BoxSettings
 	BoxMain
 	BoxChat
 )
 
 // Boxes lists the boxes in reading order: left to right, top to bottom
 // in each column. Tab goes round them in this order.
-var Boxes = []Box{BoxRoles, BoxPages, BoxMain, BoxChat}
+var Boxes = []Box{BoxRoles, BoxPages, BoxSettings, BoxMain, BoxChat}
 
 func (b Box) String() string {
 	switch b {
@@ -44,6 +47,8 @@ func (b Box) String() string {
 		return "roles"
 	case BoxPages:
 		return "pages"
+	case BoxSettings:
+		return "settings"
 	case BoxMain:
 		return "main"
 	case BoxChat:
@@ -84,7 +89,7 @@ type Layout struct {
 // Has says box b is on screen.
 func (l Layout) Has(b Box) bool {
 	switch b {
-	case BoxRoles:
+	case BoxRoles, BoxSettings:
 		return !l.Bare
 	case BoxPages:
 		return l.Pages && !l.Bare
@@ -108,6 +113,9 @@ func (l Layout) Neighbor(from Box, d Dir) (Box, bool) {
 			to = BoxMain
 		case DirDown:
 			to = BoxPages
+			if !l.Pages {
+				to = BoxSettings
+			}
 		default:
 			return from, false
 		}
@@ -117,6 +125,20 @@ func (l Layout) Neighbor(from Box, d Dir) (Box, bool) {
 			to = BoxMain
 		case DirUp:
 			to = BoxRoles
+		case DirDown:
+			to = BoxSettings
+		default:
+			return from, false
+		}
+	case BoxSettings:
+		switch d {
+		case DirRight:
+			to = BoxMain
+		case DirUp:
+			to = BoxPages
+			if !l.Pages {
+				to = BoxRoles
+			}
 		default:
 			return from, false
 		}
