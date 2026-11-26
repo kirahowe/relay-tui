@@ -19,6 +19,6 @@
  ␛[0;36m║␛[m ␛[0;33m- :old-07 nil␛[m                                                             ␛[m ␛[0;36m║␛[m
  ␛[0;36m║␛[m ␛[0;36m+ :new-07 {:ok true}␛[m                                                      ␛[m ␛[0;36m║␛[m
  ␛[0;36m║␛[m ␛[0;33m- :old-08 nil␛[m                                                             ␛[m ␛[0;36m║␛[m
- ␛[0;36m║␛[m ␛[0;2m↓ 27 more␛[m                                                                 ␛[m ␛[0;36m║␛[m
+ ␛[0;36m║␛[m ␛[0;2m↓ 27 more · pgdn␛[m                                                          ␛[m ␛[0;36m║␛[m
  ␛[0;36m╰␛[m␛[0;36m════════════════════════════════════════════════════════════════════════════␛[m␛[0;36m╯␛[m
  ␛[0;2mj/k or arrows move · enter or space chooses · pgup/pgdn scroll · esc closes␛[m

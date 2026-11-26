@@ -278,10 +278,10 @@ func scrollBody(body []string, sel, n, scroll int, manual bool) (rows []string, 
 	rows = append([]string(nil), body[start:min(start+n, len(body))]...)
 	if n >= 3 {
 		if start > 0 {
-			rows[0] = styled(faint, "↑ "+fmt.Sprint(start+1)+" more")
+			rows[0] = styled(faint, "↑ "+fmt.Sprint(start+1)+" more · pgup")
 		}
 		if hidden := len(body) - (start + n); hidden > 0 {
-			rows[len(rows)-1] = styled(faint, "↓ "+fmt.Sprint(hidden+1)+" more")
+			rows[len(rows)-1] = styled(faint, "↓ "+fmt.Sprint(hidden+1)+" more · pgdn")
 		}
 	}
 	return rows, start, maxStart

@@ -241,6 +241,18 @@ func TestSettingsScrollAndRetryThroughTheModel(t *testing.T) {
 	if out := ansi.Strip(m.View().Content); !strings.Contains(out, "Apply") {
 		t.Fatalf("j did not bring the highlight back:\n%s", out)
 	}
+	for i := 0; i < 20; i++ {
+		m = feed(m, tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	}
+	if out := ansi.Strip(m.View().Content); !strings.Contains(out, "line 00") || !strings.Contains(out, "more · pgdn") {
+		t.Fatalf("the wheel did not scroll the overlay to the top:\n%s", out)
+	}
+	for i := 0; i < 20; i++ {
+		m = feed(m, tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	}
+	if out := ansi.Strip(m.View().Content); !strings.Contains(out, "Apply") || !strings.Contains(out, "more · pgup") {
+		t.Fatalf("the wheel did not scroll the overlay back down:\n%s", out)
+	}
 }
 
 type answerConn struct {

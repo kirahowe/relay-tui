@@ -455,15 +455,20 @@ func (m *Model) scroll(a core.TranscriptAction, now time.Time) core.Event {
 	return core.TranscriptKey{At: now, Action: a, Max: f.Max, Page: page}
 }
 
-// hubWheel scrolls the conversation three lines at a time.
+// hubWheel scrolls the conversation, or the settings overlay over it,
+// three lines at a time.
 func (m *Model) hubWheel(w tea.MouseWheelMsg, now time.Time) []core.Event {
-	a := core.TranscriptPageUp
+	a, delta := core.TranscriptPageUp, -3
 	switch w.Button {
 	case tea.MouseWheelUp:
 	case tea.MouseWheelDown:
-		a = core.TranscriptPageDown
+		a, delta = core.TranscriptPageDown, 3
 	default:
 		return nil
+	}
+	if core.HubSurface(m.hub).Kind == core.SurfaceSettings {
+		f := m.hubFrame(now)
+		return []core.Event{core.SetupScroll{At: now, Delta: delta, From: f.Top, Max: f.Max}}
 	}
 	return []core.Event{core.TranscriptKey{At: now, Action: a, Max: m.hubFrame(now).Max, Page: 3}}
 }
