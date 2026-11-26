@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"image/color"
 	"reflect"
+	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/textarea"
@@ -404,6 +405,9 @@ func (m *Model) effect(f core.Effect, now time.Time) tea.Cmd {
 		m.conn.CardOp(f.Card, f.Op)
 	case core.InsertInput:
 		m.editDraft(f.Role, func(s string) string { return s + f.Text }, func() { m.input.InsertString(f.Text) })
+	case core.ShowPaste:
+		show := func(s string) string { return strings.Replace(s, f.Token, f.Text, 1) }
+		m.editDraft(f.Role, show, func() { m.showPaste(f.Token, f.Text) })
 	case core.RestoreInput:
 		m.editDraft(f.Role, func(s string) string { return ahead(f.Text, s) }, nil)
 	case core.RestoreDraft:
@@ -437,6 +441,25 @@ func (m *Model) editDraft(role string, edit func(string) string, box func()) {
 		return
 	}
 	m.hub = core.SetDraftText(m.hub, role, edit(m.hub.DraftOf(role).Text))
+}
+
+// showPaste puts text in place of the first token in the input box, with
+// the cursor just after the text, where the operator goes on typing.
+func (m *Model) showPaste(token, text string) {
+	before, after, ok := strings.Cut(m.input.Value(), token)
+	if !ok {
+		return
+	}
+	m.input.SetValue(before + text)
+	row, col := m.input.Line(), m.input.Column()
+	m.input.InsertString(after)
+	// The box moves its cursor by screen lines, not lines of text, so walk
+	// down from the top to the line, then along it.
+	m.input.MoveToBegin()
+	for i := 0; m.input.Line() < row && i <= m.input.Length(); i++ {
+		m.input.CursorDown()
+	}
+	m.input.SetCursorColumn(col)
 }
 
 // ahead is text put back ahead of what has been typed since.

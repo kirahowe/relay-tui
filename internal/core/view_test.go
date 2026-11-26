@@ -421,7 +421,7 @@ func TestRestoreHubRenumbersSavedPastes(t *testing.T) {
 	got := restoredDrafts(fx)
 	saved := left.DraftOf("mail").Pastes // #1, #2
 	moved := []Paste{{ID: 2, Text: saved[0].Text}, {ID: 3, Text: saved[1].Text}}
-	if want := "see " + moved[0].Token() + " and " + moved[1].Token(); got["mail"] != want || h.Notice != "" {
+	if want := "see " + moved[0].Token() + " and " + moved[1].Token(); got["mail"] != want || h.Notice != PasteAgainNote { // the paste's note, and none from the restore
 		t.Fatalf("mail %q want %q notice %q", got["mail"], want, h.Notice)
 	}
 	d := h.DraftOf("mail")

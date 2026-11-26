@@ -107,8 +107,9 @@ func reduceSingleTop(x Single, e Event) (Single, []Effect) {
 		if x.State.Phase == Exited || e.Text == "" {
 			return x, nil
 		}
-		p := x.Draft.paste(e.Text)
-		return x, []Effect{InsertInput{Text: p.Token()}}
+		f, note := x.Draft.pasted("", e.Text)
+		x.State.Message = Message{Text: note, At: e.At}
+		return x, []Effect{f}
 	case Submit:
 		if strings.TrimSpace(e.Text) != "" {
 			e.Pastes = x.Draft.take(e.Text)

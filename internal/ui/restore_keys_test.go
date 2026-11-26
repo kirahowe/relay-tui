@@ -342,3 +342,53 @@ func TestALiveXRightAfterTheScreenAppearsDoesNotPressAHeldFocus(t *testing.T) {
 		t.Fatalf("a live x once armed: %+v", calls)
 	}
 }
+
+// Pasting the same text again opens its placeholder in the input box:
+// the text takes its place, editable, with the cursor just after it, so
+// typing goes on from there.
+func TestPasteAgainShowsItInTheBox(t *testing.T) {
+	now := time.Now()
+	m := update(New(nopConn{}).Open("dev"), tea.WindowSizeMsg{Width: 120, Height: 30}, letter('i'),
+		ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: restoreRoles}),
+		ev(core.Attached{At: now, Role: "dev", Session: "s1"}))
+	m = typeText(m, "read ")
+	m = update(m, tea.PasteMsg{Content: "one\ntwo\nthree"})
+	m = typeText(m, " and ")
+	m = update(m, tea.PasteMsg{Content: "four"})
+	m = typeText(m, " now")
+	if got := m.input.Value(); got != "read [pasted 3 lines #1] and [pasted 1 line #2] now" {
+		t.Fatalf("input %q", got)
+	}
+	m = update(m, tea.PasteMsg{Content: "one\ntwo\nthree"})
+	if got := m.input.Value(); got != "read one\ntwo\nthree and [pasted 1 line #2] now" {
+		t.Fatalf("input %q", got)
+	}
+	if m.hub.Notice != core.PasteShownNote {
+		t.Fatalf("notice %q", m.hub.Notice)
+	}
+	m = typeText(m, "!")
+	if got := m.input.Value(); got != "read one\ntwo\nthree! and [pasted 1 line #2] now" {
+		t.Fatalf("typing after the shown paste went to %q", got)
+	}
+	if ps := pastesOf(m, "dev"); len(ps) != 1 || ps[0].Text != "four" {
+		t.Fatalf("pastes %+v", ps)
+	}
+}
+
+// The cursor lands after the shown paste when the lines before it wrap
+// in the box.
+func TestPasteAgainCursorPastWrappedLines(t *testing.T) {
+	now := time.Now()
+	m := update(New(nopConn{}).Open("dev"), tea.WindowSizeMsg{Width: 80, Height: 24}, letter('i'),
+		ev(core.HubConnected{At: now}), ev(core.RosterUpdate{At: now, Roles: restoreRoles}),
+		ev(core.Attached{At: now, Role: "dev", Session: "s1"}))
+	long := strings.Repeat("word ", 60)
+	m = typeText(m, long)
+	m = update(m, tea.PasteMsg{Content: "a\nb"})
+	m = typeText(m, " tail")
+	m = update(m, tea.PasteMsg{Content: "a\nb"})
+	m = typeText(m, "!")
+	if got, want := m.input.Value(), long+"a\nb! tail"; got != want {
+		t.Fatalf("input %q, want %q", got, want)
+	}
+}

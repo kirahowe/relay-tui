@@ -1020,8 +1020,16 @@ for a single line. When you send, each placeholder still in the prompt is
 replaced by the pasted text, in one pass (pasted text that happens to
 spell another placeholder is not expanded again). The prompt is plain
 text: no resource block, no label, no note in the transcript. Delete a
-placeholder from the input and that paste is not sent. Line breaks in a
-paste may arrive as LF, CR or CRLF depending on the terminal; all three
+placeholder from the input and that paste is not sent.
+
+To see what is behind a placeholder, paste the same text again. The
+placeholder turns into the text itself, which you can then read and edit
+like anything you typed, and the cursor goes just after it. After each
+paste the status line says `paste it again to show it in full` until the
+next key. A paste whose placeholder you deleted, or a different text, is
+held as a new paste.
+
+Line breaks in a paste may arrive as LF, CR or CRLF depending on the terminal; all three
 count as lines and are sent as LF. A terminal that
 does not do bracketed paste types the text in as keys, and relay-tui
 cannot tell. relay cleans what you paste when it arrives (invisible

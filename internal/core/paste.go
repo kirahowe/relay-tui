@@ -11,7 +11,9 @@ import (
 // and relay cleans it on arrival. It is not typed into the prompt, though.
 // It is held, the input shows a placeholder so a long paste does not fill
 // the box, and on send the placeholder is replaced by the text itself.
-// Delete the placeholder and the paste is not sent.
+// Delete the placeholder and the paste is not sent. Paste the same text
+// again while its placeholder is in the input and the placeholder opens
+// up: the text itself takes its place, to read and edit like typed text.
 
 // Paste is a block of pasted text held until its placeholder is sent.
 type Paste struct {
@@ -61,6 +63,20 @@ type InsertInput struct{ Role, Text string }
 
 func (InsertInput) effect() {}
 
+// ShowPaste asks the shell to put Text in place of Token, the first time
+// it appears in Role's input ("" against a single agent), with the
+// cursor just after it.
+type ShowPaste struct{ Role, Token, Text string }
+
+func (ShowPaste) effect() {}
+
+// PasteAgainNote is what the status line says when text is pasted: how
+// to see it.
+const PasteAgainNote = "paste it again to show it in full"
+
+// PasteShownNote is what the status line says when a paste is shown.
+const PasteShownNote = "the paste is shown in full"
+
 // Message is a short word for the status line that goes by itself.
 type Message struct {
 	Text string
@@ -81,6 +97,23 @@ func (d *Draft) paste(text string) Paste {
 	p := Paste{ID: d.NextPaste, Text: NormalizeLineBreaks(text)}
 	d.Pastes = append(d.Pastes, p)
 	return p
+}
+
+// pasted is what a paste into the draft does: when the draft holds a
+// paste of the same text whose placeholder is still in the input, that
+// paste is shown in full and is no longer held (the shell puts its text
+// in the input, which syncs back as the draft's text); otherwise the text is held as a new paste. role is the input's
+// role ("" against a single agent). The note says which, for the status
+// line.
+func (d *Draft) pasted(role, text string) (f Effect, note string) {
+	text = NormalizeLineBreaks(text)
+	for _, p := range d.Pastes {
+		if p.Text == text && strings.Contains(d.Text, p.Token()) {
+			d.Pastes = slices.DeleteFunc(slices.Clone(d.Pastes), func(q Paste) bool { return q.ID == p.ID })
+			return ShowPaste{Role: role, Token: p.Token(), Text: p.Text}, PasteShownNote
+		}
+	}
+	return InsertInput{Role: role, Text: d.paste(text).Token()}, PasteAgainNote
 }
 
 // take removes from the draft, and gives back, the pastes text names: a

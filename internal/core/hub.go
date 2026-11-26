@@ -748,8 +748,9 @@ func (r *hubReducer) apply(e Event) {
 		if role == "" || e.Text == "" || r.chatExited() {
 			return // not at the input
 		}
-		p := r.draftOf(role).paste(e.Text)
-		r.emit(InsertInput{Role: role, Text: p.Token()})
+		f, note := r.draftOf(role).pasted(role, e.Text)
+		h.Notice = note
+		r.emit(f)
 	case Submit:
 		role := h.ChatRole()
 		if strings.TrimSpace(e.Text) == "" || role == "" || h.List {
