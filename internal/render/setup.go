@@ -217,7 +217,8 @@ func setupScreen(s core.Setup, o setupOpts, notice string, width, height int) Se
 	}
 	bh := min(len(body)+2, rows-top)
 	start, maxStart := 0, 0
-	if len(body) > bh-2 {
+	scrolls := len(body) > bh-2
+	if scrolls {
 		body, start, maxStart = scrollBody(body, sel, max(bh-2, 0), s.Scroll, s.Manual)
 	}
 	left := max((width-bw)/2, 0)
@@ -235,9 +236,15 @@ func setupScreen(s core.Setup, o setupOpts, notice string, width, height int) Se
 	for len(out) < height-1 {
 		out = append(out, "")
 	}
+	// A notice, or relay's problem with the last answer when the body
+	// scrolls and so may hold it out of view, takes the key hints' row:
+	// a refusal is never off the screen (relay#490).
 	bottom := " " + Faint(o.hint(s), max(width-2, 1))
-	if notice != "" {
+	switch {
+	case notice != "":
 		bottom = " " + styled(warnColour, said(notice))
+	case scrolls && sc.Problem != "" && !s.Sending:
+		bottom = " " + styled(warnColour, said("! "+sc.Problem))
 	}
 	out = append(out[:min(len(out), height-1)], bottom)
 	for i := range out {

@@ -229,3 +229,26 @@ func TestSettingsLongReviewScrollsAndSaysWhatIsHidden(t *testing.T) {
 	top.Scroll = 0
 	t.Run("top", func(t *testing.T) { requireGolden(t, SettingsView(top, "", 80, 24).Content) })
 }
+
+// relay's problem with the last answer is on the screen even when a long
+// list holds it below the fold: it takes the key hints' row (relay#490).
+func TestAProblemBelowALongListIsOnTheBottomRow(t *testing.T) {
+	var opts []core.SetupOption
+	ticked := make([]bool, 40)
+	for i := range 40 {
+		opts = append(opts, core.SetupOption{Value: fmt.Sprint(i), Label: fmt.Sprintf("List %02d", i)})
+	}
+	sc := core.SetupScreen{Step: "apple-lists", Title: "Choose reminder lists", Ask: core.AskMulti, Options: opts, Problem: "Select only reminder lists from the list."}
+	out := ansi.Strip(SettingsView(core.Setup{Loaded: true, Screen: sc, Ticked: ticked}, "", 80, 24).Content)
+	rows := strings.Split(out, "\n")
+	if last := rows[len(rows)-1]; !strings.Contains(last, "! Select only reminder lists from the list.") {
+		t.Fatalf("the problem is not on the bottom row:\n%s", out)
+	}
+	// A screen that fits keeps the problem under its options and the hints below.
+	sc.Options = opts[:3]
+	out = ansi.Strip(SettingsView(core.Setup{Loaded: true, Screen: sc, Ticked: ticked[:3]}, "", 80, 24).Content)
+	rows = strings.Split(out, "\n")
+	if !strings.Contains(out, "! Select only") || !strings.Contains(rows[len(rows)-1], "esc closes") {
+		t.Fatalf("a screen that fits:\n%s", out)
+	}
+}

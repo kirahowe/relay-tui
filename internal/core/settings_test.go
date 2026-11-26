@@ -1,6 +1,7 @@
 package core
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -219,5 +220,18 @@ func TestEverySetupKeyIsTheOperators(t *testing.T) {
 		if !fromOperator(e) {
 			t.Errorf("%T is not the operator's", e)
 		}
+	}
+}
+
+// The hint says what a does: it clears all when all are selected
+// (relay#490), and fits in 80 columns with esc.
+func TestTheMultiHintSaysWhatADoesAndFits(t *testing.T) {
+	s := Setup{Loaded: true, Screen: SetupScreen{Ask: AskMulti}, Ticked: []bool{true, false}}
+	if h := SettingsHint(s); !strings.Contains(h, "a selects all") || !strings.HasSuffix(h, "esc closes") || len([]rune(h)) > 78 {
+		t.Fatalf("hint %q", h)
+	}
+	s.Ticked = []bool{true, true}
+	if h := SettingsHint(s); !strings.Contains(h, "a clears all") {
+		t.Fatalf("hint %q", h)
 	}
 }

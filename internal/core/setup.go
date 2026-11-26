@@ -358,7 +358,7 @@ func SetupHint(s Setup) string {
 	case AskChoice:
 		return "j/k or arrows move · enter or space chooses · ctrl+c quits"
 	case AskMulti:
-		return "j/k or arrows move · space selects · a selects all · enter continues · ctrl+c quits"
+		return "j/k move · space selects · " + allKey(s) + " · enter continues · ctrl+c quits"
 	}
 	return "enter continues · ctrl+c quits"
 }

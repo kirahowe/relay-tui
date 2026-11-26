@@ -248,7 +248,7 @@ func (a App) mayTake(need authority, id string, at time.Time) bool {
 // Notes for a key the app did not let through.
 const (
 	ReplayedNote = "a key typed while connecting answers nothing: press it again"
-	TooSoonNote  = "too soon after it came on screen: press it again"
+	TooSoonNote  = "too soon after the screen changed: press it again"
 )
 
 // refusal is what to say about an event mayTake refused.

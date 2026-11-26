@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Settings is relay's own screen for turning on what roles may use. relay
 // asks the questions (_relay/settings) and takes the answers
@@ -96,6 +99,15 @@ func reduceSettings(h Hub, e Event) (Hub, []Effect) {
 	return h, out
 }
 
+// allKey says what a does on a multi question: it clears every option
+// when all are selected, and selects them all otherwise.
+func allKey(s Setup) string {
+	if len(s.Ticked) > 0 && !slices.Contains(s.Ticked, false) {
+		return "a clears all"
+	}
+	return "a selects all"
+}
+
 // SettingsHint is the keys the overlay offers, for its bottom row.
 func SettingsHint(s Setup) string {
 	switch {
@@ -104,13 +116,15 @@ func SettingsHint(s Setup) string {
 	case !s.Loaded, s.Sending:
 		return "working… · esc closes"
 	}
+	// Short enough for 80 columns: the scroll keys are named on the
+	// markers of a body that scrolls, not here.
 	keys := map[AskKind]string{
 		AskSecret:   "paste or type · enter sends · ctrl+u clears",
 		AskText:     "type · enter sends",
-		AskChoice:   "j/k or arrows move · enter or space chooses",
-		AskMulti:    "j/k or arrows move · space selects · a selects all · enter continues",
+		AskChoice:   "j/k move · enter chooses",
+		AskMulti:    "j/k move · space selects · " + allKey(s) + " · enter continues",
 		AskContinue: "enter continues",
 		AskNone:     "enter closes",
 	}[s.Screen.Ask]
-	return keys + " · pgup/pgdn scroll · esc closes"
+	return keys + " · esc closes"
 }

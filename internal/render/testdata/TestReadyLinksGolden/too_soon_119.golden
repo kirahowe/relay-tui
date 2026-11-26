@@ -10,7 +10,7 @@
 
 
 
- ␛[0;2m! too soon after it came on screen: press it again␛[m
+ ␛[0;2m! too soon after the screen changed: press it again␛[m
  ␛[0;1mrelay cannot say where this link came from. Keep it?␛[m
    hxxps://bit[.]example/3xQ9
  ␛[0;1mMOVING␛[m  ␛[0;36my␛[m␛[0;2m keep␛[m␛[0;2m • ␛[m␛[0;36many␛[m␛[0;2m other key leaves it broken␛[m

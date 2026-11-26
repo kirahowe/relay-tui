@@ -262,7 +262,7 @@ func TestKeepingAndDroppingALinkFromTheReadyView(t *testing.T) {
 	h.keys("\ry")
 	h.waitScreen("the question and the refusal of the early y", func(s string) bool {
 		return strings.Contains(s, "relay cannot say where this link came from. Keep it?") && strings.Contains(s, "y keep") &&
-			strings.Contains(s, "too soon after it came on screen")
+			strings.Contains(s, "too soon after the screen changed")
 	})
 	if got := h.logged("link-keep"); len(got) != 0 {
 		t.Fatalf("an early y kept the link: %v", got)
@@ -353,7 +353,7 @@ func TestKeepingALinkFromTheBoard(t *testing.T) {
 	h.keys("\ry")
 	h.waitScreen("the question and the refusal of the early y", func(s string) bool {
 		flat := strings.Join(strings.Fields(strings.NewReplacer("│", " ", "╯", " ", "╰", " ", "─", " ").Replace(s)), " ")
-		return strings.Contains(s, "Keep it?") && strings.Contains(s, "y keep") && strings.Contains(flat, "too soon after it came on screen")
+		return strings.Contains(s, "Keep it?") && strings.Contains(s, "y keep") && strings.Contains(flat, "too soon after the screen changed")
 	})
 	if got := h.logged("link-keep"); len(got) != 0 {
 		t.Fatalf("an early y kept the link: %v", got)
