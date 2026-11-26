@@ -1,6 +1,7 @@
 package render
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,9 @@ import (
 // SetupFrame is the first-run screen. When Cursor is set, the cursor goes at
 // CursorX, CursorY.
 type SetupFrame struct {
+	// Start is the first body row drawn, Max the furthest it can scroll and
+	// Page how many rows a page key moves.
+	Start, Max, Page int
 	Content          string
 	Cursor           bool
 	CursorX, CursorY int
@@ -72,7 +76,7 @@ func SetupView(s core.Setup, now time.Time, width, height int) SetupFrame {
 // in it, and its title says whose it is.
 func SettingsView(s core.Setup, width, height int) HubFrame {
 	f := setupScreen(s, settingsOpts, width, height)
-	return HubFrame{Content: f.Content, Active: core.SurfaceSettings,
+	return HubFrame{Content: f.Content, Active: core.SurfaceSettings, Top: f.Start, Max: f.Max, Page: f.Page,
 		Cursor: f.Cursor, InputX: f.CursorX, InputY: f.CursorY}
 }
 
@@ -194,11 +198,9 @@ func setupScreen(s core.Setup, o setupOpts, width, height int) SetupFrame {
 		top = 0
 	}
 	bh := min(len(body)+2, rows-top)
+	start, maxStart := 0, 0
 	if len(body) > bh-2 {
-		if o.settings && sel >= 0 {
-			body = scrollTo(body, sel, bh-2)
-		}
-		body = body[:max(bh-2, 0)]
+		body, start, maxStart = scrollBody(body, sel, max(bh-2, 0), s.Scroll, s.Manual)
 	}
 	left := max((width-bw)/2, 0)
 	live := !s.Sending && s.Loaded && (sc.Ask == core.AskSecret || sc.Ask == core.AskText) && curRow >= 0 && curRow < bh-2
@@ -219,7 +221,7 @@ func setupScreen(s core.Setup, o setupOpts, width, height int) SetupFrame {
 	for i := range out {
 		out[i] = truncate(out[i], width)
 	}
-	f := SetupFrame{Content: strings.Join(out, "\n")}
+	f := SetupFrame{Content: strings.Join(out, "\n"), Start: start, Max: maxStart, Page: max(bh-4, 1)} // a page leaves out the two marker rows, so no row is skipped
 	if live {
 		f.Cursor = true
 		f.CursorX = left + 2 + curCol // the border and a space
@@ -235,17 +237,30 @@ var (
 	addedLine   = accent
 )
 
-// scrollTo is body cut to the last n rows that end at row sel or after,
-// with sel in them: it keeps the top while the highlight fits, and
-// otherwise drops the rows above it. A faint row says how many went.
-func scrollTo(body []string, sel, n int) []string {
-	if n <= 1 || len(body) <= n {
-		return body
+// scrollBody is the n rows of body that show: from the row the operator
+// scrolled to (manual), else from where the highlighted row (sel, or -1 for
+// none) is in view. A faint row at the top or the bottom says how many rows
+// are out of view. It also gives the first row drawn and the furthest it can
+// go, for the keys that scroll.
+func scrollBody(body []string, sel, n, scroll int, manual bool) (rows []string, start, maxStart int) {
+	maxStart = max(len(body)-n, 0)
+	switch {
+	case manual:
+		start = scroll
+	case sel >= 0 && len(body)-1-sel <= n/3:
+		start = maxStart // the options are near the end: show the end, so none is hidden
+	case sel >= 0:
+		start = sel - n + 2 // the highlight on the last row but one: the marker below stays clear of it
 	}
-	start := max(sel-n+1, 0)
-	out := append([]string(nil), body[start:min(start+n, len(body))]...)
-	if start > 0 {
-		out[0] = styled(faint, "↑ "+plural(start+1, "line")+" above")
+	start = min(max(start, 0), maxStart)
+	rows = append([]string(nil), body[start:min(start+n, len(body))]...)
+	if n >= 3 {
+		if start > 0 {
+			rows[0] = styled(faint, "↑ "+fmt.Sprint(start+1)+" more")
+		}
+		if hidden := len(body) - (start + n); hidden > 0 {
+			rows[len(rows)-1] = styled(faint, "↓ "+fmt.Sprint(hidden+1)+" more")
+		}
 	}
-	return out
+	return rows, start, maxStart
 }

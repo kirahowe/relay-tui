@@ -99,22 +99,18 @@ func reduceSettings(h Hub, e Event) (Hub, []Effect) {
 // SettingsHint is the keys the overlay offers, for its bottom row.
 func SettingsHint(s Setup) string {
 	switch {
-	case !s.Loaded && s.Err == "":
-		return "esc closes"
-	case s.Sending:
+	case !s.Loaded && s.Err != "" && !s.Sending:
+		return "enter tries again · esc closes"
+	case !s.Loaded, s.Sending:
 		return "working… · esc closes"
 	}
-	switch s.Screen.Ask {
-	case AskSecret:
-		return "paste or type · enter sends · ctrl+u clears · esc closes"
-	case AskText:
-		return "type · enter sends · esc closes"
-	case AskChoice:
-		return "j/k or arrows move · enter or space chooses · esc closes"
-	case AskMulti:
-		return "j/k or arrows move · space ticks · enter sends the ticked · esc closes"
-	case AskContinue:
-		return "enter continues · esc closes"
-	}
-	return "enter or esc closes"
+	keys := map[AskKind]string{
+		AskSecret:   "paste or type · enter sends · ctrl+u clears",
+		AskText:     "type · enter sends",
+		AskChoice:   "j/k or arrows move · enter or space chooses",
+		AskMulti:    "j/k or arrows move · space ticks · enter sends the ticked",
+		AskContinue: "enter continues",
+		AskNone:     "enter closes",
+	}[s.Screen.Ask]
+	return keys + " · pgup/pgdn scroll · esc closes"
 }

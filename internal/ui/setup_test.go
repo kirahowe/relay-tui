@@ -203,3 +203,41 @@ type settingsConn struct {
 }
 
 func (c settingsConn) SettingsScreen() { *c.asked++ }
+
+// PgUp and PgDn scroll the overlay's body from where it was drawn, j and k
+// bring it back to the highlight, and Enter after a refusal asks again.
+func TestSettingsScrollAndRetryThroughTheModel(t *testing.T) {
+	asked := 0
+	m := New(settingsConn{nopConn: nopConn{}, asked: &asked}).Open("dev")
+	m.clock = func() time.Time { return t0 }
+	m = feed(m, tea.WindowSizeMsg{Width: 80, Height: 24}, EventMsg{Event: core.HubConnected{At: t0}},
+		EventMsg{Event: core.RosterUpdate{At: t0, Roles: []core.Role{{ID: "dev", Title: "Dev", Conv: &core.RosterConv{Session: "s1", Turn: core.TurnIdle}}}}},
+		EventMsg{Event: core.Attached{At: t0, Role: "dev", Session: "s1"}}, tea.KeyPressMsg{Code: 'i', Text: "i"})
+	for _, r := range "/setup" {
+		m = feed(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	m = feed(m, tea.KeyPressMsg{Code: tea.KeyEnter}, EventMsg{Event: core.SettingsScreenLoaded{At: t0, Err: "refused"}})
+	m = feed(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if asked != 2 {
+		t.Fatalf("asked %d times, want a retry", asked)
+	}
+	lines := []string{"head"}
+	for i := 0; i < 40; i++ {
+		lines = append(lines, fmt.Sprintf("+ line %02d", i))
+	}
+	m = feed(m, EventMsg{Event: core.SettingsScreenLoaded{At: t0, Screen: core.SetupScreen{Step: "r", Title: "Review", Lines: lines, Ask: core.AskChoice,
+		Options: []core.SetupOption{{Value: "apply", Label: "Apply"}}}}})
+	if out := ansi.Strip(m.View().Content); !strings.Contains(out, "Apply") || strings.Contains(out, "line 00") {
+		t.Fatalf("follow view:\n%s", out)
+	}
+	for i := 0; i < 6; i++ {
+		m = feed(m, tea.KeyPressMsg{Code: tea.KeyPgUp})
+	}
+	if out := ansi.Strip(m.View().Content); !strings.Contains(out, "line 00") || strings.Contains(out, "Apply") || !strings.Contains(out, "↓ ") {
+		t.Fatalf("scrolled to the top:\n%s", out)
+	}
+	m = feed(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	if out := ansi.Strip(m.View().Content); !strings.Contains(out, "Apply") {
+		t.Fatalf("j did not bring the highlight back:\n%s", out)
+	}
+}

@@ -78,6 +78,11 @@ type Setup struct {
 	// Ticked says, for each option of a multi question, whether it is
 	// ticked. It is never mutated in place.
 	Ticked []bool
+	// Scroll is the first row of the screen's body shown when the body is
+	// taller than the box and the operator has scrolled it (Manual).
+	// Otherwise the body follows the highlight.
+	Scroll int
+	Manual bool
 	// Sending says an answer is out and relay has not answered.
 	Sending bool
 	// Err is why relay could not be asked, when it could not.
@@ -115,6 +120,12 @@ type (
 		At    time.Time
 		Delta int
 	}
+	// SetupScroll scrolls the body by Delta rows from From, the first row
+	// the frame drew, to at most Max (what the frame says it can).
+	SetupScroll struct {
+		At               time.Time
+		Delta, From, Max int
+	}
 	// SetupToggle ticks or unticks the highlighted option of a multi
 	// question.
 	SetupToggle struct{ At time.Time }
@@ -131,6 +142,7 @@ func (e SetupType) at() time.Time         { return e.At }
 func (e SetupBackspace) at() time.Time    { return e.At }
 func (e SetupClear) at() time.Time        { return e.At }
 func (e SetupMove) at() time.Time         { return e.At }
+func (e SetupScroll) at() time.Time       { return e.At }
 func (e SetupToggle) at() time.Time       { return e.At }
 func (e SetupEnter) at() time.Time        { return e.At }
 func (e SetupQuit) at() time.Time         { return e.At }
@@ -173,6 +185,7 @@ func ReduceSetup(s Setup, e Event) (Setup, []Effect) {
 		}
 		s.Err = ""
 		s.Loaded, s.Screen, s.Pick, s.Ticked = true, e.Screen, 0, nil
+		s.Scroll, s.Manual = 0, false
 		for i, o := range e.Screen.Options {
 			if o.Value == e.Screen.Default {
 				s.Pick = i
@@ -210,6 +223,12 @@ func ReduceSetup(s Setup, e Event) (Setup, []Effect) {
 	case SetupMove:
 		if s.Loaded && !s.Sending && (s.Screen.Ask == AskChoice || s.Screen.Ask == AskMulti) && len(s.Screen.Options) > 0 {
 			s.Pick = min(max(s.Pick+e.Delta, 0), len(s.Screen.Options)-1)
+			s.Manual = false // the body follows the highlight again
+		}
+		return s, nil
+	case SetupScroll:
+		if s.Loaded {
+			s.Scroll, s.Manual = min(max(e.From+e.Delta, 0), max(e.Max, 0)), true
 		}
 		return s, nil
 	case SetupToggle:
@@ -247,6 +266,11 @@ func appendTyped(typed, text string, k AskKind) string {
 }
 
 func enterSetup(s Setup) (Setup, []Effect) {
+	if !s.Loaded && s.Err != "" && !s.Sending {
+		// The first screen could not be had: Enter asks again.
+		s.Err, s.Sending = "", true
+		return s, []Effect{RequestSetup{}}
+	}
 	if !s.Loaded || s.Sending {
 		return s, nil
 	}

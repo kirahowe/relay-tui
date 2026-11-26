@@ -128,3 +128,16 @@ func TestEnterOnTheSettingsLineOpensTheOverlay(t *testing.T) {
 		t.Fatalf("the keys did not come back to the line: %+v", h.Place())
 	}
 }
+
+func TestSettingsRetryAsksRelayAgainAndEscCloses(t *testing.T) {
+	h := openedSettings(t)
+	h, _ = apply(t, h, SettingsScreenLoaded{At: t0, Err: "refused"})
+	h2, fx := apply(t, h, SetupEnter{At: t0})
+	if !h2.Settings.Open || len(fx) != 1 || fx[0] != (RequestSettings{}) {
+		t.Fatalf("open %v fx %v", h2.Settings.Open, fx)
+	}
+	h, _ = apply(t, h, SetupQuit{At: t0})
+	if h.Settings.Open {
+		t.Fatal("Esc did not close it")
+	}
+}

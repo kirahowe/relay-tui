@@ -19,7 +19,15 @@ import (
 // on screen. Letters type into a text or a secret question and move in a
 // choice. It never decides what an answer means.
 func setupIntent(k tea.KeyPressMsg, s core.Setup, now time.Time) core.Event {
+	return setupKey(k, s, now, render.SetupFrame{})
+}
+
+func setupKey(k tea.KeyPressMsg, s core.Setup, now time.Time, f render.SetupFrame) core.Event {
 	switch k.String() {
+	case "pgup":
+		return core.SetupScroll{At: now, Delta: -f.Page, From: f.Start, Max: f.Max}
+	case "pgdown":
+		return core.SetupScroll{At: now, Delta: f.Page, From: f.Start, Max: f.Max}
 	case "ctrl+c":
 		return core.SetupQuit{At: now}
 	case "ctrl+u":
@@ -70,7 +78,7 @@ func (m Model) updateSetup(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.tooSmall() && msg.String() != "ctrl+c" {
 			return m, nil
 		}
-		ev = setupIntent(msg, m.setup, now)
+		ev = setupKey(msg, m.setup, now, render.SetupView(m.setup, now, m.width(), max(m.h, 2)))
 	case tea.PasteMsg:
 		if !m.tooSmall() {
 			ev = core.SetupType{At: now, Text: msg.Content}
@@ -122,9 +130,14 @@ func (m Model) setupView() tea.View {
 // has the keys: the same keys as first run's screens, and Esc, which
 // closes it and sends nothing. The overlay has no key that quits relay-tui;
 // Ctrl-C closes it like Esc.
-func settingsIntent(k tea.KeyPressMsg, s core.Setup, now time.Time) core.Event {
-	if k.String() == "esc" {
+func settingsIntent(k tea.KeyPressMsg, s core.Setup, now time.Time, f render.HubFrame) core.Event {
+	switch k.String() {
+	case "esc":
 		return core.SetupQuit{At: now}
+	case "pgup":
+		return core.SetupScroll{At: now, Delta: -f.Page, From: f.Top, Max: f.Max}
+	case "pgdown":
+		return core.SetupScroll{At: now, Delta: f.Page, From: f.Top, Max: f.Max}
 	}
 	return setupIntent(k, s, now)
 }

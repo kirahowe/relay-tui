@@ -123,7 +123,11 @@ where j and k or the arrows move, Space ticks and unticks, and Enter sends
 the ticked values as a list in the order of the options. A review is a
 screen of relay's lines, the ones starting `- ` and `+ ` tinted, and a
 choice to apply or go back; relay-tui draws it and sends the answer, and
-relay writes the change. A last screen with nothing to read closes the
+relay writes the change. A body taller than the box scrolls: PgUp and PgDn move it a page, a faint
+"↑ n more" or "↓ n more" row says what is out of view, and j or k (or the
+arrows) bring it back to the highlighted option, so a long review can be
+read whole at 80 by 24. If relay refuses the first screen, the overlay shows
+its words and Enter asks again, Esc closes. A last screen with nothing to read closes the
 overlay at once, and one with lines waits for Enter. A relay from before
 settings answers method-not-found, and the status line says this relay has
 no settings yet and to upgrade it; any other refusal is drawn in the

@@ -178,3 +178,53 @@ func TestUnknownCommandNoteIsNotCutOff(t *testing.T) {
 		t.Errorf("the note is cut:\n%s", out)
 	}
 }
+
+func longReview() core.Setup {
+	lines := []string{"This is what will change in relay.edn:"}
+	for i := 1; i <= 19; i++ {
+		lines = append(lines, fmt.Sprintf("- :old-%02d nil", i), fmt.Sprintf("+ :new-%02d {:ok true}", i))
+	}
+	return core.Setup{Loaded: true, Screen: core.SetupScreen{Step: "review", Title: "Review the change", Lines: lines, Ask: core.AskChoice,
+		Options: []core.SetupOption{{Value: "apply", Label: "Apply"}, {Value: "back", Label: "Back"}}}}
+}
+
+// A 40-line review at 80x24 can be read whole by scrolling, and the
+// markers say how much is out of view.
+func TestSettingsLongReviewScrollsAndSaysWhatIsHidden(t *testing.T) {
+	s := longReview()
+	f := SettingsView(s, 80, 24)
+	if f.Max == 0 || f.Page == 0 {
+		t.Fatalf("no scroll offered: %+v", f)
+	}
+	out := ansi.Strip(f.Content)
+	if !strings.Contains(out, "Apply") || !strings.Contains(out, "↑ ") || strings.Contains(out, "↓ ") {
+		t.Errorf("the follow view:\n%s", out)
+	}
+	t.Run("follow", func(t *testing.T) { requireGolden(t, SettingsView(s, 80, 24).Content) })
+	// Paging up from there reaches every line, each seen at some page.
+	seen := map[string]bool{}
+	s.Manual, s.Scroll = true, f.Max
+	for i := 0; i < 20; i++ {
+		fr := SettingsView(s, 80, 24)
+		for _, l := range strings.Split(ansi.Strip(fr.Content), "\n") {
+			for _, w := range strings.Fields(l) {
+				if strings.HasPrefix(w, ":old-") || strings.HasPrefix(w, ":new-") {
+					seen[w] = true
+				}
+			}
+		}
+		if fr.Top == 0 {
+			if strings.Contains(ansi.Strip(fr.Content), "↑ ") {
+				t.Error("an up marker at the top")
+			}
+			break
+		}
+		s.Scroll = max(fr.Top-fr.Page, 0)
+	}
+	if len(seen) != 38 {
+		t.Errorf("saw %d of 38 changed lines", len(seen))
+	}
+	top := s
+	top.Scroll = 0
+	t.Run("top", func(t *testing.T) { requireGolden(t, SettingsView(top, 80, 24).Content) })
+}

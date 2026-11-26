@@ -310,3 +310,43 @@ func TestToggleDoesNothingOnOtherKinds(t *testing.T) {
 		t.Fatalf("%+v %v", s2, fx)
 	}
 }
+
+// Scrolling is from where the frame drew, to at most what it can, and the
+// highlight takes the body back.
+func TestSetupScrollProperties(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		s := loadedSetup(multiScreen("a"))
+		from, maxv := rapid.IntRange(0, 50).Draw(t, "from"), rapid.IntRange(0, 50).Draw(t, "max")
+		delta := rapid.IntRange(-80, 80).Draw(t, "delta")
+		s2, fx := ReduceSetup(s, SetupScroll{At: t0, Delta: delta, From: from, Max: maxv})
+		if len(fx) != 0 || !s2.Manual || s2.Scroll < 0 || s2.Scroll > maxv {
+			t.Fatalf("scroll %d manual %v (from %d delta %d max %d)", s2.Scroll, s2.Manual, from, delta, maxv)
+		}
+		if want := min(max(from+delta, 0), maxv); s2.Scroll != want {
+			t.Fatalf("scroll %d, want %d", s2.Scroll, want)
+		}
+		s3, _ := ReduceSetup(s2, SetupMove{At: t0, Delta: 1})
+		if s3.Manual {
+			t.Fatal("moving the highlight left the body where it was scrolled")
+		}
+		s4, _ := ReduceSetup(s2, SetupScreenLoaded{At: t0, Screen: multiScreen()})
+		if s4.Manual || s4.Scroll != 0 {
+			t.Fatalf("a new screen kept the scroll: %+v", s4)
+		}
+	})
+}
+
+func TestEnterRetriesAScreenThatCouldNotBeHad(t *testing.T) {
+	s, _ := ReduceSetup(Setup{}, SetupScreenLoaded{At: t0, Err: "relay.edn is read-only"})
+	s, fx := ReduceSetup(s, SetupEnter{At: t0})
+	if len(fx) != 1 || fx[0] != (RequestSetup{}) || !s.Sending || s.Err != "" {
+		t.Fatalf("%+v %v", s, fx)
+	}
+	if _, fx := ReduceSetup(s, SetupEnter{At: t0}); len(fx) != 0 {
+		t.Fatalf("asked twice: %v", fx)
+	}
+	s, _ = ReduceSetup(s, SetupScreenLoaded{At: t0, Err: "still no"})
+	if s.Err != "still no" || s.Sending {
+		t.Fatalf("%+v", s)
+	}
+}

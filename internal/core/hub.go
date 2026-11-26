@@ -644,7 +644,7 @@ func (r *hubReducer) apply(e Event) {
 		}
 	case FocusStep:
 		r.focusStep(e)
-	case SetupType, SetupBackspace, SetupClear, SetupMove, SetupToggle, SetupEnter, SetupQuit, SettingsScreenLoaded:
+	case SetupType, SetupBackspace, SetupClear, SetupMove, SetupToggle, SetupEnter, SetupQuit, SetupScroll, SettingsScreenLoaded:
 		var fx []Effect
 		r.h, fx = reduceSettings(r.h, e)
 		for _, f := range fx {

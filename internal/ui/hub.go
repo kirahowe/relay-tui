@@ -140,7 +140,7 @@ func (m *Model) routeKey(surf core.Surface, k tea.KeyPressMsg, now time.Time) ([
 	one := func(e core.Event) ([]core.Event, tea.Cmd) { return []core.Event{e}, nil }
 	switch surf.Kind {
 	case core.SurfaceSettings:
-		return one(settingsIntent(k, m.hub.Settings.Setup, now))
+		return one(settingsIntent(k, m.hub.Settings.Setup, now, m.hubFrame(now)))
 	case core.SurfaceHelp:
 		// Any key closes the list of keys, and does only that: the list
 		// covers what the key would act on.
