@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -364,6 +365,18 @@ type (
 	}
 	// ItemClose is esc on an open item.
 	ItemClose struct{ At time.Time }
+	// Copy is y or Y inside the conversation: Text, as drawn (render.Copied),
+	// goes to the clipboard. All says it is the whole conversation rather
+	// than the reply in view. An empty Text says there was nothing to copy.
+	Copy struct {
+		At   time.Time
+		Text string
+		All  bool
+		// Replayed says the key was pressed while relay-tui was
+		// connecting, before the conversation was on screen: it copies
+		// nothing.
+		Replayed bool
+	}
 	// FocusStep is a key that moves the focus between the boxes, goes
 	// into one, or comes back out (see Step).
 	FocusStep struct {
@@ -394,6 +407,7 @@ func (e ConvMove) at() time.Time          { return e.At }
 func (e OpenReference) at() time.Time     { return e.At }
 func (e ItemScroll) at() time.Time        { return e.At }
 func (e ItemClose) at() time.Time         { return e.At }
+func (e Copy) at() time.Time              { return e.At }
 func (e ListOpen) at() time.Time          { return e.At }
 func (e StartConversation) at() time.Time { return e.At }
 func (e AskEnd) at() time.Time            { return e.At }
@@ -672,6 +686,8 @@ func (r *hubReducer) apply(e Event) {
 				p.Scroll = min(max(p.Scroll+e.Delta, 0), max(e.Max, 0))
 			}
 		}
+	case Copy:
+		r.copy(e)
 	case ItemClose:
 		if st := r.focusedState(); st != nil {
 			st.Pane.Detail, st.Pane.Scroll = false, 0
@@ -1692,4 +1708,35 @@ func (r *hubReducer) markSeen(time.Time) {
 	}
 	c.SeenSent = rc.Turns
 	r.emit(SendSeen{Session: c.Session, Turn: rc.Turns})
+}
+
+// SetClipboard asks the shell to put Text on the terminal's clipboard.
+type SetClipboard struct{ Text string }
+
+func (SetClipboard) effect() {}
+
+// copy puts what y or Y chose on the clipboard and says so in the status
+// line, or says there was nothing to copy.
+func (r *hubReducer) copy(e Copy) {
+	what := "the reply"
+	if e.All {
+		what = "the conversation"
+	}
+	if e.Replayed {
+		r.h.Notice = "a key typed while connecting copies nothing"
+		return
+	}
+	if strings.TrimSpace(e.Text) == "" {
+		r.h.Notice = "no reply in view to copy"
+		if e.All {
+			r.h.Notice = "nothing in the conversation to copy"
+		}
+		return
+	}
+	r.emit(SetClipboard{Text: e.Text})
+	lines := "1 line"
+	if n := strings.Count(e.Text, "\n") + 1; n != 1 {
+		lines = fmt.Sprintf("%d lines", n)
+	}
+	r.h.Notice = "copied " + what + " · " + lines
 }

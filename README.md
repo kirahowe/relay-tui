@@ -333,6 +333,8 @@ In the conversation:
 | `shift+up`, `pgup` | a page up |
 | `shift+down`, `pgdown` | a page down |
 | `enter` | open the reference chosen, or type in the input |
+| `y` | copy the reply in view |
+| `Y` | copy the whole conversation |
 | `esc` | out of the box |
 | `tab` | the next box |
 | `shift+tab` | the box before |
@@ -401,6 +403,25 @@ that does nothing where you are shows "i to type" in the status line. A
 paste while moving goes nowhere, with the same note, and so does a paste
 into a card's editor: a card's text is your own words, so a paste, which
 may be anyone's, does not go into it.
+
+relay-tui takes the mouse so the wheel can scroll, so the terminal's own
+selection does not reach the conversation (most terminals still select
+with a key held while you drag: Option in iTerm2, Shift in Ghostty, kitty
+and WezTerm, Fn in Terminal.app). Inside the conversation, `y` copies the
+reply in view to the clipboard, everything the role wrote after one of
+your messages and before the next: at the bottom that is the latest reply,
+and scrolled up it is the last reply with a line on screen. `Y` copies the
+whole conversation, each message under "You" or the role's name. A reply
+is copied as it is drawn, unwrapped and without its colours, not as the
+markdown the role wrote, so what you paste is what you could read: no
+link title or other markdown the screen leaves out, none of the
+characters nobody sees, and in a reply written under contamination every
+link broken as it is on screen. Your own messages are copied as you typed
+them. The status line says how many lines went, and a `y` typed while
+relay-tui is still connecting copies nothing. The copy goes through the
+terminal's clipboard escape (OSC 52), which Ghostty, kitty, WezTerm and
+iTerm2 support. iTerm2 needs "Applications in terminal may access
+clipboard" turned on, and Terminal.app does not support it.
 
 A held key never answers a question: a `y`, `X` or Enter typed while
 connecting types or moves, and archives or ends nothing.

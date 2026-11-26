@@ -63,6 +63,11 @@ func (m Model) updateHub(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.hub.ChatBeside = render.ChatBeside(m.hub, m.width())
 		m.hub, fx = core.ReduceHub(m.hub, e)
 		for _, f := range fx {
+			if c, ok := f.(core.SetClipboard); ok {
+				// OSC 52: the terminal puts it on the system clipboard.
+				cmds = append(cmds, tea.SetClipboard(c.Text))
+				continue
+			}
 			m.hubEffect(f)
 		}
 	}
@@ -256,6 +261,9 @@ func (m *Model) boxKey(st core.KeyState, k tea.KeyPressMsg, now time.Time) core.
 		return core.FocusIndex{At: now, Index: index}
 	case core.CmdEnd:
 		return core.AskEnd{At: now}
+	case core.CmdCopy, core.CmdCopyAll:
+		all := cmd == core.CmdCopyAll
+		return core.Copy{At: now, All: all, Replayed: m.replaying, Text: render.Copied(m.hub, m.hubFrame(now).Reply, all)}
 	case core.CmdNew:
 		return core.StartNew{At: now}
 	case core.CmdReady:

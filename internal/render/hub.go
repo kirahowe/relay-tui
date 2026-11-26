@@ -69,6 +69,10 @@ type HubFrame struct {
 	InputX, InputY int
 	// Active is what the frame drew as having the keys.
 	Active core.SurfaceKind
+	// Reply is the index in the conversation's entries of the reply the
+	// view rests on, the one y copies: the last reply with a line on
+	// screen. It is -1 when no reply is on screen.
+	Reply int
 	// AskShown says a question about a link is open and the frame shows
 	// that link's whole host. Without it a yes is refused: a frame that
 	// did not look counts as not shown.
@@ -348,7 +352,7 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 	}
 
 	// The conversation, or what covers it.
-	scroll := 0
+	scroll, reply, off := 0, -1, 0
 	var lines []string
 	mx, shown := 0, false
 	var detail paneDrawn
@@ -368,7 +372,8 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 		lines = []string{styled(faint, "No conversation with "+title+" yet.")}
 	default:
 		ex := expand{tools: s.Transcript.Tools, thinking: s.Transcript.Thinking}
-		lines = entriesAs(nil, namedCards(s.Entries, h.App.Board), ex, h.App.Links, width, now)
+		var spans []lineSpan
+		lines, spans = entriesAt(nil, namedCards(s.Entries, h.App.Board), ex, h.App.Links, width, now)
 		lines = append(lines, citedBelow(s, width)...)
 		if detailOpen {
 			// An item opened from under the reply fills the area.
@@ -381,10 +386,14 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 			// relay's word, not the agent's: set apart by a rule on each
 			// side, in italics, where no agent text is.
 			lines = append([]string{styled(faint|italic, truncate("— relay: earlier history is not shown —", width)), ""}, lines...)
+			off = 2
 		}
 		if !detailOpen {
 			mx = max(len(lines)-room, 0)
 			scroll = min(s.Transcript.Scroll, mx)
+			// The rows on screen, as lines of the entries.
+			end := len(lines) - scroll - off
+			reply = replyAt(s.Entries, spans, end-room, end)
 			lines = lines[:len(lines)-scroll]
 		}
 	}
@@ -411,7 +420,7 @@ func hubConv(h core.Hub, input, hint string, now time.Time, width, height int, h
 		panelTitle, right = fitTop(width+4, panelTitle, top)
 	}
 	return HubFrame{
-		Content: strings.Join(all, "\n"), Max: mx, Page: max(room-1, 1), DetailMax: detail.Max, Card: detail.Card, AskShown: shown,
+		Content: strings.Join(all, "\n"), Reply: reply, Max: mx, Page: max(room-1, 1), DetailMax: detail.Max, Card: detail.Card, AskShown: shown,
 		Cursor: showInput && surf.Kind == core.SurfaceInput, InputY: inputAt,
 		title: panelTitle, right: right, Active: active,
 		foot: hubStatus(h, typing, moving, hint, now, max(width-2, 1)), bottom: bottom, inputAt: inputAt, merged: merged, room: room, chatTitle: chatName(h),

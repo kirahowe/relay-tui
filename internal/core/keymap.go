@@ -77,6 +77,9 @@ const (
 	CmdYes
 	CmdBackspace
 	CmdDelete
+	// The conversation's own commands.
+	CmdCopy    // y: the reply in view, to the clipboard
+	CmdCopyAll // Y: the whole conversation, to the clipboard
 )
 
 // KeyRow is one line of a keymap.
@@ -176,6 +179,8 @@ var keymaps = map[KeyState][]KeyRow{
 		row(CmdPageUp, "a page up", "shift+up", "pgup"),
 		row(CmdPageDown, "a page down", "shift+down", "pgdown"),
 		row(CmdEnter, "open the reference chosen, or type in the input", "enter").Hinted("enter open"),
+		row(CmdCopy, "copy the reply in view", "y").Hinted("y copy"),
+		row(CmdCopyAll, "copy the whole conversation", "Y"),
 		row(CmdBack, "out of the box", "esc"),
 		row(CmdNext, "the next box", "tab"),
 		row(CmdPrev, "the box before", "shift+tab"),

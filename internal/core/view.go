@@ -90,7 +90,7 @@ func fromOperator(e Event) bool {
 	case SetupKey:
 		return true
 	case KeyPressed, Submit, Interrupt, EOF, Pasted, PaneKey, ShowTools, ShowThinking, TranscriptKey, ToggleHelp,
-		FocusIndex, Type, StopTyping, Unbound, ListMove, ListJump, FocusStep, ConvMove, OpenReference, ItemScroll, ItemClose, ListOpen, StartNew, StartConversation, AskEnd, ConfirmEnd,
+		FocusIndex, Type, StopTyping, Unbound, ListMove, ListJump, FocusStep, ConvMove, OpenReference, ItemScroll, ItemClose, Copy, ListOpen, StartNew, StartConversation, AskEnd, ConfirmEnd,
 		ReadyOpen, ReadyKey:
 		return true
 	}

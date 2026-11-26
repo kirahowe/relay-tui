@@ -168,7 +168,7 @@ func (s Surface) takes(e Event) bool {
 		return in(SurfaceHelp, SurfaceInput, SurfaceConversation, SurfaceList, SurfacePane, SurfaceTranscript, SurfaceOuter)
 	case FocusStep:
 		return in(SurfaceOuter, SurfaceList, SurfaceConversation)
-	case ConvMove, OpenReference, ItemScroll, ItemClose:
+	case ConvMove, OpenReference, ItemScroll, ItemClose, Copy:
 		return k == SurfaceConversation
 	case SetupKey:
 		return k == SurfaceSettings

@@ -26,7 +26,16 @@ type expand struct{ tools, thinking bool }
 // entriesAs is Entries with blocks shown as x says and relay's live
 // links, which a reply written under contamination keeps as hyperlinks.
 func entriesAs(prev *core.Entry, es []core.Entry, x expand, live core.Links, width int, now time.Time) []string {
+	out, _ := entriesAt(prev, es, x, live, width, now)
+	return out
+}
+
+// entriesAt is entriesAs with the lines each entry is drawn on, from its
+// first to before its last (an empty span for one that draws nothing), so
+// a line drawn can be traced to its entry.
+func entriesAt(prev *core.Entry, es []core.Entry, x expand, live core.Links, width int, now time.Time) ([]string, []lineSpan) {
 	var out []string
+	spans := make([]lineSpan, len(es))
 	for i := range es {
 		lines := entryAs(es[i], x, live, width, now)
 		if len(lines) == 0 {
@@ -35,11 +44,15 @@ func entriesAs(prev *core.Entry, es []core.Entry, x expand, live core.Links, wid
 		if prev != nil && blankBetween(*prev, es[i]) {
 			out = append(out, "")
 		}
+		spans[i] = lineSpan{len(out), len(out) + len(lines)}
 		out = append(out, lines...)
 		prev = &es[i]
 	}
-	return out
+	return out, spans
 }
+
+// lineSpan is the lines from, up to to, that an entry is drawn on.
+type lineSpan struct{ from, to int }
 
 // blankBetween says whether a blank line separates two entries. Every
 // entry stands apart, as markdown blocks do, except a note, which sits
