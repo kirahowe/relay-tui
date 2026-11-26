@@ -17,7 +17,7 @@ type Settings struct {
 
 // NoSettingsNote is what the status line says when relay has no settings
 // to ask about.
-const NoSettingsNote = "this relay has no settings yet: upgrade relay"
+const NoSettingsNote = "this version of relay doesn't support /setup · upgrade relay"
 
 type (
 	// SettingsScreenLoaded is relay's answer to _relay/settings or to an
@@ -108,7 +108,7 @@ func SettingsHint(s Setup) string {
 		AskSecret:   "paste or type · enter sends · ctrl+u clears",
 		AskText:     "type · enter sends",
 		AskChoice:   "j/k or arrows move · enter or space chooses",
-		AskMulti:    "j/k or arrows move · space ticks · a ticks all · enter sends the ticked",
+		AskMulti:    "j/k or arrows move · space selects · a selects all · enter continues",
 		AskContinue: "enter continues",
 		AskNone:     "enter closes",
 	}[s.Screen.Ask]

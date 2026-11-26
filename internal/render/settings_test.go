@@ -146,11 +146,11 @@ func TestSettingsLongListKeepsTheHighlightInView(t *testing.T) {
 func TestSlashHintShowsMatchesUnderTheInput(t *testing.T) {
 	h := core.SetDraftText(hubFixture(), "dev", "/se")
 	out := ansi.Strip(HubView(h, "› /se", "", t0, 120, 30).Content)
-	if !strings.Contains(out, "/setup") || !strings.Contains(out, "Turn on what relay may use") {
+	if !strings.Contains(out, "/setup") || !strings.Contains(out, "Choose what relay can access") {
 		t.Errorf("no hint:\n%s", out)
 	}
 	h = core.SetDraftText(hubFixture(), "dev", "/setup mail")
-	if out := ansi.Strip(HubView(h, "› /setup mail", "", t0, 120, 30).Content); strings.Contains(out, "Turn on what relay may use") {
+	if out := ansi.Strip(HubView(h, "› /setup mail", "", t0, 120, 30).Content); strings.Contains(out, "Choose what relay can access") {
 		t.Errorf("a hint after the name:\n%s", out)
 	}
 }
@@ -175,7 +175,7 @@ func TestUnknownCommandNoteIsNotCutOff(t *testing.T) {
 		}
 		words = append(words, strings.Fields(strings.NewReplacer("║", " ", "│", " ").Replace(l))...)
 	}
-	if got := strings.Join(words, " "); !strings.Contains(got, "start with // to send a line that begins with /") {
+	if got := strings.Join(words, " "); !strings.Contains(got, "to send a line that starts with /, type //") {
 		t.Errorf("the note is cut:\n%s", out)
 	}
 }

@@ -32,7 +32,7 @@ type Command struct {
 
 // Commands is the registry, in the order the hint lists them.
 var Commands = []Command{
-	{Name: "setup", Summary: "Turn on what relay may use", Run: runSetup},
+	{Name: "setup", Summary: "Choose what relay can access", Run: runSetup},
 }
 
 // SlashKind is what a line typed in the input is.
@@ -128,8 +128,8 @@ func UnknownCommandNote(name string) string {
 	for i, c := range Commands {
 		names[i] = "/" + c.Name
 	}
-	return "no such command /" + oneLineText(name) + " · commands: " + strings.Join(names, " ") +
-		" · start with // to send a line that begins with /"
+	return "unknown command /" + oneLineText(name) + " · available: " + strings.Join(names, " ") +
+		" · to send a line that starts with /, type //"
 }
 
 // runSetup opens the settings.

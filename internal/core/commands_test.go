@@ -112,7 +112,7 @@ func TestUnknownCommandSendsNothingAndKeepsTheLine(t *testing.T) {
 	if len(rs) != 1 || rs[0].Text != "/nope now" || rs[0].Role != "dev" {
 		t.Fatalf("the line was not kept: %v", fx)
 	}
-	for _, want := range []string{"no such command /nope", "/setup", "start with // to send a line that begins with /"} {
+	for _, want := range []string{"unknown command /nope", "/setup", "to send a line that starts with /, type //"} {
 		if !strings.Contains(h.Notice, want) {
 			t.Errorf("notice %q lacks %q", h.Notice, want)
 		}

@@ -131,8 +131,8 @@ func TestUnknownCommandKeepsTheLineAndSaysSo(t *testing.T) {
 	h := startHub(t, settingsHub(false), 100, 30, "dev")
 	h.waitScreen("the roster", contains("hello from dev"))
 	h.keys("/nope\r")
-	s := h.waitScreen("the note", contains("no such command /nope"))
-	for _, want := range []string{"/setup", "start with // to send a", "› /nope"} {
+	s := h.waitScreen("the note", contains("unknown command /nope"))
+	for _, want := range []string{"/setup", "to send a line that", "› /nope"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("screen lacks %q:\n%s", want, s)
 		}
@@ -157,7 +157,7 @@ func TestSlashHintListsMatchesAndTabCompletes(t *testing.T) {
 	h.waitScreen("the roster", contains("hello from dev"))
 	h.keys("/s")
 	h.waitScreen("the hint", func(s string) bool {
-		return strings.Contains(s, "/setup") && strings.Contains(s, "Turn on what relay may use")
+		return strings.Contains(s, "/setup") && strings.Contains(s, "Choose what relay can access")
 	})
 	h.keys("\t")
 	h.waitScreen("completed", contains("› /setup "))
@@ -170,7 +170,7 @@ func TestARelayWithoutSettingsSaysToUpgrade(t *testing.T) {
 	h := startHub(t, c, 100, 30, "dev")
 	h.waitScreen("the roster", contains("hello from dev"))
 	h.keys("/setup\r")
-	h.waitScreen("the note", contains("this relay has no settings yet: upgrade relay"))
+	h.waitScreen("the note", contains("this version of relay doesn't support /setup · upgrade relay"))
 	if s := h.screen(); strings.Contains(s, "relay · settings") {
 		t.Errorf("the overlay stayed open:\n%s", s)
 	}
