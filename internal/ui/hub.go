@@ -23,9 +23,16 @@ func (m Model) updateHub(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		hidden := m.tooSmall()
 		m.w, m.h = msg.Width, msg.Height
 		m.input.MaxHeight = max(m.h/2-2, 1)
 		m.sized = true
+		if hidden && !m.tooSmall() {
+			// A question that came up while the screen said it was too
+			// small was never seen: its wait starts now, as after
+			// connecting.
+			m.hub = core.RearmHub(m.hub, now)
+		}
 	case tea.KeyboardEnhancementsMsg:
 		m.caps.Disambiguation = msg.SupportsKeyDisambiguation()
 	case tea.KeyPressMsg:

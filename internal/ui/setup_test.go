@@ -242,3 +242,43 @@ func TestSettingsScrollAndRetryThroughTheModel(t *testing.T) {
 		t.Fatalf("j did not bring the highlight back:\n%s", out)
 	}
 }
+
+type answerConn struct {
+	nopConn
+	answers *[]string
+}
+
+func (c answerConn) SettingsScreen()                   {}
+func (c answerConn) SettingsAnswer(step string, _ any) { *c.answers = append(*c.answers, step) }
+
+// A screen that came while the terminal was too small to draw it was never
+// seen: its wait starts when the terminal is big enough again (Codex, on
+// relay#474).
+func TestAScreenHiddenByATooSmallTerminalWaitsFromWhenItShows(t *testing.T) {
+	var answers []string
+	m := New(answerConn{nopConn: nopConn{}, answers: &answers}).Open("dev")
+	at := t0
+	m.clock = func() time.Time { return at }
+	m = feed(m, tea.WindowSizeMsg{Width: 80, Height: 24}, EventMsg{Event: core.HubConnected{At: t0}},
+		EventMsg{Event: core.RosterUpdate{At: t0, Roles: []core.Role{{ID: "dev", Title: "Dev", Conv: &core.RosterConv{Session: "s1", Turn: core.TurnIdle}}}}},
+		EventMsg{Event: core.Attached{At: t0, Role: "dev", Session: "s1"}}, tea.KeyPressMsg{Code: 'i', Text: "i"})
+	for _, r := range "/setup" {
+		m = feed(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	m = feed(m, tea.KeyPressMsg{Code: tea.KeyEnter}, tea.WindowSizeMsg{Width: 60, Height: 20})
+	review := core.SetupScreen{Step: "review", Title: "Review", Ask: core.AskChoice, Options: []core.SetupOption{{Value: "apply", Label: "Apply"}}}
+	m = feed(m, EventMsg{Event: core.SettingsScreenLoaded{At: at, Screen: review}})
+	at = at.Add(time.Hour) // long past ArmDelay, all of it unseen
+	m = feed(m, tea.WindowSizeMsg{Width: 80, Height: 24}, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(answers) != 0 {
+		t.Fatalf("the first key after the review showed answered it: %v", answers)
+	}
+	if out := ansi.Strip(m.View().Content); !strings.Contains(out, core.TooSoonNote) {
+		t.Fatalf("the refusal is silent:\n%s", out)
+	}
+	at = at.Add(core.ArmDelay)
+	m = feed(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(answers) != 1 {
+		t.Fatalf("armed Enter: %v", answers)
+	}
+}
