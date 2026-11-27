@@ -1,0 +1,114 @@
+;; walks/paste.edn - walk the paste feature on the real relay-tui binary.
+;; README "Pasting", driven through tmux against the fake hub:
+;;   a. a 1-line paste goes in as text, sends as that text
+;;   b. a 10-line paste is held (placeholder + status hint); send expands it
+;;   c. ctrl+r right after a placeholder shows it; typing lands after it
+;;   d. two placeholders: ctrl+r in the first reveals only the first
+;;   e. ctrl+r with no placeholder says so and changes nothing
+;;   f. pasting the same long text again shows its placeholder in full
+;;   g. a 900-character one-line paste is held
+;;   h. LF, CR and CRLF line breaks all count as lines and send as LF
+;; Run with `make walk` (factory's driver, from ../factory). {input} is the input box:
+;; from the last line holding its prompt down, because messages already sent keep
+;; their placeholder text above it. Each send is checked against the next new
+;; "prompt" line the fake hub logs.
+{:walk "paste"
+ :size [120 40]
+ :build [["go" "build" "-o" "{tmp}/bin/relay-tui" "./cmd/relay-tui"]
+         ["go" "build" "-o" "{tmp}/bin/fakehub" "./cmd/fakehub"]]
+ :dirs ["state"]
+ :files {"hub.json" "{\"roles\":[{\"id\":\"dev\",\"title\":\"Dev\",\"live\":{\"history\":[{\"user\":\"hi\"},{\"agent\":\"hello from dev\"}]}}]}"
+         "hub.log" ""}
+ :vars {"input" "║  › "
+        "ph" "\\[pasted [0-9]+ lines? #[0-9]+\\]"
+        "p10" "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10"
+        "x900" "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+ :start ["{tmp}/bin/relay-tui" "--open" "dev" "--state-dir" "{tmp}/state"
+         "--" "{tmp}/bin/fakehub" "-log" "{tmp}/hub.log" "{tmp}/hub.json"]
+ :ready [{:see "hello from dev"} {:keys ["i"]} {:see "TYPING"}]
+ :checks
+ [{:check "a" :doc "a one-line paste goes in as typed text and sends as that text"
+   :steps [{:paste "one short line"}
+           {:see "› one short line"}
+           {:gone "{ph}" :re true :below "{input}" :now true}
+           {:keys ["Enter"]}
+           {:line {:file "hub.log" :prefix "prompt " :json "one short line"}}]}
+
+  {:check "b" :doc "a 10-line paste is held as a placeholder with the hint; send expands it"
+   :steps [{:paste "{p10}"}
+           {:see "{ph}" :re true :count 1 :below "{input}"}
+           {:see "ctrl+r, or paste it again, shows it in full"}
+           {:gone "line 5" :below "{input}" :now true}
+           {:keys ["Enter"]}
+           {:line {:file "hub.log" :prefix "prompt " :json "{p10}"}}]}
+
+  {:check "c" :doc "ctrl+r right after a placeholder shows it, and typing lands after it"
+   :steps [{:paste "{p10}"}
+           {:see "{ph}" :re true :count 1 :below "{input}"}
+           {:keys ["C-r"]}
+           {:see "{ph}" :re true :count 0 :below "{input}"}
+           {:see "line 10" :below "{input}"}
+           {:type "X"}
+           {:see "line 10X" :below "{input}"}
+           {:keys ["Enter"]}
+           {:line {:file "hub.log" :prefix "prompt " :json "{p10}X"}}]}
+
+  {:check "d" :doc "with two placeholders, ctrl+r in the first reveals only the first"
+   :steps [{:type "A "}
+           {:paste "a1\na2\na3\na4\na5\na6\na7\na8\na9\na10"}
+           {:see "{ph}" :re true :count 1 :below "{input}"}
+           {:type " B "}
+           {:paste "b1\nb2\nb3\nb4\nb5\nb6\nb7\nb8\nb9\nb10"}
+           {:see "{ph}" :re true :count 2 :below "{input}"}
+           {:keys ["Home"]}
+           {:keys ["Right" "Right" "Right" "Right" "Right"]}
+           {:keys ["C-r"]}
+           {:see "a10" :below "{input}"}
+           {:see "{ph}" :re true :count 1 :below "{input}"}
+           {:gone "b10" :below "{input}" :now true}
+           {:keys ["Enter"]}
+           {:line {:file "hub.log" :prefix "prompt "
+                   :json "A a1\na2\na3\na4\na5\na6\na7\na8\na9\na10 B b1\nb2\nb3\nb4\nb5\nb6\nb7\nb8\nb9\nb10"}}]}
+
+  {:check "e" :doc "ctrl+r with no placeholder says so and leaves the input alone"
+   :steps [{:type "abc"}
+           {:see "› abc"}
+           {:keys ["C-r"]}
+           {:see "no paste to show"}
+           {:see "› abc" :now true}
+           {:gone "{ph}" :re true :below "{input}" :now true}
+           {:keys ["BSpace" "BSpace" "BSpace"]}
+           {:gone "› abc"}]}
+
+  {:check "f" :doc "pasting the same long text again shows it in full, and it sends once"
+   :steps [{:paste "{p10}"}
+           {:see "{ph}" :re true :count 1 :below "{input}"}
+           {:paste "{p10}"}
+           {:see "{ph}" :re true :count 0 :below "{input}"}
+           {:see "line 10" :below "{input}"}
+           {:keys ["Enter"]}
+           {:line {:file "hub.log" :prefix "prompt " :json "{p10}"}}]}
+
+  {:check "g" :doc "a 900-character one-line paste is held and sent in full"
+   :steps [{:paste "{x900}"}
+           {:see "{ph}" :re true :count 1 :below "{input}"}
+           {:keys ["Enter"]}
+           {:line {:file "hub.log" :prefix "prompt " :json "{x900}"}}]}
+
+  {:check "h-LF" :doc "a paste with LF breaks is held as 10 lines and sent with LF"
+   :steps [{:paste "{p10}" :breaks :lf}
+           {:see "{ph}" :re true :count 1 :below "{input}"}
+           {:keys ["Enter"]}
+           {:line {:file "hub.log" :prefix "prompt " :json "{p10}"}}]}
+
+  {:check "h-CR" :doc "a paste with CR breaks is held as 10 lines and sent with LF"
+   :steps [{:paste "{p10}" :breaks :cr}
+           {:see "{ph}" :re true :count 1 :below "{input}"}
+           {:keys ["Enter"]}
+           {:line {:file "hub.log" :prefix "prompt " :json "{p10}"}}]}
+
+  {:check "h-CRLF" :doc "a paste with CRLF breaks is held as 10 lines and sent with LF"
+   :steps [{:paste "{p10}" :breaks :crlf}
+           {:see "{ph}" :re true :count 1 :below "{input}"}
+           {:keys ["Enter"]}
+           {:line {:file "hub.log" :prefix "prompt " :json "{p10}"}}]}]}

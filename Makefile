@@ -11,10 +11,13 @@ check:
 	go test -count=1 ./internal/ui -run TestSurfaceRules -rapid.checks=1000
 	$(MAKE) walk
 
-# Walks: scripts that use the real binary in tmux, as Kira would, against
-# the fake hub. Each exits non-zero when a check fails.
+# Walks: EDN files that use the real binary in tmux, as Kira would, against
+# the fake hub. factory's walk driver runs them, from a factory checkout
+# beside this one; without it the target fails rather than skipping.
+FACTORY ?= ../factory
 walk:
-	@for w in walks/*.sh; do echo "== $$w"; $$w || exit 1; done
+	@test -f $(FACTORY)/skill/bb/walk.clj || { echo "walk: no driver at $(FACTORY)/skill/bb/walk.clj; walks need a factory checkout beside relay-tui (or FACTORY=<dir>)"; exit 1; }
+	bb $(FACTORY)/skill/bb/walk.clj --root . walks/*.edn
 
 # Keep dependencies current.
 update:
